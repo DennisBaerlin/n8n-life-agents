@@ -7,14 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { CARDS, ROOT, cardLib } from './card_lib.mjs';
 
-const ROOT = path.resolve(import.meta.dirname, '..', '..');
-const CARDS = path.join(ROOT, 'packages', 'core', 'build', 'cards');
-assert.ok(process.env.UI_RENDER_JS, 'UI_RENDER_JS fehlt (scripts/dev/card_render_test.ps1 legt die Datei an)');
-const lib = [fs.readFileSync(process.env.UI_RENDER_JS, 'utf8'), fs.readFileSync(path.join(CARDS, 'picture_sequence.js'), 'utf8')].join('\n');
-const { uiRender, checkPictureSequence } = new Function(lib + '\nreturn { uiRender, checkPictureSequence };')();
-const T = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'core', 'locales', 'de.json'), 'utf8'));
-const U = uiRender({ lang: 'de', locale: 'de-DE', t: T });
+const { checkPictureSequence, U } = cardLib(['picture_sequence.js'], ['checkPictureSequence'], { pkgs: ['core'] });
 const spec = (part) => ({ template: 'object', data: { part } });
 
 test('eine Folge mit Marke auf jedem Bild und Zeile vor dem letzten besteht', () => {

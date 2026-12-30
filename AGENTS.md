@@ -43,7 +43,7 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
   dev-instance reset run only inside an owner-opened window (`scripts/grant_owner_window.ps1`, terminal);
   a PreToolUse hook denies them otherwise. The hook only gates Claude Code sessions; the "owner" is
   whoever sits at the terminal of their own clone, and the suites bill that person's Anthropic key.
-- **The Mini App** (`packages/*/build/app`, `core.main_app_serve`, `fn_app_*`, `<pkg>.app.*` texts, `app_screens`)
+- **The Mini App** (`packages/*/build/app`, `core.main_app_serve`, `provisioning/kern/src/app.ts`, `fn_app_*`, `<pkg>.app.*` texts, `app_screens`)
   changes only with the owner's consent, as its own plan: a PreToolUse hook denies edits and commits outside a
   window opened with `scripts/grant_app_window.ps1` in the terminal. It only gates Claude Code sessions.
 - **Conventional Commits** (`type(scope): subject`), enforced by the commit-msg hook; multi-line messages

@@ -22,7 +22,9 @@ fails=0
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 
-DB="$(grep -E '^DB_POSTGRESDB_DATABASE=' /etc/n8n/n8n.env | tail -n1 | cut -d= -f2)"; DB="${DB:-n8n}"
+# In einer Unterschale: common.sh ueberschriebe sonst Namen dieses Skripts.
+# shellcheck source=/dev/null
+DB="$(. "$LIB/provisioning/lib/common.sh"; lifeagents_db_name)"
 # Datenbank ueber lib/runtime.sh (docker exec auf den Postgres-Container). Der Treiber pausiert die Tick-Schleife des master (Pause-Merker,
 # update_runner.sh): der Minuten-Runner uebernaehme sonst einen Test-Auftrag gegen den echten GitHub ("superseded")
 # oder hielte die Update-Sperre und kippte Folgefaelle.

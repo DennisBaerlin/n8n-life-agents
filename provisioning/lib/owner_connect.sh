@@ -11,15 +11,13 @@
 #   3. Pairing im Geraete-Code-Muster (RFC 8628 / `gh auth login`): Code armieren, Deep-Link
 #      t.me/<bot>?start=<code> zeigen (Telegram-Standard fuer Bot-Pairing), auf /start warten (DB-Poll).
 #      Ablauf (10 Min) -> nachfragen "Neuer Code / Spaeter" (RFC 8628 §3.5: kein Endlos-Re-Arm).
-#   4. Fertig einrichten: Workflows mit der echten chat_id neu deployen (core + registry-aktive Pakete; der
-#      Deploy meldet laufende Ausloeser vorher ab, kein n8n-Neustart noetig), Owner-Befehlsmenue setzen, Dienst kern
-#      abgleichen (er lernt die chat_id erst hier). Nicht-fatal.
+#   4. Fertig einrichten: Owner-Befehlsmenue setzen, Dienst kern abgleichen (er lernt die chat_id erst hier). Nicht-fatal.
 #
-# Reads globals: N8N_DB_NAME, N8N_URL, N8N_API_KEY, N8N_PORT, DOMAIN, TELEGRAM_BOT_TOKEN, REPO_ROOT.
+# Reads globals: N8N_DB_NAME, N8N_PORT, DOMAIN, TELEGRAM_BOT_TOKEN, REPO_ROOT.
 # Ergebnis in OWNER_CONNECT_RESULT: connected | later | unavailable (+ OWNER_CONNECT_REASON; OWNER_CONNECT_FIX = der
 # passende Nachtrag-Satz fuer den Recap: fehlende Angabe -> `lifeagents reconfigure`).
 # Reuses (sourced siblings): _arm_owner_challenge/_set_bot_command_menus/_owner_psql (bootstrap_owner.sh),
-#   _owner_chat_id_db/deploy_workflows (deploy_workflows.sh), install_kern.sh, common.sh-Helfer.
+#   _set_bot_command_menus/_tg_post (telegram_cli.sh), install_kern.sh, common.sh-Helfer.
 
 OWNER_CONNECT_RESULT=''
 OWNER_CONNECT_REASON=''
@@ -86,8 +84,8 @@ _oc_wait_reachable() {
 
 # _oc_device_check ask|report — kommen auch Handy und Laptop bei deinem Server an? (common.sh reach_family/reach_assess,
 #   dieselbe Pruefung wie doctor), nur dann laedt dort die Uebersicht. Geraete nehmen oft IPv6, ein falscher AAAA-Eintrag
-#   (MyFRITZ!-Adresse der Box) faellt sonst nicht auf. Probe = ein zufaelliger, nicht geheimer /webhook/-Pfad (n8n
-#   antwortet 404; dieselbe Antwort direkt und ueber die Domain = die Anfrage landete bei diesem n8n) -> gilt fuer alles
+#   (MyFRITZ!-Adresse der Box) faellt sonst nicht auf. Probe = ein zufaelliger, nicht geheimer /webhook/-Pfad (der Dienst kern
+#   antwortet 404; dieselbe Antwort direkt und ueber die Domain = die Anfrage landete bei ihm) -> gilt fuer alles
 #   hinter /webhook* (Uebersicht, Link-Knoepfe), ohne die geheime App-Adresse. Nie blockierend: ask = bei offenem Punkt
 #   „Erneut prüfen / Später“ (Erstinstallation, Domain gerade geaendert), report = nur der Kasten (normales Update, ein
 #   bewusst belassener Zustand fragt nicht jedes Mal). Ohne TTY: still (doctor meldet weiterhin). Immer rc 0.
@@ -194,24 +192,15 @@ EOF
   done
 }
 
-# _oc_finalize — nach erfolgreichem Pairing: Workflows mit echter chat_id neu einspielen + Owner-Menue.
-#   Laeuft in einer Subshell des Aufrufers (deploy_workflows kann `die`n) -> nie fatal fuer den Lauf.
-#   Kein n8n-Neustart noetig (sonst liefen die alten Zeitplaene mit chat_id 0 weiter): deploy_workflows
-#   deaktiviert jeden laufenden Ausloeser vor dem Import (_deactivate_live_triggers) und aktiviert danach
-#   den neuen Stand. Das Deaktivieren bricht keine laufende Ausfuehrung ab (die "verbunden"-Antwort des
-#   Orchestrators kommt an).
+# _oc_finalize — nach erfolgreichem Pairing: Owner-Menue setzen + Dienst kern auf die echte chat_id bringen.
+#   Laeuft in einer Subshell des Aufrufers (install_kern kann `die`n) -> nie fatal fuer den Lauf.
 _oc_finalize() {
-  local pkgs p chat
-  # chat_id einmal lesen und fuer alle Deploys festhalten: _owner_chat_id_db verschluckt DB-Fehler, ein spaeterer Lesefehler
-  # liesse _resolve_owner_chat_id sonst still auf 0 fallen (die Subshell des Aufrufers begrenzt den Wert auf diesen Lauf).
+  local chat
+  # Einmal lesen und festhalten: _owner_chat_id_db verschluckt DB-Fehler, die Nachpruefung unten vergliche sonst mit einer leeren Nummer.
   chat="$(_owner_chat_id_db)"
   _oc_is_chat_id "$chat" || return 1
   OWNER_CHAT_ID="$chat"
   # Explizit pruefen: im if-Kontext des Aufrufers ist set -e aus, ein Fehler-Rueckgabewert liefe sonst still weiter.
-  deploy_workflows core || return 1
-  # Auch ausgeschaltete Pakete (wie beim Update): ihre Workflows bleiben in n8n und truegen sonst die alte Nummer weiter.
-  pkgs="$(_owner_psql -tA -c "SELECT package FROM core.package_registry WHERE status IN ('active','inactive') AND package <> 'core' ORDER BY package;" 2>/dev/null || true)"
-  for p in $pkgs; do deploy_workflows "$p" || return 1; done
   _set_bot_command_menus "${TELEGRAM_BOT_TOKEN:-}" || return 1
   _kern_leave_alone || install_kern || warn "Dienst kern läuft nicht oder nicht vollständig. Was fehlt, zeigt: $(rt_master_cli_hint) doctor"
   # Holt der Dienst die Nachrichten ab, antwortet ohne ihn niemand; ob er das tut, sagt der rc von install_kern nicht. Auch mitten in
@@ -221,19 +210,13 @@ _oc_finalize() {
 # _oc_kern_ready <chat_id> — 0 = der Dienst holt Nachrichten ab, und der laufende Prozess kennt diese Nummer.
 _oc_kern_ready() { kern_receives && [ ! -e "$LA_KERN_DIR/restart.pending" ] && [ "$(_kern_env_old OWNER_CHAT_ID)" = "$1" ]; }
 
-# _oc_finalize_verified — der eine Abschluss nach dem Pairing (Terminal, Wizard, Reparatur): unter der Update-Sperre
-#   einspielen und nachpruefen, dass jeder Telegram-Knoten die Nummer des Owners traegt. rc0 nur nach bestandener Pruefung; sonst
-#   OC_FINALIZE_REASON = busy|finalize_failed|check_failed|placeholders_left (+ OC_FINALIZE_PLACEHOLDERS). Nur im
-#   if-/||-Kontext rufen (deploy_workflows ist auf set -e aus nicht ausgelegt). Die Sperre verhindert auch den zweiten Lauf
-#   neben einem Vorgaenger, dessen Elternprozess schon weg ist.
+# _oc_finalize_verified — der eine Abschluss nach dem Pairing (Terminal, Wizard, Reparatur) unter der Update-Sperre. rc0 nur, wenn der Bot
+#   dem Owner antworten kann (_oc_kern_ready); sonst OC_FINALIZE_REASON = busy|finalize_failed. Nur im if-/||-Kontext rufen (install_kern
+#   ist auf set -e aus nicht ausgelegt). Die Sperre verhindert auch den zweiten Lauf neben einem Vorgaenger, dessen Elternprozess schon weg ist.
 _oc_finalize_verified() {
-  OC_FINALIZE_REASON=''; OC_FINALIZE_PLACEHOLDERS=0
-  local n
+  OC_FINALIZE_REASON=''
   update_lock_acquire 30 || { OC_FINALIZE_REASON=busy; return 1; }
   ( _oc_finalize ) || { OC_FINALIZE_REASON=finalize_failed; return 1; }
-  n="$(owner_chat_placeholder_count)" || { OC_FINALIZE_REASON=check_failed; return 1; }
-  if [ "$n" -gt 0 ]; then OC_FINALIZE_REASON=placeholders_left; OC_FINALIZE_PLACEHOLDERS="$n"; return 1; fi
-  return 0
 }
 
 # _oc_log_scrub — Filter fuer das Abschluss-Protokoll, das in den Fehlerbericht wandert: Bot-Token, Schluessel, Pairing-Codes,
@@ -251,9 +234,8 @@ _oc_log_scrub() {
     -e 's/[0-9]{6,}/<nr>/g'
 }
 
-# _oc_send_welcome — die Owner-Begruessung nach _oc_finalize schicken (erst dann sind die
-#   Workflows mit der echten chat_id neu deployt — ein Knopf-Tipp vor finalize liefe gegen
-#   die alten Workflows mit Owner-chat_id 0, z. B. das Bestaetigungs-Gate). Text + Knoepfe kommen aus der einen
+# _oc_send_welcome — die Owner-Begruessung nach _oc_finalize schicken (ein Knopf-Tipp vorher traefe einen Dienst kern, der
+#   die Nummer des Owners noch nicht kennt). Text + Knoepfe kommen aus der einen
 #   Quelle core.fn_render_welcome() (dieselbe, die der Orchestrator bei /start sendet; ohne Argument = in der Sprache des
 #   Owners). Plain text ohne parse_mode
 #   (die fn liefert kein Markdown), Knoepfe in einer Zeile wie New-TelegramInlineKeyboardSendNode. Body per
@@ -284,13 +266,12 @@ owner_connect_guided() {
   if _oc_is_chat_id "$chat"; then
     OWNER_CONNECT_RESULT='connected'
     ui_step 'Telegram-Verbindung'; ui_step_done 'bereits verbunden'
-    # Domain in diesem Lauf gewechselt (provision.sh: WEBHOOK_URL in n8n.env ≠ neu -> LIFEAGENTS_DOMAIN_CHANGED): mit
+    # Domain in diesem Lauf gewechselt (provision.sh: public_url_changed -> LIFEAGENTS_DOMAIN_CHANGED): mit
     # „Erneut prüfen"; sonst nur der Befund.
     if [ "${LIFEAGENTS_DOMAIN_CHANGED:-0}" = 1 ]; then _oc_device_check ask; else _oc_device_check report; fi
     return 0
   fi
   if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='kein Telegram-Bot-Token'; OWNER_CONNECT_FIX="$_reconf"; return 0; fi
-  if [ -z "${N8N_API_KEY:-}" ]; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='n8n-Zugang fehlt (Owner-Bootstrap unvollständig)'; OWNER_CONNECT_FIX='Abhilfe: lifeagents update (richtet den n8n-Zugang neu ein)'; return 0; fi
   if ! _oc_owner_person_exists; then OWNER_CONNECT_RESULT='unavailable'; OWNER_CONNECT_REASON='Name/Geburtsdatum des Owners fehlen'; OWNER_CONNECT_FIX="$_reconf"; return 0; fi
   # Mehrere offene Hauptpersonen ohne Angabe: der Code gaelte der ersten nach Kennung, egal wer ihn antippt.
   if [ -z "$person" ]; then

@@ -293,7 +293,7 @@ ok_if E.export-mit-zweitem-schluessel '[ -s "$B" ]'
 # eine Kopie der CLI laedt nach den Bibliotheken sw_writer.sh, das vor und nach jedem pg_dump je eine erfundene Zeile in eine
 # Bulk-Tabelle (finance.accounts), eine gefilterte (core.notification_state) und eine Gedaechtnis-Tabelle schreibt. Soll: Zaehlung
 # (verify_counts, memory.counts) = Zeilen im Buendel, gezaehlt hier unabhaengig vom Produkt-Code; das Buendel laesst sich einspielen.
-sw_owner="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER 2>/dev/null || true)"
+sw_owner="$(db_env_value DB_POSTGRESDB_USER || true)"
 q "DROP TABLE IF EXISTS ${SW_MEM}; SET ROLE ${sw_owner}; CREATE TABLE ${SW_MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); RESET ROLE;
    INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{\"type\": \"human\", \"data\": {\"content\": \"Erfundene Frage\"}}')"; qa=$?
 cat > "$W/sw_writer.sh" <<EOF
@@ -407,9 +407,9 @@ cli backup restore "$A" --parts --yes; rc=$?
 ok_if R.parts-text-wahr '[ "$rc" -eq 0 ] && ! said "ALLE aktuellen Nutzerdaten" && said "nachgeholt"' "rc=$rc $(head -c 160 "$W/out.$n" | tr '\n' ' ')"
 # _bkp_rs_apply liest die Option --parts aus seinen Argumenten, nicht aus einer Variablen des Aufrufers (set -u: sonst "unbound").
 mkdir -p "$W/leer"
-ok_if R.rs-apply-parts-ohne-aufrufer '( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; unset parts_only; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" 1 ) > "$W/out.rsa" 2>&1' "$(head -c 200 "$W/out.rsa" 2>/dev/null | tr '\n' ' ')"
+ok_if R.rs-apply-parts-ohne-aufrufer '( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; unset parts_only; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" 1 ) > "$W/out.rsa" 2>&1' "$(head -c 200 "$W/out.rsa" 2>/dev/null | tr '\n' ' ')"
 # Fehlt die Option, scheitert der Aufruf laut, statt still den ersetzenden Weg zu nehmen.
-ok_if R.rs-apply-ohne-option-laut '! ( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" ) > "$W/out.rsb" 2>&1 && grep -q "parts_only" "$W/out.rsb"' "$(head -c 200 "$W/out.rsb" 2>/dev/null | tr '\n' ' ')"
+ok_if R.rs-apply-ohne-option-laut '! ( set -u; for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; _bkp_rs_apply "$W/leer" "" "" 0 "" "" "" ) > "$W/out.rsb" 2>&1 && grep -q "parts_only" "$W/out.rsb"' "$(head -c 200 "$W/out.rsb" 2>/dev/null | tr '\n' ' ')"
 
 fi
 
@@ -474,7 +474,7 @@ ok_if P.abbruch-raeumt-klartext '[ ! -d "$(read_env_value "$BACKUP_STATE_FILE" L
 # „Eigene Daten“: System-Tabellen (Code-Seed, abgerufene Kurse) zaehlen nicht.
 pg_su_psql -X -q -d "$N8N_DB_NAME" -c "CREATE TABLE public.bk_leer(x int); CREATE TABLE public.bk_voll(x int); INSERT INTO public.bk_voll VALUES (1);" >/dev/null 2>&1
 # shellcheck source=/dev/null
-hd() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done
+hd() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done
          _sys="${2:-}"
          [ -n "$_sys" ] && _bkp_system_tables() { printf '%s\n' "$_sys"; }
          if _bkp_has_data "$1"; then echo ja; else echo nein; fi ) 2>/dev/null; }
@@ -742,8 +742,8 @@ ok_if N.probelauf '[ "$(js .ok)" = true ] && [ "$(js ".packages[] | select(.name
 n=$((n + 1)); BACKUP_RESTORE_LOCK="$BACKUP_RESTORE_LOCK_T" LIFEAGENTS_LOG_DIR="$W/log" "$CLI" backup restore "$NB" --yes --detach --json > "$W/out.$n" 2>/dev/null < /dev/null
 for _ in $(seq 1 600); do case "$(rs_state)" in running:|idle:|"") sleep 0.5 ;; *) break ;; esac; done
 ok_if N.eingespielt '[ "$(rs_state)" = ok: ] && [ "$(reg)" = career:active,paperless:active ] && grep -q "package reconfigure career" "$W/log/restore.log"' "$(rs_state) / $(reg) / $(tail -c 300 "$W/out.$n") / $(tail -n3 "$W/log/restore.log" 2>/dev/null)"
-ok_if Z.zugang-zurueck '[ "$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null)" = "$ZK" ] && grep -q "JSearch RapidAPI" "$W/log/restore.log" && ! grep -qF "$ZK" "$W/log/restore.log"' \
-  "career.env JSEARCH=$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null | head -c 4)… / $(grep -c "JSearch" "$W/log/restore.log" 2>/dev/null)"
+ok_if Z.zugang-zurueck '[ "$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null)" = "$ZK" ] && grep -qE "Zugänge aus der Sicherung übernommen: [1-9]" "$W/log/restore.log" && ! grep -qF "$ZK" "$W/log/restore.log"' \
+  "career.env JSEARCH=$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null | head -c 4)… / $(grep "Zugänge aus der Sicherung" "$W/log/restore.log" 2>/dev/null)"
 if [ -n "$ZP" ]; then ok_if Z.paperless-zugang '[ "$(read_env_value "$(lifeagents_env_file paperless)" PAPERLESS_API_TOKEN 2>/dev/null)" = "$ZP" ]' "Paperless-Schluessel fehlt nach dem Einspielen"; fi
 # Erst eingerichtetes Paket mit abweichendem Aufbau: der Probelauf kann es nicht pruefen, der Hintergrund-Lauf prueft nach dem
 # Einrichten und bricht vor der Vorab-Sicherung ab; restore-status nennt die Release fuer den App-Text.
@@ -817,7 +817,7 @@ if in_part 8; then
 # ---------------------------------------------------------------------------- F: automatische Sicherung
 # `backup auto`: Ziel ist der gemerkte Rechner-Ordner (hier ein Wegwerf-Unterordner darin); die letzten 14, Vorab-Sicherungen und fremde Schluessel bleiben, --scheduled nur wenn heute noch nichts gelang. curl ist eine Attrappe (die Off-Site-Kopie ginge sonst ans Netz).
 set_active "$KA"
-mkdir -p "$W/shim"; printf '#!/bin/sh\nexit 0\n' > "$W/shim/curl"; chmod +x "$W/shim/curl"
+mkdir -p "$W/shim"; printf '#!/bin/sh\ncase " $* " in *" http://127.0.0.1:"*"/health "*) exec %s "$@" ;; esac\nexit 0\n' "$(command -v curl)" > "$W/shim/curl"; chmod +x "$W/shim/curl"   # /health geht durch: Sonst wartet jeder Abgleich des Dienstes kern beim Einspielen die volle Frist
 PATH_VOR_F="$PATH"; export PATH="$W/shim:$PATH"
 FDIR="$(hd_join "$HD0" bk-faelle)"; bkh 'rm -rf -- bk-faelle && mkdir bk-faelle'; hd_set "$FDIR"; HD_SRC="$(hd_form "$FDIR")"
 in_f() { bkh "$1"; }
@@ -961,7 +961,7 @@ n=$((n + 1)); PATH="$W/shim3:$PATH" "$CLI" backup restore "$M1" --yes --json > "
 ok_if M.strom-abgerissen-daten '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$(mctx)|$(fin)" = "$C5" ] && grep -q "Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert." "$W/err.$n"' "rc=$rc Schnitte=$(grep -c x "$W/abgerissen") Daten $( [ "$(mctx)|$(fin)" = "$C5" ] && echo unveraendert || echo WEG) / $(tail -n1 "$W/err.$n")"
 # libs <befehl…> -> eine Funktion der CLI direkt (Teilschale).
 # shellcheck source=/dev/null
-libs() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; "$@" ) 2>/dev/null; }
+libs() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; "$@" ) 2>/dev/null; }
 q "DROP TABLE IF EXISTS ${SW_MEM}; CREATE TABLE ${SW_MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{}')"
 : > "$W/abgerissen"; : > "$W/leer.counts"; PATH="$W/shim3:$PATH" libs _bkp_memory_restore - "$W/leer.counts" >/dev/null; rc=$?
 mn="$(sc "SELECT count(*) FROM ${SW_MEM}" 2>/dev/null)"

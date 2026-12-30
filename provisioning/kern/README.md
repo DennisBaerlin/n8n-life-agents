@@ -1,6 +1,6 @@
 # Kern
 
-Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund neben n8n (`provisioning/lib/install_kern.sh`). Was er übernimmt, steht in `compose.yml`: `KERN_AGENTS` und `KERN_CRONS` nennen die Agenten und Zeitpläne der umgezogenen Pakete (Manifest `"runtime": "kern"`). `KERN_INGRESS` ist `on`: Der Dienst holt die Telegram-Nachrichten selbst ab und verteilt sie.
+Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund (`provisioning/lib/install_kern.sh`). Was er übernimmt, steht in `compose.yml`: `KERN_AGENTS` und `KERN_CRONS` nennen die Agenten und Zeitpläne der umgezogenen Pakete (Manifest `"runtime": "kern"`). `KERN_INGRESS` ist `on`: Der Dienst holt die Telegram-Nachrichten selbst ab und verteilt sie.
 
 ## Aufbau
 
@@ -9,6 +9,7 @@ Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Sch
 | `src/types.ts` | Typen und Definitions-Helfer; das Einzige, was ein Paket von hier einbindet |
 | `src/main.ts` | Zusammenbau (`assemble`), Start und Stopp |
 | `src/ingress/`, `src/media/` | Eingang: Abruf bei Telegram, Schlange (`agent.tg_updates`), feste Wege für Nachrichten und Knöpfe, Menüs, Sprachnachrichten, Verteiler und Antwort. Nur mit `KERN_INGRESS=on`; `OWNER_CHAT_ID` darf dann leer sein, bis der Owner mit `/start <Code>` gekoppelt ist. Fehlt ein Agent, den ein installiertes Paket anbietet, holt der Dienst nichts ab und nennt ihn in `GET /health` (`ingress.agents_missing`) |
+| `src/app.ts` | Eingang der Übersicht-App auf Port 5678, nur mit `KERN_APP=on`: genau ein Pfad (`KERN_APP_PATH`), eigene Schranken, getrennt vom inneren Server. Seite aus `packages/core/build/app/`. Ob er lauscht, sagt `GET /health` (`app.listening`). Ändern nur im App-Fenster |
 | `src/config.ts` | alle Einstellungen aus der Umgebung |
 | `package-lock.json`, `THIRD_PARTY_LICENSES` | feste Fassungen der npm-Pakete und ihre Lizenztexte, siehe „npm-Pakete“ |
 | `test/` | Tests, dazu Muster-Pakete und Muster-Fälle unter `test/fixtures/` |

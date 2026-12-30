@@ -112,15 +112,15 @@
 #       schedule/workflow_dispatch, liest Secrets nur im env: eines Schritts eines Jobs mit environment install-test,
 #       ohne Sammel-Zugriff, Eingaben im Befehl, ungepinnte Actions oder Artefakte. Selbst-Asserts.
 #   (43) LISTEN IM CHAT: chat_lists-Eintraege gueltig, Handler im eigenen Schema, Keys eindeutig (scripts/lib/contract_lint_chat_lists.ps1).
-#   (44) KNOPF-AUSGANG: kein Knopf-Handler ersetzt den Text der getippten Nachricht (edit.text), Gegenprobe (scripts/lib/contract_lint_button_exit.ps1).
+#   (44) KNOPF-AUSGANG: kein Knopf-Handler ersetzt den Text der getippten Nachricht (edit.text), jeder Tipp-Weg im Dienst markiert, Gegenproben (scripts/lib/contract_lint_button_exit.ps1).
 #   (45) PROMPT-ARTEN: prompt_kinds-Eintraege gueltig, answer_fn im eigenen Schema mit R__-Datei, on_reply resend|supersede, Art eindeutig (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (46) WECHSELKURS-ANBIETER: rate_providers-Block gueltig, rate_fn im eigenen Schema mit R__-Datei (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (47) VERTRAUENSGRENZE-SCHLUESSEL (Fortsetzung von (4)): kein $fromAI-Schluessel package/p_package/*_slug/*_person_id; (48) kein reset_*-Werkzeug; (49) kein docker prune und kein --all/-a beim Loeschen in scripts/ (Fortsetzung von (32)); alle in scripts/lib/contract_lint_gate.ps1.
 #
 # PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/, (6) und (9b) bei core im Dienst auch.
 #   Dort uebernehmen der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) (3), (6) und die Form der Felder aus (4), die Tests des
-#   Dienstes (2) (keyWatch in tool_bench.ts), *_id und Identitaet aus (4), (47) (coverage.test.ts), (36) (twin_coverage.test.ts).
-#   (38) -> finance_agent.test.ts (Beschreibung und Felder je Werkzeug gegen die Aufzeichnung). Ohne Nachfolger: HANDOFF in (15).
+#   Dienstes (2) (keyWatch in tool_bench.ts), in coverage.test.ts *_id, Rechen-Auftrag (26) und Identitaet aus (4), (38), (40) als Zeile hinter one()!,
+#   (47) und LOAD-CONTEXT-CHAT, in twin_coverage.test.ts (36).
 #
 # Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
 # berechnete/aufgeloeste Keys, die kein Tool sendet. Umgekehrte Luecken (deklarierter
@@ -2119,7 +2119,7 @@ foreach ($ef in (Get-ChildItem (Join-Path $pkgDir '*\db\migrations\R__fn_next_st
 #     Bildschirm-Key ist paket-uebergreifend eindeutig (core.app_screens.screen ist PK, der Seeder wuerde sonst
 #     still umhaengen); der Tab-Titel <pkg>.app.screen.<screen> steht im Katalog (de.json; locale_lint haelt en/ko
 #     gleich). (29b) Die Seite rendert Namen aus Importen -> kein HTML-Parser auf Daten: innerHTML/outerHTML/
-#     insertAdjacentHTML/document.write/eval sind in packages/*/build/app/*.html verboten (XSS: die Seite haelt
+#     insertAdjacentHTML/document.write/eval sind in packages/*/build/app/*.{html,js} verboten (XSS: die Seite haelt
 #     die initData, ein eingeschleustes Skript koennte Daten abziehen).
 # ---------------------------------------------------------------
 # (30) EINE FRAGE JE ABSCHNITT (docs/package-contract.md §3.12 Structure rules): der
@@ -2194,7 +2194,7 @@ foreach ($sa in @(@{ t = $saHead; want = 0 },
     if (@(Get-AppHeadIssues $sa.t).Count -ne $sa.want) { $errors.Add("APP-FRAGE SELBST-ASSERT: Check 30 ist defekt ($(@(Get-AppHeadIssues $sa.t) -join '; ')).") }
 }
 $htmlParserRe = '\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval)\b'
-foreach ($hf in (Get-ChildItem (Join-Path $pkgDir '*\build\app\*.html') -ErrorAction SilentlyContinue)) {
+foreach ($hf in (Get-ChildItem (Join-Path $pkgDir '*\build\app\*') -File -ErrorAction SilentlyContinue | Where-Object Extension -in '.html', '.js')) {
     $rel = $hf.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
     foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($hf.FullName, $Utf8NoBom), $htmlParserRe)) {
         $errors.Add("APP-XSS: $rel nutzt '$($m.Value)' -- Daten nur per createElement/textContent in die Seite (Namen kommen aus Importen).")
@@ -2922,7 +2922,7 @@ foreach ($sa in @(
 
 # ---------------------------------------------------------------
 # (39) Telegram nur ueber die Helfer: in provisioning/lib/*.sh und provisioning/*.sh baut nur `tg_api_curl` (common.sh,
-#      Token im Config-Kanal) und `_tg_post` (deploy_workflows.sh, ein Wiederholversuch) eine Bot-API-URL
+#      Token im Config-Kanal) und `_tg_post` (telegram_cli.sh, ein Wiederholversuch) eine Bot-API-URL
 #      (`.../bot<token>/<methode>` bzw. das Literal api.telegram.org ohne LIFEAGENTS_TELEGRAM_API). Jeder andere Aufruf
 #      umgeht Grund-Protokoll (LIFEAGENTS_TELEGRAM_API fuer Tests) und Wiederholversuch. Bestehende Direktaufrufe stehen mit
 #      Grund in scripts/build/telegram_direct_allowlist.json (Ratchet: Liste schrumpft nur, ein Eintrag ohne Treffer ist ein

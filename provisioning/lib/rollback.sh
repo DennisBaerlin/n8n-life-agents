@@ -160,7 +160,7 @@ _rb_recover() {
   if [ -n "$try" ] && [ "$toid" = "$app" ]; then
     _rb_settle || { RB_STATE=stuck; return 1; }
   elif [ -n "$try" ]; then
-    _rb_resume
+    assistant_start
     _rb_drop "$try" "${toid:--}" || return 1
     if [ -n "$(_rb_get KEEP_DB)" ]; then grep -v '^TRY_' "$RB_NOTE" | _rb_write "$RB_NOTE" 0600 || { RB_STATE=stuck; return 1; }
     else rm -f "$RB_NOTE"; RB_STATE=undone; return 0; fi
@@ -196,15 +196,12 @@ _rb_old_leftover() {
     if [ -n "$app" ]; then _rb_rename '' "$N8N_DB_NAME" "${N8N_DB_NAME}_incomplete_$(date -u +%Y%m%dT%H%M%S)" "$keep" "$N8N_DB_NAME" || return 1
     else _rb_rename '' "$keep" "$N8N_DB_NAME" || return 1; fi
   elif [ "$(_rb_get HEAL)" != 1 ]; then RB_STATE=none; return 0; fi
-  _rb_resume; rm -f "$RB_NOTE"; RB_STATE=healed
+  assistant_start; rm -f "$RB_NOTE"; RB_STATE=healed
 }
 _rb_rights() {
   pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "$1" -c \
     "SELECT count(*) FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) x WHERE n.nspname = 'core' AND x.grantee <> n.nspowner" 2>/dev/null
 }
-
-# _rb_resume — n8n und der Dienst kern wieder an. n8n zuletzt: Stirbt der Lauf dazwischen, steht es noch, und die Erholung holt beide nach.
-_rb_resume() { kern_start; svc_start n8n 2>/dev/null || true; }
 
 # rollback_guard — provision.sh vor jeder Frage und Aenderung, auch bei offenem master-Wechsel: Ein Lauf ueber einer fehlenden oder halben
 #   App-Datenbank legte sonst eine leere an bzw. baute auf der halben weiter. Still; melden darf nur der Minuten-Lauf, denn der Rueckweg
@@ -225,7 +222,7 @@ rollback_guard() {
 }
 
 # rollback_minute — Schritt des Minuten-Laufs unter der Update-Sperre, wenn kein master-Wechsel offen ist: einen abgebrochenen Rueckweg
-#   erholen, den Owner einmal informieren, n8n nie aus lassen.
+#   erholen, den Owner einmal informieren, den Assistenten nie aus lassen.
 rollback_minute() {
   local note=0 tag
   [ ! -f "$RB_NOTE" ] || note=1
@@ -235,13 +232,13 @@ rollback_minute() {
     undone) _rb_tell update.rollback.undone "$tag" ;;
     healed) _rb_tell update.rollback.healed '' ;;
     swapped)
-      svc_is_active n8n || _rb_resume
+      assistant_runs || assistant_start
       if [ "$(_rb_get TOLD)" != 1 ]; then _rb_tell update.rollback.half "$(_rb_get FROM_RELEASE)"; _rb_set TOLD 1 || true; fi ;;
     unknown|stuck)
       [ "$note" = 0 ] || warn "Rückweg: Stand nicht bestimmbar (${RB_STATE}) — nichts geändert. Prüfen: $(rt_master_cli_hint) doctor"
-      [ -z "$(_rb_oid "$N8N_DB_NAME" || true)" ] || svc_is_active n8n || _rb_resume ;;
+      [ -z "$(_rb_oid "$N8N_DB_NAME" || true)" ] || assistant_runs || assistant_start ;;
     none)   # Rest einer aelteren Fassung: Ihr Rueckweg liess n8n aus, wenn der master-Wechsel gar nicht erst begann.
-      [ -z "$(_rb_oid "${N8N_DB_NAME}_before_rollback" || true)" ] || svc_is_active n8n || _rb_resume ;;
+      [ -z "$(_rb_oid "${N8N_DB_NAME}_before_rollback" || true)" ] || assistant_runs || assistant_start ;;
   esac
   return 0
 }
@@ -255,13 +252,13 @@ rollback_text() {
 }
 _rb_tell() { notify_owner_telegram "$(rollback_text "$1" "$2")" || note "Owner konnte nicht per Telegram informiert werden."; }
 
-# rollback_finish — nach einem fertigen Lauf (upgrade_finish, auch ein neueres Update): Laeuft n8n mit dem Release des laufenden master, geht
-#   die beiseitegelegte Datenbank samt Vermerk. DONE zuerst: Stirbt es beim Loeschen, raeumt die naechste Erholung weiter. Fehlt ein Paket
-#   oder fehlen die Workflows (provision.sh, status=partial), ist der Rueckweg nicht fertig; MISSING merkt sich die Pakete.
+# rollback_finish — nach einem fertigen Lauf (upgrade_finish, auch ein neueres Update): Antwortet der Assistent mit dem Release des laufenden
+#   master, geht die beiseitegelegte Datenbank samt Vermerk. DONE zuerst: Stirbt es beim Loeschen, raeumt die naechste Erholung weiter. Fehlt ein Paket
+#   oder laeuft der Dienst nicht vollstaendig (provision.sh, status=partial), ist der Rueckweg nicht fertig; MISSING merkt sich, was fehlt.
 rollback_finish() {
   [ -n "$(_rb_get KEEP_DB)" ] && _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag || return 0
-  if [ -n "${FAILED_PACKAGES:-}" ] || [ "${_DEPLOY_SKIPPED:-0}" = 1 ]; then _rb_set MISSING "${FAILED_PACKAGES:-}" || true; return 0; fi
-  wait_n8n_health 60 || { warn "n8n meldet sich noch nicht bereit — die Daten von vor dem Rückweg bleiben deshalb aufgehoben."; return 0; }
+  if [ -n "${FAILED_PACKAGES:-}" ]; then _rb_set MISSING "$FAILED_PACKAGES" || true; return 0; fi
+  assistant_ready 60 || { warn "Dein Assistent meldet sich noch nicht bereit — die Daten von vor dem Rückweg bleiben deshalb aufgehoben."; return 0; }
   if _rb_set DONE 1 && _rb_drop "$(_rb_get KEEP_DB)" "$(_rb_get KEEP_OID)"; then rm -f "$RB_NOTE"; fi
   return 0
 }
@@ -330,7 +327,7 @@ _rb_plan() {
 
 # upgrade_rollback — `lifeagents rollback`: der gefuehrte Rueckweg (fuehrt aus, was upgrade_rollback_hint druckt). Zeigt, was passiert, und
 #   fragt nach (nur mit Terminal: Daten seit der Sicherung gehen verloren -> nie automatisch, auch nicht aus dem Chat).
-#   Braucht: common.sh, master_swap.sh, deploy_workflows.sh (Owner-chat_id fuer die Meldung).
+#   Braucht: common.sh, master_swap.sh.
 upgrade_rollback() {
   # --yes fuer einen Aufruf per `docker exec` ohne Terminal (Aufrufer: CI genericity.yml). Das "rollback" der Start-App ist
   # etwas anderes (nimmt das Journal der Einrichtung zurueck) und ruft dies nicht auf.
@@ -350,7 +347,7 @@ upgrade_rollback() {
   [ "$#" -le 1 ] || die "Zu viele Angaben für rollback — es wurde nichts geändert (lifeagents rollback --help)."
   require_root
   lifeagents_db_name >/dev/null
-  local mode src backup from_rel ktab from_img from_compose key choice when asked cli
+  local mode src backup from_rel ktab from_img from_compose key choice when tz asked cli
   cli="$(rt_master_cli_hint tty)"
   _rb_plan || die "Keine Sicherung von vor einem Update gefunden (${UPGRADE_BACKUP_DIR}) — ein Rückweg ist nicht möglich."
   if _release_is_gone "$from_rel"; then
@@ -369,7 +366,8 @@ upgrade_rollback() {
   if [ "$mode" = program ]; then
     printf '\n  Rückweg auf %s\n  Das letzte Update hat an deinen Daten nichts geändert. Zurück geht nur das Programm.\n  Deine Daten bleiben, wie sie sind.\n\n' "$from_rel" >&2
   else
-    when="$(date -r "$backup" '+%d.%m.%Y %H:%M' 2>/dev/null || printf '?')"
+    tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"   # der master selbst laeuft in UTC
+    when="$(TZ="${tz:-Europe/Berlin}" date -r "$backup" '+%d.%m.%Y %H:%M' 2>/dev/null || printf '?')"
     printf '\n  Rückweg auf %s\n  Die Daten werden auf den Stand der Sicherung vom %s zurückgesetzt:\n    %s\n  Alles, was seitdem gespeichert wurde, geht dabei verloren.\n\n' \
     "$from_rel" "$when" "$backup" >&2
   fi
@@ -435,9 +433,9 @@ _rb_trap() {
   case "$RB_STATE" in
     undone|none) err "Es wurde nichts geändert, dein Assistent läuft weiter wie bisher. Noch einmal versuchen: „${cli} rollback“." ;;
     swapped)
-      _rb_resume; _rb_set TOLD 1 || true
+      assistant_start; _rb_set TOLD 1 || true
       err "Deine Daten sind auf dem Stand vom ${when}, das Programm ${from_rel} ist noch nicht vollständig eingespielt. Noch einmal starten: „${cli} rollback“." ;;
-    *) _rb_resume
+    *) assistant_start
        err "Der Rückweg wurde unterbrochen; dein Assistent räumt in den nächsten Minuten selbst auf und meldet sich. Prüfen: „${cli} doctor“." ;;
   esac
   exit 1
@@ -453,7 +451,7 @@ _rb_space_check() {
   fi
 }
 
-# _rb_data — die Daten zurueck (Teilschale von upgrade_rollback, mit deren Variablen). Bis zum Tausch laeuft n8n weiter bzw. geht wieder an.
+# _rb_data — die Daten zurueck (Teilschale von upgrade_rollback, mit deren Variablen). Bis zum Tausch laeuft der Assistent weiter bzw. geht wieder an.
 _rb_data() {
   local app="$N8N_DB_NAME" ts new aside old oid
   ts="$(date -u +%Y%m%dT%H%M%S)"; new="${app}_rollback_${ts}"
@@ -470,7 +468,11 @@ _rb_data() {
     && oid="$(_rb_oid "$new")" && [ -n "$oid" ] && _rb_set TRY_OID "$oid"; } \
     || die "Die neue Datenbank ließ sich nicht anlegen (Speicher voll?)."
   _rb_restore "$new" || die "Herstellen der Sicherung fehlgeschlagen. Diagnose: $(svc_logs_hint postgresql 50)"
-  log "n8n kurz anhalten und die Datenbank tauschen ..."
+  # Die Sicherung eines Updates aus dem Chat entstand mitten in dessen Auftrag; offen meldete ihn der naechste Minuten-Lauf als unterbrochen. superseded
+  # bleibt still, auch in doctor. Die Tabelle ist die der alten Version. Dieselbe Anweisung: tests/db/core/test_fn_update_requests.sql, Abschnitt 20.
+  pg_su_psql -X -q -v ON_ERROR_STOP=1 -d "$new" -c "UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded' WHERE finished_at IS NULL" >/dev/null </dev/null \
+    || warn "Der alte Update-Auftrag ließ sich nicht schließen. Meldet dein Assistent gleich ein unterbrochenes Update, brauchst du nichts zu tun."
+  log "Den Assistenten kurz anhalten und die Datenbank tauschen ..."
   svc_stop n8n 2>/dev/null || true
   ! svc_is_active n8n || die "n8n ließ sich nicht anhalten."
   kern_stop   # der Tausch beendet seine Sitzungen, aber er verbaende sich sofort neu

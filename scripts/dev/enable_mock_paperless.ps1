@@ -10,7 +10,7 @@
 #
 # -Down: Attrappe und State-Block entfernen; die Adresse bleibt (Aufrufe scheitern dann).
 #
-# Vorbedingung: laufender Verbund mit installiertem paperless-Paket und der Credential 'Paperless-NGX API'.
+# Vorbedingung: laufender Verbund mit installiertem paperless-Paket, mit n8n (Test-TestStackNeedsN8n) samt der Credential 'Paperless-NGX API'.
 # Exit-Code: 0 = ok; jeder Fehler wirft ($ErrorActionPreference = 'Stop') und bricht das Skript ab (Exit ungleich 0).
 param(
     [switch]$Down
@@ -18,30 +18,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 . "$PSScriptRoot\test_n8n_state.ps1"
-Enter-TestSubstrateLock   # kein zweiter Lauf auf diesem Substrat (scripts/lib/container_lock.ps1)
-$conn = Get-TestN8nConnection
-$Container = $conn.Container
-$N8nUrl    = $conn.Url
-$ApiKey    = $conn.ApiKey
-if ([string]::IsNullOrWhiteSpace($ApiKey)) {
-    throw "Kein N8N_API_KEY im State — die Credential-Umstellung braucht die REST-API. Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
-}
+$Container, $N8nUrl, $NeedsN8n, $Headers, $Target = Get-TestMockContext $RepoRoot
 
 $MockLog    = '/tmp/mock_paperless.jsonl'
-$StateFile  = Get-TestN8nStateFile
-$Headers    = @{ 'X-N8N-API-KEY' = $ApiKey }
 $CredName   = 'Paperless-NGX API'
-$Target     = Get-TestN8nTarget -Container $Container
 
-function Get-PaperlessCredId {
-    $resp = Invoke-RestMethod -Uri "$N8nUrl/api/v1/credentials?limit=250" -Headers $Headers -Method Get
-    $c = $resp.data | Where-Object { $_.type -eq 'httpHeaderAuth' -and $_.name -eq $CredName } | Select-Object -First 1
-    return $c.id
-}
 # paperless_url lesen (Container-psql, Superuser).
 function Get-PaperlessUrl {
     $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-t', '-A', '-c', "SELECT value FROM core.config WHERE category='general' AND key='paperless_url';")
@@ -49,8 +33,8 @@ function Get-PaperlessUrl {
     return (($r.Output -join '').Trim())
 }
 
-$credId = Get-PaperlessCredId
-if (-not $credId) { throw "Keine Credential '$CredName' gefunden — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
+$credId = if ($NeedsN8n) { Get-TestN8nCredId $N8nUrl $Headers 'httpHeaderAuth' $CredName }
+if ($NeedsN8n -and -not $credId) { throw "Keine Credential '$CredName' gefunden — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 
 # --- Attrappe + Pruefung + Block (Adresse und Token stehen seit der Installation) -----------------------------------
 $MockUrl = $script:TestStackMockAnswers.CONFIG_GENERAL_PAPERLESS_URL

@@ -37,7 +37,7 @@ DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 # BACKUP_KEY_NAME, Schluessel-Lesen und gpg-Ver-/Entschluesselung leben in common.sh (geteilt mit der Upgrade-Sicherung).
 # shellcheck source=backup_snapshot.sh
 . "$(dirname "${BASH_SOURCE[0]}")/backup_snapshot.sh"
-# N8N_DB_NAME aus der n8n.env ableiten — eine Adresse: common.sh.
+# Die Runtime-CLI laeuft ausserhalb von provision.sh: N8N_DB_NAME setzt sie selbst (common.sh).
 _bkp_resolve_db() { lifeagents_db_name >/dev/null; }
 
 # _bkp_psql_scalar <sql> -> einzelner Wert auf stdout (leer bei NULL/keine Zeile).
@@ -569,20 +569,6 @@ _bkp_access_write_env() {
   [ "$_BKP_ACCESS_WRITTEN" = 0 ] || ok "Zugänge aus der Sicherung übernommen: ${_BKP_ACCESS_WRITTEN}."
 }
 
-# _bkp_access_inject <arbeitsordner> — nach dem Einspielen die n8n-Credentials der Zugaenge setzen (id-stabiler Upsert mit
-#   /credentials/{id}/test je Zugang, inject_access_credentials) fuer die aktiven Pakete, die access.json nennt, und Google.
-#   Ein roter Test ist ein Hinweis im Protokoll, kein Abbruch. rc 1 nur, wenn der Upsert selbst scheitert.
-_bkp_access_inject() {
-  local d="$1" pkgs='' p act
-  _bkp_has_part "$d" access && [ -r "$d/access.json" ] || return 0
-  act="$(_bkp_active_names)"
-  for p in $(jq -r 'keys[] | select(. != "host")' "$d/access.json" 2>/dev/null); do
-    [[ $p =~ ^[a-z][a-z0-9_]*$ ]] && _bkp_is_active "$p" "$act" && pkgs="$pkgs $p"
-  done
-  # shellcheck disable=SC2086  # $pkgs ist eine Liste geprüfter Paketnamen (je ein Wort)
-  ( _pkg_resolve_env; inject_access_credentials $pkgs )
-}
-
 # --- Fingerabdruck (backup fingerprint) ---------------------------------------------------------------------------------
 # backup_fingerprint -> Vergleichswerte des ganzen Sicherungs-Umfangs (sortiert, eine Zeile je Wert "<art> <name> <wert>"):
 #   bulk-Tabelle: Zeilen + md5 (System-Tabellen nur Zeilen: der Abgleich setzt sie auf den Stand dieser Version); gefilterte
@@ -643,7 +629,7 @@ backup_fingerprint() {
 }
 
 # --- Gespraechs-Gedaechtnis (agent.*_chat_memory) ----------------------------------------------------------------------
-# Die Tabellen legt n8n zur Laufzeit an (Chat-Memory-Knoten, je Agent eine). Sie reisen als eigener Bundle-Teil: memory.dump
+# Die Tabellen legt agent.fn_memory_append zur Laufzeit an (je Agent eine). Sie reisen als eigener Bundle-Teil: memory.dump
 # (pg_dump -Fc, Aufbau + Daten + Folge-Nummern) und memory.counts ("tabelle<TAB>zeilen<TAB>max_id"; auch leer = keine Gespraeche).
 # Aeltere Sicherungen ohne die Datei lassen das Gedaechtnis des Ziels stehen. Tests: tests/backup/cases.sh (G.*)
 
@@ -673,15 +659,15 @@ _bkp_memory_write() {
 # _bkp_memory_restore <memory.dump|-> <memory.counts> -> rc 0 eingespielt, 1 Fehler, 2 belegt (Sperre). Eine Transaktion:
 #   alle Gedaechtnis-Tabellen des Ziels ersetzen (auch die eines Agenten, den es beim Sichern noch nicht gab), Aufbau + Daten +
 #   Folge-Nummern aus dem Abzug, Wasserstand des Lern-Laufs je Tabelle auf max(id) (sonst laese er alle alten Gespraeche erneut:
-#   doppelte Vorschlaege, Kosten), Zeilen gegen memory.counts. Angelegt als n8n-Rolle dieser Maschine, ohne Rechte und Trigger aus dem
-#   Abzug; den Guard haengt der Event-Trigger beim CREATE TABLE an (agent.chat_memory_guard_init.sql). n8n laeuft beim Restore
-#   weiter: lock_timeout statt endlosem Warten auf ein DROP.
+#   doppelte Vorschlaege, Kosten), Zeilen gegen memory.counts. Angelegt als App-Rolle dieser Maschine, ohne Rechte und Trigger aus dem
+#   Abzug; den Guard haengt der Event-Trigger beim CREATE TABLE an (agent.chat_memory_guard_init.sql). Der Dienst kern laeuft beim
+#   Restore weiter: lock_timeout statt endlosem Warten auf ein DROP.
 _bkp_memory_restore() {
   local dump="$1" counts="$2" t n owner agent rc=0 wd sql
   [ -r "$counts" ] || return 1
   _bkp_resolve_db
-  owner="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER 2>/dev/null || true)"
-  [[ $owner =~ ^[a-z_][a-z0-9_]*$ ]] || { err "n8n-Datenbank-Rolle unbekannt (DB_POSTGRESDB_USER in n8n.env)."; return 1; }
+  owner="$(db_env_value DB_POSTGRESDB_USER || true)"
+  [[ $owner =~ ^[a-z_][a-z0-9_]*$ ]] || { err "Datenbank-Rolle unbekannt (DB_POSTGRESDB_USER in core.env und n8n.env)."; return 1; }
   # Das SQL traegt Gespraechs-Inhalte -> in den 0700-Arbeitsordner (tmpfs), nie neben den Abzug.
   wd="$(_bkp_tmpdir)" || return 1; sql="$wd/memory.sql"
   {
@@ -1890,7 +1876,7 @@ _bkp_rs_apply() {
 
   # --- (4) Atomarer Restore: TRUNCATE + pg_restore-SQL + fn + Count-Verify in einer TX ---
   local restore_sql="$tmp/restore.sql"
-  # lock_timeout: haelt n8n gerade eine Zeilen-/Tabellensperre (ein Mitglied schreibt), wartet TRUNCATE nicht endlos.
+  # lock_timeout: haelt der Dienst kern gerade eine Zeilen-/Tabellensperre (ein Mitglied schreibt), wartet TRUNCATE nicht endlos.
   printf "SET LOCAL lock_timeout = '30s';\n" > "$restore_sql"
   # (a) TRUNCATE der bulk-Tabellen (FK-/Trigger-frei dank --disable-triggers im pg_restore; CASCADE als Sicherung).
   #     filtered_tables nicht truncaten -> die fn macht den zeilen-gefilterten Wipe. Nur Tabellen, deren Daten im Bundle stehen
@@ -2012,7 +1998,7 @@ _bkp_restore_parts() {
     rc=0; _bkp_memory_restore "$tmp/memory.dump" "$tmp/memory.counts" || rc=$?
     case "$rc" in
       0) ;;
-      2) warn "Gespräche nicht übernommen: n8n hielt gerade eine Sperre."; bad+=' memory' ;;
+      2) warn "Gespräche nicht übernommen: Der Bot schrieb gerade selbst."; bad+=' memory' ;;
       *) warn "Gespräche nicht übernommen."; bad+=' memory' ;;
     esac
   else
@@ -2033,7 +2019,6 @@ _bkp_restore_parts() {
   fi
   if _bkp_has_part "$tmp" access; then
     _bkp_access_write_env "$tmp"; [ "$_BKP_ACCESS_FAILED" = 0 ] || stale=1
-    _bkp_access_inject "$tmp" || { warn "Zugänge nicht übernommen."; bad+=' access'; }
   else
     log "Diese Sicherung enthält noch keine Zugänge — die Zugänge bleiben, wie sie sind."
   fi
@@ -2142,8 +2127,8 @@ lifeagents backup <verb> — Backup/Restore der Nutzerdaten (verschluesselt, pak
                            Verschluesseltes Backup der Nutzerdaten schreiben (Default:
                            ./lifeagents-backup-<ts>-k<schlüssel-id>-v<version>.nla.enc; ist [pfad] ein
                            Ordner, kommt die Datei mit diesem Namen hinein).
-                           Sichert NUR echte Nutzerdaten (Finanzen/Profil/Trigger/Plaene/Onboarding) via pg_dump —
-                           NICHT Code/Workflows/Geheimnisse (die stellt der Installer wieder her).
+                           Sichert die Nutzerdaten (Finanzen/Profil/Trigger/Pläne/Gespräche), die Zugänge der Module und den Google-Schlüssel,
+                           NICHT das Programm (bringt der Installer mit) und NICHT Bot- und Anthropic-Schlüssel (neu eingeben).
                            --notify-telegram legt die fertige .nla.enc zusätzlich in die angeheftete Kopie-Nachricht
                            im Owner-Telegram-Chat (tauscht die Datei darin aus, keine neue Nachricht; gilt auch bei
                            ausgeschalteter Kopie, dann ohne Knopf und nicht angeheftet; best-effort: schlaegt der Versand fehl, bleibt das

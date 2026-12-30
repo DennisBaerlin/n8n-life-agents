@@ -3,8 +3,9 @@
 # Zustandsdatei (scripts/lib/n8ntest_state_file.ps1).
 # Ablauf: master-Abbild aus dem Arbeitsstand bauen -> `stack up` ueber den Kern -> Antwort-Datei mit dem Code des Fragebogens
 # (tests/wizard/render_ci_answers.js --profile dev + TEST_*-Werte aus .env) -> `stack install -- --profile dev --packages …`
-# -> REST-Bruecke -> API-Schluessel -> Zustandsdatei (runtime=compose). Nach einer kalten Installation ein Schnappschuss der
-# Daten-Volumes; -Reset spielt ihn zurueck (rund 30 s statt einer Installation), wenn sein Schluessel noch passt (Abbild,
+# -> Bruecke -> Dienst kern gegen die Attrappen -> Bereitschaft (Datenbank, master, Dienst kern samt Uebersicht; ohne KERN_APP "on" in
+# compose.yml stattdessen n8n) -> Zustandsdatei
+# (runtime=compose). Nach einer kalten Installation ein Schnappschuss der Daten-Volumes; -Reset spielt ihn zurueck (rund 30 s statt einer Installation), wenn sein Schluessel noch passt (Abbild,
 # Antwort-Datei, compose.yml), sonst kalt neu. Bausteine, Etiketten-Vertrag und Abbau-Regeln: scripts/lib/test_stack.ps1.
 #
 # Usage (Pflicht: Projekt $env:N8NTEST_CONTAINER, Bruecken-Port $env:N8NTEST_PORT, Port-Spanne des Kerns $env:N8NTEST_STACK_PORTS):
@@ -265,9 +266,15 @@ if ($mode -eq 'cold') {
 }
 
 Start-TestStackBridge -Names $Names -Ports $Ports -RepoRoot $RepoRoot
-Wait-TestStackReady $N8nUrl
+$needsN8n = Test-TestStackNeedsN8n $composeText
+if (-not $needsN8n) {
+    # Mit echtem Modell nur Start-TestKern: Ein Dienst im Leerlauf mit echtem Schluessel koennte Geld ausgeben.
+    if ($llm.Real) { Write-Warning 'Echte KI: Der Dienst kern bleibt aus (keine Uebersicht, kein Bot), bis Start-TestKern ihn einrichtet.' }
+    else { Write-Step 'Dienst kern einrichten (Uebersicht, Bot gegen die Attrappen) ...'; Enable-ShippedKern -Container $Names.Master -RepoRoot $RepoRoot }
+}
+Wait-TestStackReady $Names $(if ($needsN8n) { $N8nUrl })
 $apiKey = Get-TestStackApiKey $Names
-if (-not $apiKey) { Write-Warning "Kein N8N_API_KEY in /etc/lifeagents/core.env von $($Names.Master) - die Treiber koennen die REST-API nicht nutzen." }
+if (-not $apiKey -and $needsN8n) { Write-Warning "Kein N8N_API_KEY in /etc/lifeagents/core.env von $($Names.Master) - die Treiber koennen die REST-API nicht nutzen." }
 $cid = ((Invoke-Native docker @('inspect', '-f', '{{.Id}}', $Names.Master)).Output -join '').Trim()
 Write-TestN8nState -Runtime compose -Project $Names.Project -Url $N8nUrl -ApiKey $apiKey -Container $Names.Master -ContainerId $cid -StateContainer $Names.Project
 Write-Step "bereit ($mode)"
@@ -278,7 +285,7 @@ Write-Host ''
 Write-Host '============================================================'
 Write-Host "  Test-Verbund bereit ($mode, $([int]$clock.Elapsed.TotalSeconds) s)"
 Write-Host "  Projekt:  $($Names.Project)   master: $($Names.Master)"
-Write-Host "  n8n:      $N8nUrl   (REST + Webhooks ueber $($Names.Bridge))"
+Write-Host "  $(if ($needsN8n) { 'n8n:      ' } else { 'Eingang:  ' })$N8nUrl   ($(if ($needsN8n) { 'REST + Webhooks' } else { 'Uebersicht im Dienst kern' }) ueber $($Names.Bridge))"
 Write-Host "  State:    $StateFile"
 Write-Host "  Abbau:    .\scripts\dev\bootstrap_test_stack.ps1 -Down"
 Write-Host '============================================================'

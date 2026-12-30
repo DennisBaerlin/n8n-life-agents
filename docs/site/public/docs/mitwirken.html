@@ -243,7 +243,7 @@
 <li><strong>Einrichtung der Entwicklungsumgebung und Qualitäts-Checks (technisch „Enforcement Gates&quot; genannt):</strong> Datei <code>CONTRIBUTING.md</code> im Repo, auf Englisch. Dort steht Schritt für Schritt, welche Werkzeuge installiert werden müssen und welche automatischen Prüfungen beim Speichern eines Standes (technisch „Commit&quot;) und beim Hochladen (technisch „Push&quot;) laufen.</li>
 <li><strong>Kurzfassung der wichtigsten Regeln</strong> (Namensgebung, Sprachregeln, wie Änderungen abgesichert werden): Datei <code>AGENTS.md</code>, ebenfalls Englisch — gedacht als schneller Einstieg, bevor man tiefer in den Code schaut.</li>
 <li><strong>Sicherheitslücken melden:</strong> Datei <code>SECURITY.md</code>. Es gibt einen privaten Meldeweg über GitHub, keine öffentlichen Issues für Sicherheitsprobleme.</li>
-<li><strong>Die eigentliche Architektur-Dokumentation</strong> (wie die Agenten, die Datenbank und die Workflows zusammenspielen) liegt in der <code>CLAUDE.md</code>-Familie — einer Reihe zusammengehöriger Dateien im Repo, auf Deutsch geschrieben; die ausführliche Mechanik je Bereich steht daneben unter <code>docs/reference/</code>. Sie ist in erster Linie als Gedächtnis für die Weiterentwicklung mit einem KI-Coding-Assistenten gedacht, gibt aber auch jedem menschlichen Leser den vollständigen Überblick.</li>
+<li><strong>Die eigentliche Architektur-Dokumentation</strong> (wie die Agenten, die Datenbank und der Dienst <code>kern</code> zusammenspielen) liegt in der <code>CLAUDE.md</code>-Familie — einer Reihe zusammengehöriger Dateien im Repo, auf Deutsch geschrieben; die ausführliche Mechanik je Bereich steht daneben unter <code>docs/reference/</code>. Sie ist in erster Linie als Gedächtnis für die Weiterentwicklung mit einem KI-Coding-Assistenten gedacht, gibt aber auch jedem menschlichen Leser den vollständigen Überblick.</li>
 </ul>
 <h2 id="wie-änderungen-abgesichert-werden">Wie Änderungen abgesichert werden</h2>
 <p>Bevor eine Änderung überhaupt eingespielt wird, durchläuft sie mehrere automatische Prüf-Ebenen (technisch „Tests&quot;): von schnellen, kostenlosen Prüfungen direkt an der Datenbank bis hin zu Prüfungen, die eine echte Unterhaltung mit den Agenten simulieren und deren Verhalten bewerten. Welche Ebene greift, hängt davon ab, was verändert wurde — an Datenrichtigkeit gekoppelte Änderungen (z. B. an der Datenbank-Logik) werden immer automatisch geprüft, bevor sie hochgeladen werden dürfen.</p>
@@ -251,7 +251,7 @@
 <p>Das Projekt ist <strong>quelloffen unter der MIT-Lizenz</strong> (Datei <code>LICENSE</code> im Repository): Du darfst den Code nutzen, verändern und weitergeben, solange der Lizenzhinweis erhalten bleibt. Es ist ein persönliches Projekt für den eigenen Haushalt, geteilt, damit du eine eigene Instanz betreiben kannst. <strong>Pull Requests sind willkommen:</strong> Geprüft wird nach Zeit, Support ist nicht zugesichert. Issues gibt es nicht, für Sicherheitslücken gibt es den privaten Meldeweg (siehe <code>SECURITY.md</code>). Eigene Abzweigungen (Forks) sind im Rahmen der Lizenz willkommen.</p>
 <ul>
 <li><strong>Kein offizielles n8n-Projekt.</strong> n8n ist eine Marke der n8n GmbH; dieses Projekt steht in keiner Verbindung zu ihr.</li>
-<li><strong>n8n selbst liegt nicht im Repository.</strong> Es steht unter der „Sustainable Use License“ von n8n (keine klassische Open-Source-Lizenz); der Installer installiert n8n aus dem offiziellen Paket auf deinem Rechner und verteilt es nicht selbst.</li>
+<li><strong>n8n selbst liegt nicht im Repository.</strong> Es steht unter der „Sustainable Use License“ von n8n (keine klassische Open-Source-Lizenz). Dein Assistent braucht es nicht mehr; nur frühere Versionen haben es aus dem offiziellen Paket installiert.</li>
 <li><strong>Keine Finanz-, Steuer- oder Rechtsberatung.</strong> Die Agenten liefern Informationen und Vorschläge; Entscheidungen und ihre Folgen bleiben bei dir. Die Software kommt ohne Gewähr.</li>
 <li><strong>Wechselkurse:</strong> <a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a>. Das Finanz-Paket holt die Tageskurse einmal am Tag vom kostenlosen Dienst dieses Anbieters (Quellen-Hinweis ist dort Pflicht); die Kurse bleiben in deiner eigenen Datenbank und dienen nur zur Umrechnung in Euro. Ältere Kurse (einmalig die letzten fünf Jahre) und Ersatz, wenn der Tagesdienst ausfällt: EZB-Referenzkurse über <a href="https://frankfurter.dev">Frankfurter</a>. Gold- und Silberpreise je Feinunze (für Wächter und den Berater): Mittelwert mehrerer Zentralbanken, ebenfalls über Frankfurter; die Bedingungen der einzelnen Banken stehen auf der <a href="https://frankfurter.dev/license/">Lizenz-Seite</a>.</li>
 </ul>
@@ -300,7 +300,7 @@
   </div>
   <div class="legal">
     <span>Persönliches Open-Source-Projekt · MIT-Lizenz · kein offizielles n8n-Projekt · keine Finanz-, Steuer- oder Rechtsberatung.</span>
-    <span>n8n 2.50.19 · PostgreSQL 17 · Reverse Proxy (Caddy empfohlen)</span>
+    <span>PostgreSQL 17 · Reverse Proxy (Caddy empfohlen)</span>
   </div>
 </footer>
 

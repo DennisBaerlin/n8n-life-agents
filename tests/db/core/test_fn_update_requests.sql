@@ -219,13 +219,13 @@ BEGIN
   IF r#>>'{done,text}' IS DISTINCT FROM 'D v0.15.0 ########## 100' THEN RAISE EXCEPTION 'FAIL [9b done]: %', r; END IF;
   IF (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(r->'stages') k) IS DISTINCT FROM
      (SELECT array_agg(k ORDER BY k) FROM unnest(ARRAY['download','verify','preflight','base','backup','postgres','n8n','gateway',
-                                                       'schema','access','workflows','packages','cli','backup_dir','final']) k)
+                                                       'schema','access','packages','workflows','cli','backup_dir','final']) k)
   THEN RAISE EXCEPTION 'FAIL [9c jeder Schritt-Code hat ein Gewicht]: %', r->'stages'; END IF;
   DECLARE
     v_prev int := 0; v_pct int; v_code text;
   BEGIN
     FOREACH v_code IN ARRAY ARRAY['download','verify','preflight','base','backup','postgres','n8n','gateway',
-                                  'schema','access','workflows','packages','cli','backup_dir','final'] LOOP
+                                  'schema','access','packages','workflows','cli','backup_dir','final'] LOOP
       v_pct := (r->'stages'->v_code->>'pct')::int;
       IF v_pct <= v_prev OR v_pct >= 100 THEN RAISE EXCEPTION 'FAIL [9d % steigt nicht: % nach %]', v_code, v_pct, v_prev; END IF;
       v_prev := v_pct;
@@ -672,6 +672,27 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'FAIL [19g Ziel des offenen Updates]: %', current_setting('test.h_ziel'); END IF;
   IF current_setting('test.h_danach_gut') || current_setting('test.h_alt') <> ''
   THEN RAISE EXCEPTION 'FAIL [19c danach gelungen oder zu alt -> nichts]: % / %', current_setting('test.h_danach_gut'), current_setting('test.h_alt'); END IF;
+END $$;
+
+-- ---------- 20) Rueckweg: Die Sicherung traegt den Auftrag offen in sich, uebernommen oder noch nicht. Danach meldet ihn niemand, und kein Lauf
+-- uebernimmt ihn. Dieselbe Anweisung wie in provisioning/lib/rollback.sh (_rb_data); beim Aendern beide anfassen. ----------
+DELETE FROM core.update_requests;
+INSERT INTO core.update_requests (tag, claimed_at, from_version) VALUES ('v0.16.0', now(), 'v0.15.0');
+UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded' WHERE finished_at IS NULL;
+INSERT INTO core.update_requests (tag) VALUES ('v0.16.0');
+UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded' WHERE finished_at IS NULL;
+\set stand 'v0.15.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_zurueck', :'upd_help', TRUE);
+DO $$
+DECLARE r jsonb;
+BEGIN
+  r := core.fn_update_request_claim('{"installed":"v0.15.0","report":true}');
+  IF r <> '{"recovered":[],"claimed":null}'::jsonb THEN RAISE EXCEPTION 'FAIL [20a nach dem Rueckweg offen]: %', r; END IF;
+  r := core.fn_update_report_due('{}');
+  IF r <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [20b Meldung faellig]: %', r; END IF;
+  IF current_setting('test.h_zurueck') <> '' THEN RAISE EXCEPTION 'FAIL [20c doctor raet zum Fortsetzen]: %', current_setting('test.h_zurueck'); END IF;
+  IF (SELECT count(*) FROM core.update_requests WHERE outcome = 'superseded') <> 2 THEN RAISE EXCEPTION 'FAIL [20d beide geschlossen]'; END IF;
 END $$;
 
 ROLLBACK;

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # render_app_screenshots.ps1 -- erzeugt die Beispielbilder der Mini-App fuer die Doku-Site
 # (docs/site/static/img/app-uebersicht-{hell,dunkel}.png) aus der echten Seite packages/core/build/app/index.html mit
-# dem echten Renderer (Get-UiRenderLibJs) und den Texten aus dem Katalog (packages/core und packages/finance, locales/de.json).
+# dem echten Renderer (ui_render.js) und den Texten aus dem Katalog (packages/core und packages/finance, locales/de.json).
 # Nach jeder sichtbaren Aenderung am Bildschirm Uebersicht neu laufen lassen.
 #
 # Die Seite (fetch-Stub mit dem erfundenen Datenmodell lib/app_preview_data.json, ohne Telegram-Skript) baut
@@ -17,7 +17,6 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-. (Join-Path $RepoRoot 'scripts\build\lib\build_helpers.ps1')
 . (Join-Path $PSScriptRoot 'lib\app_preview.ps1')
 . (Join-Path $PSScriptRoot 'lib\headless_shot.ps1')
 

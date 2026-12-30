@@ -4,6 +4,8 @@
 # Textdatei: ihr Inhalt sagt, welches Release sie zuletzt umgebaut hat), gpg und die uebrigen Schritte.
 # Jeder Fall vergleicht "<Programm>|<VERSION>|<Daten>|<Zahl der Sicherungen>".
 # real-path-test: .github/workflows/genericity.yml (Schritt "Version jump, abort 3": echte Abbilder, Wechsel, Sicherung)
+# RW_OHNE_N8N = Kennungen der Abbilder, deren Version ohne n8n auskommt: Ihre compose.yml traegt den Schalter (rw_datei). Mit $RW/baum (rw_baum)
+# liegt je Installation auch der eingespielte Baum da, install_kern schreibt dann kern.env und startet den Dienst.
 # shellcheck shell=bash disable=SC1111,SC2016,SC2034,SC2329  # Texte der Kind-Skripte stehen in einfachen Quotes; Variablen liest der Lib-Code
 R0=v9.0.0 R1=v9.1.0 R2=v9.2.0 R3=v9.3.0
 export RWT="$W/rwtree"; mkdir -p "$RWT/provisioning" "$W/rwbin"
@@ -15,6 +17,8 @@ sed '$d' "$ROOT/provisioning/provision.sh" > "$RWT/provisioning/provision.main.s
 mkdir -p "$RWT/img/provisioning"; printf '%s\n' '. "$RWT/provisioning/provision.main.sh"; . "$RWT/stubs.sh"' \
   '[ -z "${RW_ALTES_R1:-}" ] || { rollback_guard() { :; }; rollback_finish() { :; }; }' 'main "$@"' > "$RWT/img/provisioning/provision.sh"
 
+rw_datei() { printf 'services: {} # %s\n' "$1"; case " ${RW_OHNE_N8N:-} " in *" $1 "*) printf '      KERN_APP: "on"\n' ;; esac; }
+export -f rw_datei
 cat > "$W/rwbin/docker" <<'STUB'
 #!/usr/bin/env bash
 # Zustand in $RW: imgs ("<ref> <id> <nummer|->"), master (laufende ref), n8n + pg (an|aus). RW_BLIND = die Frage nach der
@@ -36,17 +40,21 @@ case "$1 ${2:-}" in
       *Config.Image*'|'*-n8n) [ -n "${RW_N8N_IMG:-}" ] || exit 1; echo "$RW_N8N_IMG" ;;
       *Config.Image*'|'*-postgres) [ -n "${RW_PG_IMG:-}" ] || exit 1; echo "$RW_PG_IMG" ;;
       *State.Running*'|'*-n8n) [ "$(cat "$RW/n8n")" = an ] && echo true || echo false ;;
+      *State.Running*'|'*-gateway) [ "$(cat "$RW/gw" 2>/dev/null)" = an ] && echo true || echo false ;;
+      *Config.Image*'|'*-gateway) [ -e "$RW/gw" ] || exit 1; echo gw:1 ;;
       *State.Running*'|'*-kern) [ "$(cat "$RW/kern" 2>/dev/null)" = an ] && echo true || echo false ;;   # RW_KERN_FEST = laesst sich nicht anhalten (stopp: neu starten geht)
       *State.Running*'|'*-postgres) [ "$(cat "$RW/pg")" = an ] && echo true || echo false ;;
       *) exit 1 ;;
     esac; exit 0 ;;
   "run --rm") [ "$3" != -d ] || exec "$0" run -d "${@:4}"
-    for a in "$@"; do i="$(row "$a" 2)"; [ -z "$i" ] || { printf 'services: {} # %s\n' "$i"; exit 0; }; done; exit 1 ;;
+    for a in "$@"; do i="$(row "$a" 2)"; [ -z "$i" ] || { rw_datei "$i"; exit 0; }; done; exit 1 ;;
   "compose -p")
     case " $* " in
       *' config '*) [ ! -e "$RW/eingang" ] || echo '{"services":{"kern":{"environment":{"KERN_INGRESS":"on"}}}}' ;;
       *' stop '*n8n*) echo aus > "$RW/n8n" ;;
       *' start '*n8n*) [ -n "${RW_N8N_DEAD:-}" ] || echo an > "$RW/n8n" ;;
+      *' stop gateway '*) echo aus > "$RW/gw" ;;
+      *' start gateway '*) echo an > "$RW/gw" ;;
       *' stop kern '*) [ ! -e "$RW/kern" ] || [ -n "${RW_KERN_FEST:-}" ] || echo aus > "$RW/kern" ;;
       *' start kern '*|*' up '*' kern '*) a="$*"; echo "${a#*.yml }" >> "$RW/kern.start"; [ ! -e "$RW/kern" ] || echo an > "$RW/kern" ;;
       *' start '*postgres*|*' up '*postgres*) [ -z "${RW_PG_KOMMT:-}" ] || { echo an > "$RW/pg"; case " $* " in *' up '*) echo neu ;; *) echo alt ;; esac >> "$RW/pg.start"; } ;;
@@ -66,14 +74,16 @@ cat > "$RWT/stubs.sh" <<'STUB'
 SWAP_DIR="$RW/swap"; SWAP_STATE="$RW/swap/state"; UPGRADE_STATE_DIR="$RW/state"; UPGRADE_MARKER="$RW/state/upgrade.pending"
 UPGRADE_BACKUP_DIR="$RW/bk"; RB_NOTE="$RW/state/rollback.pending"; UPDATE_TICK_STATE="$RW/state/tick"; N8N_DB_NAME=n8n; LA_COMPOSE_FILE="$RW/compose.yml"
 lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }
+eval "$(declare -f schema_baseline_guard | sed '1s/schema_baseline_guard/_rw_sperre/')"
 for f in require_root update_lock_acquire load_install_env schema_baseline_guard reach_prepare apply_db_timezone _ask_initial_packages \
-         derive_network_config telegram_webhook_preflight _preflight_summary prepare_n8n_env install_llm_gateway \
-         install_card_renderer install_kern ensure_lifeagents_dir wf_index_build register_package seed_data menus_defer_begin inject_credentials \
-         _wf_live_versions deploy_workflows _packages_to_process activate_inactive_workflows menus_flush install_release_keyring \
+         resolve_household_timezone prepare_db_access telegram_webhook_preflight _preflight_summary \
+         install_card_renderer install_kern ensure_lifeagents_dir register_package seed_data menus_defer_begin \
+         _packages_to_process menus_flush install_release_keyring \
          drop_legacy_repo_token reach_converge owner_connect_guided display_install_recap _recap_backup_kit heartbeat_record \
-         n8n_patches_prune images_prune_own pg_wait_ready _upg_drain _upg_carry_backup_keys rt_image_ensure rt_target_images \
+         n8n_patches_prune images_prune_own pg_wait_ready _upg_carry_backup_keys rt_image_ensure rt_target_images \
          lifeagents_db_name; do eval "$f() { :; }"; done
 OWNER_CONNECT_RESULT=connected
+schema_baseline_guard() { [ "$RW_FAIL" != schritt ] || { schema_baseline_missing() { :; }; _rw_sperre; }; }
 rt_wait_healthy() { return 1; }
 wait_n8n_health() { [ "$(cat "$RW/n8n")" = an ]; }
 notify_owner_telegram() { [ "${RW_TG:-200}" != haengt ] || SECONDS=$((SECONDS + 20)); [ "${RW_TG:-200}" = 200 ] || return 1; printf "%s\n" "${1//$'\n'/ }" >> "$RW/tg"; }
@@ -83,8 +93,16 @@ ui_interactive() { return 1; }
 # Bot empfaengt nicht: der Orchestrator in n8n ist aus bzw. der Dienst holt nichts ab. Das naechste Anmelden behebt es, wenn Telegram es annimmt;
 # steht "fest" darin, bleibt es dabei (die Adresse stimmt nicht).
 rw_anmelden() { if [ "${RW_TG:-200}" = 200 ] && [ "$(cat "$RW/stumm" 2>/dev/null)" != fest ]; then command rm -f "$RW/stumm"; else [ -e "$RW/stumm" ] || : > "$RW/stumm"; return 1; fi; }
-activate_inactive_workflows() { rw_anmelden || true; }
-install_kern() { [ ! -e "$RW/eingang" ] || [ ! -e "$RW/stumm" ] || return 2; }
+install_kern() {
+  read_env_value "$LIFEAGENTS_RESULT_FILE" stage > "$RW/dienst.schritt" || true
+  [ "$RW_FAIL" != dienst ] || return 1
+  if [ -d "$RW/baum" ]; then
+    rw_mit_n8n || { rw_punkt n8n_halt; n8n_halt || return 1; }
+    mkdir -p "$LA_KERN_DIR"; echo KERN_CRONS_READY=example.daily > "$LA_KERN_DIR/kern.env"; kern_stop; svc_up lifeagents-kern
+  fi
+  [ ! -e "$RW/eingang" ] || [ ! -e "$RW/stumm" ] || return 2
+}
+rw_mit_n8n() { ! grep -q '^      KERN_APP: "on"$' "$LA_COMPOSE_FILE"; }
 curl() {
   local cfg=''; [ "$1" != -K ] || cfg="$(cat)"
   case "$cfg $*" in
@@ -98,13 +116,14 @@ curl() {
     *) return 7 ;;
   esac
 }
-bootstrap_owner() { [ "$RW_FAIL" = schluessel ] || N8N_API_KEY=test-fake-key; }
+# Was nur eine Version mit n8n tut (Bot dort anmelden, n8n samt Gateway starten), haengt an einem Schritt, den das echte main noch ruft.
+bootstrap_owner() { ! rw_mit_n8n || rw_anmelden || true; }
 _packages_to_process() { [ "$RW_FAIL" != paket ] || echo finance; }
 pkg_install_one() { [ "$RW_FAIL" != paket ]; }
 collect_release_inputs() { if [ "$RW_FAIL" = held ]; then LIFEAGENTS_UPDATE_REQUESTED="${LIFEAGENTS_UPDATE_REQUESTED:-1}" _hold_update_for_missing_keys ANTHROPIC_API_KEY Angabe; fi; }
 preflight() { [ "$RW_FAIL" != vorpruefung ] || die vorpruefung; }
 rt_stack_pull() { [ "$RW_FAIL" != laden ]; }
-install_n8n() { svc_start n8n; [ "$RW_FAIL" != n8n ] || die n8n; }
+install_n8n() { if rw_mit_n8n; then svc_start n8n; [ ! -e "$RW/gw" ] || svc_start lifeagents-llm-gateway; fi; [ "$RW_FAIL" != n8n ] || die n8n; }
 # Migrationen laufen nur vorwaerts: ein aelteres Release laesst halb umgebaute Daten eines neueren, wie sie sind. Auf einer leeren oder halb
 # hergestellten Datenbank baut es weiter, ohne es zu merken: genau das darf nie vorkommen.
 apply_schema() {
@@ -119,7 +138,8 @@ if [ "${RW_KILL:-}" = ziel ]; then
   env_upsert() { _rw_env_upsert "$@"; case "$2" in FROM_MASTER_IMAGE|FROM_COMPOSE) exit 1 ;; esac; }
 fi
 # RW_ALTER_BAUM = das eingespielte Release kennt die Saetze zum wartenden Bot noch nicht; LIFEAGENTS_LIB ist dann eine eigene Kopie des Baums.
-install_cli() { printf '%s\n' "$RELEASE_TAG" > "$RW/VERSION"; [ -z "${RW_ALTER_BAUM:-}" ] || sed -i '/rollback\.bot_/d' "$LIFEAGENTS_LIB"/packages/core/locales/*.json; }
+install_cli() { [ ! -d "$RW/baum" ] || rw_datei "$(awk -v t="$RELEASE_TAG" '$3 == t {print $2; exit}' "$RW/imgs")" > "$RW/baum/provisioning/compose/compose.yml"
+  printf '%s\n' "$RELEASE_TAG" > "$RW/VERSION"; [ -z "${RW_ALTER_BAUM:-}" ] || sed -i '/rollback\.bot_/d' "$LIFEAGENTS_LIB"/packages/core/locales/*.json; }
 # RW_WARTEN=<signal> = der ganze Prozessbaum endet, waehrend er auf den Bot wartet.
 sleep() { [ -z "${RW_WARTEN:-}" ] || kill "-$RW_WARTEN" -- "-$RW_PGID"; command sleep "$@"; }
 # RW_ABBRUCH=<n> = an der n-ten Aktion nach aussen (docker, Postgres, Datei ersetzen oder loeschen) endet der ganze Prozessbaum wie bei
@@ -137,7 +157,7 @@ rm() { rw_punkt "rm $*"; command rm "$@"; }
 if [ -n "${RW_VOLL:-}" ]; then sync() { echo x >> "$RW/geschrieben"; [ "$(wc -l < "$RW/geschrieben")" -lt "$RW_VOLL" ]; }; fi
 # Datenbanken: $RW/dbs/<name>/{oid,inhalt}; $RW/db zeigt auf den Inhalt der App-Datenbank.
 rw_db_neu() { local n; n=$(($(cat "$RW/oid") + 1)); echo "$n" > "$RW/oid"; mkdir "$RW/dbs/$1" && echo "$n" > "$RW/dbs/$1/oid" && echo "$2" > "$RW/dbs/$1/inhalt"; }
-install_postgres() { [ "${RW_PG:-}" = leer ] || [ -d "$RW/dbs/n8n" ] || rw_db_neu n8n leer; }
+install_postgres() { [ "${RW_PG:-}" = leer ] || [ -d "$RW/dbs/n8n" ] || rw_db_neu n8n leer; install_n8n; }
 pg_su_exec() {
   [ "$(cat "$RW/pg")" = an ] || return 1
   local n="${*: -1}"
@@ -165,6 +185,8 @@ pg_su_psql() {
     *'SELECT oid FROM pg_database'*) n="${a##*datname = \'}"; cat "$RW/dbs/${n%%\'*}/oid" 2>/dev/null || true ;;
     *aclexplode*) [ "${RW_PG:-}" != rechte ] || return 2; case "$(cat "$RW/dbs/${db}/inhalt")" in unvollstaendig*|leer) echo 0 ;; *) echo 2 ;; esac ;;
     *pg_database_size*) echo 100 ;;
+    *package_registry*) printf 'core\nfinance\n' ;;
+    *'UPDATE core.update_requests'*) rw_punkt "auftrag $db"; [ ! -e "$RW/dbs/${db}/auftrag" ] || echo zu > "$RW/dbs/${db}/auftrag" ;;
     *'SELECT 1 FROM pg_database'*) [ ! -d "$RW/dbs/n8n" ] || echo 1 ;;
   esac
 }
@@ -173,6 +195,7 @@ pg_su_stdin() {
   case "$*" in *pg_restore*--create*) rw_db_neu n8n leer || return 1; n=n8n ;; esac
   rw_punkt "herstellen $n"; echo "unvollstaendig $neu" > "$RW/dbs/$n/inhalt"; [ "$RW_FAIL" != herstellen ] || return 1
   rw_punkt "herstellen-halb $n"; echo "$neu" > "$RW/dbs/$n/inhalt"
+  [ ! -e "$RW/auftrag" ] || echo offen > "$RW/dbs/$n/auftrag"   # die Sicherung entstand waehrend eines Auftrags aus dem Chat
 }
 _upg_load_backup_key() { _UPG_KEY="${RW_KEY-k}"; _UPG_KEY_TABLE=core.backup_key; }
 _upg_has_user_data() { return 1; }
@@ -199,6 +222,7 @@ rw_neu() {   # rw_neu <fall> — Installation auf R1; alle Abbilder liegen lokal
   echo "$R1" > "$RW/VERSION"; mkdir -p "$RW/dbs/n8n"; echo 1 | tee "$RW/oid" > "$RW/dbs/n8n/oid"; ln -s dbs/n8n/inhalt "$RW/db"; echo "Daten $R1" > "$RW/db"; echo 'services: {} # id-r1' > "$RW/compose.yml"
   rw_ref r1 > "$RW/state/core-own-images"; echo >> "$RW/state/core-own-images"
 }
+rw_baum() { mkdir -p "$RW/baum/provisioning/compose"; ln -s "$RWT/packages" "$RW/baum/packages"; cp "$RW/compose.yml" "$RW/baum/provisioning/compose/compose.yml"; }
 rw_alte_sicherung() {   # die Sicherung des vorigen Updates (R0 -> R1)
   local b="$RW/bk/pre-upgrade-alt.dump.gpg"
   echo "Daten $R0" > "$b"; echo 'services: {} # id-r0' > "$b.compose.yml"
@@ -207,7 +231,8 @@ rw_alte_sicherung() {   # die Sicherung des vorigen Updates (R0 -> R1)
 }
 rw_bash() {   # rw_bash <release> <fehlerstelle|-> <befehl>
   # hand-injected: Release-Nummer und laufendes Abbild setzt im master der Tick bzw. compose.yml; der Fall gibt beides wie dort vor
-  RW_FAIL="$2" RELEASE_TAG="$1" LA_MASTER_IMAGE="$(cat "$RW/master")" LIFEAGENTS_RUNTIME=compose LA_PROJECT=lifeagents \
+  LIFEAGENTS_LIB="${LIFEAGENTS_LIB:-$([ ! -d "$RW/baum" ] || echo "$RW/baum")}" \
+    RW_FAIL="$2" RELEASE_TAG="$1" LA_MASTER_IMAGE="$(cat "$RW/master")" LIFEAGENTS_RUNTIME=compose LA_PROJECT=lifeagents \
     LIFEAGENTS_DIR="$RW/etc" LIFEAGENTS_RESULT_FILE="$RW/ergebnis" INSTALL_PROFILE=release PATH="$W/rwbin:$PATH" \
     setsid -w bash -c 'export RW_PGID=$$; echo $$ > "$RW/pgid"; . "$1/provisioning/provision.main.sh"; . "$1/stubs.sh"; eval "$2"' _ "$RWT" "$3" >> "$RW/log" 2>&1 < /dev/null
 }
@@ -215,7 +240,7 @@ rw_lauf() { : > "$RW/ergebnis"; rw_bash "$1" "${2:--}" 'main --profile release';
 rw_update() {   # rw_update <release> <r2|r3> [fehlerstelle] — master-Wechsel, dann der Lauf im neuen master
   mkdir -p "$RW/swap"; cp "$RW/compose.yml" "$RW/swap/compose.old.yml"
   printf 'PHASE=applying\nFROM=%s\nTO=%s\n' "$(cat "$RW/master")" "$(rw_ref "$2")" > "$RW/swap/state"
-  rw_ref "$2" > "$RW/master"; echo "services: {} # id-$2" > "$RW/compose.yml"
+  rw_ref "$2" > "$RW/master"; rw_datei "id-$2" > "$RW/compose.yml"
   rw_lauf "$1" "${3:--}"
   rm -f "$RW/swap/state" "$RW/swap/compose.old.yml"
 }
@@ -232,7 +257,11 @@ rw_merkzettel() { if [ -f "$RW/state/upgrade.pending" ]; then echo ja; else echo
 
 rw_neu erfolg; rw_update $R2 r2
 eq RW.erfolg "$R2|$R2|Daten $R2|1 ok nein" "$(rw_stand) $(rw_erg status) $(rw_merkzettel)"
+# Der Dienst ist ein eigener Schritt: Fragebogen und Update-Meldung nennen sonst den vorigen.
+eq RW.dienst-eigener-schritt workflows "$(cat "$RW/dienst.schritt")"; rw_sagt RW.dienst-schritt-fertig '[+] Assistenten starten'
 rw_zurueck; eq RW.erfolg-rueckweg "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu dienst-schritt; rw_update $R2 r2 dienst; eq RW.dienst-gescheitert-unvollstaendig partial "$(rw_erg status)"; rw_sagt RW.dienst-gescheitert-schritt 'Assistenten starten — '
+if grep -qF '[+] Assistenten starten' "$RW/log"; then fail RW.dienst-gescheitert-nie-fertig "$(tail -n3 "$RW/log")"; else pass RW.dienst-gescheitert-nie-fertig; fi
 rw_neu spaet; rw_update $R2 r2 spaet; rw_zurueck
 eq RW.spaet-einmal "$R1|$R1|Daten $R1|1" "$(rw_stand)"
 rw_neu spaet2; rw_update $R2 r2 spaet; rw_lauf $R2 spaet; rw_zurueck

@@ -135,8 +135,6 @@ n8n_cli_env() {
 }
 # n8n_exec <cmd…> — ein Programm im n8n-Container ausfuehren.
 n8n_exec() { docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" "$@"; }
-# n8n_present — gibt es ein n8n, das man fragen kann? (der Container laeuft)
-n8n_present() { svc_is_active n8n; }
 # n8n_image_tar <verzeichnis> / rt_n8n_mounted_subpaths (Korrektur-Ordner in n8n_patches.sh): tar-Strom eines Verzeichnisses
 # aus dem unveraenderten n8n-Image / Volume-Unterpfade des vorhandenen n8n-Containers, je Zeile einer (leer ohne Container).
 n8n_image_tar() { docker run --rm --name "${LA_PROJECT}-patchsrc" --label "${LA_LABEL}=${LA_PROJECT}" --network none --entrypoint tar "${LA_N8N_IMAGE:?LA_N8N_IMAGE nicht gesetzt}" -C "$1" -cf - .; }
@@ -177,10 +175,8 @@ _svc_compose_each() {
   local verb="$1" u s svcs=(); shift
   for u in "$@"; do s="$(svc_service "$u")" && svcs+=("$s"); done
   [ "${#svcs[@]}" -gt 0 ] || return 0
-  case "$verb" in   # feste Woerter statt "$verb": contract_lint 32 prueft jeden Compose-Unterbefehl gegen die Positivliste
-    start) _rt_compose start "${svcs[@]}" >&2 ;;
-    stop)  _rt_compose stop "${svcs[@]}" >&2 ;;
-  esac
+  # feste Woerter statt "$verb": contract_lint 32 prueft jeden Compose-Unterbefehl gegen die Positivliste
+  if [ "$verb" = start ]; then _rt_compose start "${svcs[@]}" >&2; else _rt_compose stop "${svcs[@]}" >&2; fi
 }
 # svc_restart <unit> — `docker restart` (Env/Code liest der Container bei jedem Start frisch).
 svc_restart() { docker restart "$(_svc_container "$1")" >/dev/null; }
@@ -195,6 +191,37 @@ KERN_PORT=8095
 #   Stand mit deren Schaltern. Ohne upgrade_guard.sh (`package`) lief er eben noch: `start`. Nur ein Versuch: Beim Rückweg wartet n8n dahinter.
 kern_stop()  { ! rt_container_running "$LA_KERN_CONTAINER" || svc_stop lifeagents-kern || true; }
 kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || if declare -F upgrade_rebuilt >/dev/null && upgrade_rebuilt; then RT_UP_RETRY_TRIES=1 svc_up lifeagents-kern; else svc_start lifeagents-kern; fi 2>/dev/null || true; }
+# compose_needs_n8n <compose-datei|-> — 0 = jene Version braucht n8n und Gateway: Ihr Dienst kern traegt den Schalter KERN_APP nicht. Woertlich
+#   gesucht, das geht auch ohne Docker und fuer die Datei eines anderen Stands. Nicht lesbar = braucht sie.
+compose_needs_n8n() { ! grep -q '^      KERN_APP: "on"$' "$1" 2>/dev/null; }
+# installed_needs_n8n — dasselbe fuer die eingespielte Version (VERSION). LA_COMPOSE_FILE taugt dafuer nicht: Vom master-Wechsel bis zum Ende des
+#   Laufs ist sie schon die neue. Sind nur die Daten zurueck (Vermerk nennt VERSION als Ziel), ist auch der Baum noch der neue, dann gilt
+#   FROM_COMPOSE. Ohne VERSION (Ersteinrichtung) zaehlt die laufende Datei; unlesbar = braucht es.
+installed_needs_n8n() {
+  local v note back rc=0
+  back="$(lifeagents_runtime_dir)/provisioning/compose/compose.yml"
+  v="$(_rt_installed_cat "$(lifeagents_version_marker)")" || rc=$?
+  case "$rc" in 0) ;; 1) compose_needs_n8n "$LA_COMPOSE_FILE"; return ;; *) return 0 ;; esac
+  note="$(_rt_installed_cat "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/rollback.pending" || true)"
+  if [ -n "$v" ] && grep -qxF "FROM_RELEASE=$v" <<<"$note" && grep -q '^FROM_COMPOSE=.' <<<"$note"; then back="$(sed -n 's/^FROM_COMPOSE=//p' <<<"$note")"; fi
+  compose_needs_n8n - <<<"$(_rt_installed_cat "$back")"
+}
+# _rt_installed_cat <pfad im master> — der Kern hat die Volumes nicht eingehaengt. rc 1 = fehlt, 2 = nicht lesbar.
+_rt_installed_cat() {
+  if [ "${LA_CORE:-}" != 1 ]; then [ -e "$1" ] || return 1; cat "$1" 2>/dev/null || return 2; return 0; fi
+  case "$1" in /var/lib/lifeagents/*) rt_vol_get var_la "${1#/var/lib/lifeagents/}" ;; *) rt_vol_get rt_tree "${1#/usr/local/lib/lifeagents/}" ;; esac
+}
+# n8n_halt — n8n und Gateway anhalten; 0 nur, wenn Docker beide danach als stehend meldet (oder es sie nicht gibt). Direkt vor dem Start des
+#   Dienstes rufen, der Port 5678 uebernimmt.
+n8n_halt() {
+  local u rc=0 k
+  for u in n8n lifeagents-llm-gateway; do
+    k=0; rt_container_running_known "$(_svc_container "$u")" || k=$?
+    if [ "$k" -eq 0 ]; then svc_stop "$u" || true; rt_container_running_known "$(_svc_container "$u")" || k=$?; fi
+    [ "$k" -eq 1 ] || rc=1
+  done
+  return "$rc"
+}
 # rt_service_env <dienst> <name> -> Wert aus der compose.yml dieses Stands (leer = leer oder nicht gesetzt); rc != 0 = Datei nicht lesbar oder
 #   Dienst unbekannt. Die aufgeloeste Fassung enthaelt das Superuser-Passwort: sie geht nur in jq. Braucht pipefail beim Aufrufer:
 #   jq 1.6 (Debian 12) meldet auf leere Eingabe trotz -e Erfolg.
@@ -216,10 +243,6 @@ kern_receives() {
 
 # svc_logs_hint <unit> [zeilen] -> der Diagnose-Befehl fuer Meldungen (Text, wird nicht ausgefuehrt; Standard 100 Zeilen).
 svc_logs_hint() { printf 'docker logs --tail %s %s' "${2:-100}" "$(_svc_container "$1" || printf '%s' "$1")"; }
-# svc_journal_since <unit> <seit> — Log-Zeilen eines Dienstes seit <seit> (Form '-24h'; doctor: Gateway-Fallback-Zaehler):
-# docker logs mit derselben Dauer ('-24h' -> '24h').
-svc_journal_since() { docker logs --since "${2#-}" "$(_svc_container "$1")" 2>&1; }
-
 # enable_start_unit <unit> <changed?> — Dienst nach einer Aenderung (re)starten. <changed?> ist der Exit-Status des Schreibens
 # (0 = geaendert). Env/Code liest der Container bei jedem Start -> bei Aenderung genuegt ein Neustart; fehlt der Container
 # oder steht er, legt `up -d --no-deps` ihn an. Kein Dienst des Verbunds -> nichts zu tun.
@@ -362,13 +385,7 @@ rt_core_delegate() {
     --mount type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock "$img" stack "$@"
 }
 # rt_docker_server <Version|Os> -> Feld des Docker-Daemons (nicht des Clients).
-rt_docker_server() {
-  case "$1" in
-    Version) docker version --format '{{.Server.Version}}' 2>/dev/null ;;
-    Os)      docker version --format '{{.Server.Os}}' 2>/dev/null ;;
-    *) return 2 ;;
-  esac
-}
+rt_docker_server() { case "$1" in Version|Os) docker version --format "{{.Server.$1}}" 2>/dev/null ;; *) return 2 ;; esac; }
 # rt_docker_mem -> Arbeitsspeicher, den Docker sieht, in Byte (Docker Desktop: der der VM).
 rt_docker_mem() { docker info --format '{{.MemTotal}}' 2>/dev/null; }
 # rt_container_env <container> -> Umgebung des Containers, eine KEY=wert-Zeile je Eintrag. Beim master steht darin das
@@ -424,18 +441,13 @@ rt_volume_create_own() { docker volume create --label "${LA_LABEL}=${LA_PROJECT}
 _rt_all_profiles() { _rt_compose config --profiles | paste -sd, -; }
 # rt_stack_images -> "<dienst> <abbild>" je Dienst aller Profile. Die aufgeloeste Fassung traegt das Superuser-Passwort:
 #   sie geht nur in jq, nie in eine Ausgabe.
-rt_stack_images() {
-  local profiles
-  profiles="$(_rt_all_profiles)" || return 1
-  COMPOSE_PROFILES="$profiles" _rt_compose config --format json 2>/dev/null \
-    | jq -r '.services // {} | to_entries[] | select(.value.image) | "\(.key) \(.value.image)"' 2>/dev/null
-}
+rt_stack_images() { _rt_stack_config '.services // {} | to_entries[] | select(.value.image) | "\(.key) \(.value.image)"'; }
 # rt_stack_services -> "<dienst> <container>" je Dienst aller Profile (Namen laut compose.yml, nur lesend).
-rt_stack_services() {
+rt_stack_services() { _rt_stack_config '.services // {} | to_entries[] | "\(.key) \(.value.container_name // "")"'; }
+_rt_stack_config() {   # <jq-ausdruck>
   local profiles
   profiles="$(_rt_all_profiles)" || return 1
-  COMPOSE_PROFILES="$profiles" _rt_compose config --format json 2>/dev/null \
-    | jq -r '.services // {} | to_entries[] | "\(.key) \(.value.container_name // "")"' 2>/dev/null
+  COMPOSE_PROFILES="$profiles" _rt_compose config --format json 2>/dev/null | jq -r "$1" 2>/dev/null
 }
 # rt_stack_start <dienste…> — vorhandene Container dieser Dienste starten (legt nie etwas an; Profil-Dienste eingeschlossen).
 rt_stack_start() {
@@ -444,10 +456,7 @@ rt_stack_start() {
   COMPOSE_PROFILES="$profiles" _rt_compose start "$@" >&2
 }
 # rt_image_rm_own <abbild> — eigenes Abbild entfernen, ohne -f (nutzt ein Container es, lehnt Docker ab); rc 0 = entfernt/fehlt.
-rt_image_rm_own() {
-  rt_image_present "$1" || return 0
-  docker image rm "$1" >/dev/null 2>&1
-}
+rt_image_rm_own() { ! rt_image_present "$1" || docker image rm "$1" >/dev/null 2>&1; }
 
 # --- Laufzeit im Verbund: Image-Wechsel, Messung, Rechner-Ordner, Abbau -------------------------------------------------
 # rt_container_image <container> -> das Image (Name@Digest wie in compose.yml), mit dem der Container angelegt wurde.
@@ -610,16 +619,10 @@ rt_volume_rm_own() {
 # Feste Dienstliste ausserhalb des Pods, Container <projekt>-<dienst>; jeder andere Name = rc 2 (nie ein fremder Container).
 _rt_edge_container() { case "$1" in edge|tailscale|wan|lan) printf '%s-%s' "$LA_PROJECT" "$1" ;; *) return 2 ;; esac; }
 # rt_edge_active <dienst> — 0 = Container laeuft.
-rt_edge_active() {
-  local c; c="$(_rt_edge_container "$1")" || return 2
-  rt_container_running "$c"
-}
+rt_edge_active() { local c; c="$(_rt_edge_container "$1")" || return 2; rt_container_running "$c"; }
 # rt_edge_restart <dienst> — Container neu starten (wan liest seine Adresse beim Start; Tailscale verwirft einen wartenden Anmelde-Link, neu anstossen: reach_login_start).
 #   `docker restart` statt `compose restart`: tailscale/wan haengen an Profilen, die der Aufruf sonst erst aktivieren muesste.
-rt_edge_restart() {
-  local c; c="$(_rt_edge_container "$1")" || return 2
-  docker restart "$c" >/dev/null
-}
+rt_edge_restart() { local c; c="$(_rt_edge_container "$1")" || return 2; docker restart "$c" >/dev/null; }
 # rt_edge_stop <dienst> — Rand-Dienst anhalten, wenn der Weg nach aussen wechselt (tailscale samt Funnel bzw. wan auf 80/443
 #   bzw. lan auf 5678 blieben sonst offen). `compose stop` mit allen Profilen (COMPOSE_PROFILES wie rt_stack_start; tailscale/wan/lan haengen
 #   an Profilen); der Container bleibt angelegt, `restart: unless-stopped` startet ihn nach einem Docker-Neustart nicht
@@ -631,24 +634,12 @@ rt_edge_stop() {
   COMPOSE_PROFILES="$profiles" _rt_compose stop "$1" >/dev/null
 }
 # rt_edge_exec <dienst> <befehl…> — im Rand-Container ausfuehren (ohne stdin, s. pg_su_exec), z. B. `tailscale status`.
-rt_edge_exec() {
-  local c; c="$(_rt_edge_container "$1")" || return 2
-  shift
-  docker exec "$c" "$@"
-}
+rt_edge_exec() { local c; c="$(_rt_edge_container "$1")" || return 2; docker exec "$c" "${@:2}"; }
 # rt_edge_exec_in <dienst> <befehl…> — wie rt_edge_exec, aber mit stdin (`-i`): fuer Geheimnisse, die nie ins argv duerfen.
-rt_edge_exec_in() {
-  local c; c="$(_rt_edge_container "$1")" || return 2
-  shift
-  docker exec -i "$c" "$@"
-}
+rt_edge_exec_in() { local c; c="$(_rt_edge_container "$1")" || return 2; docker exec -i "$c" "${@:2}"; }
 # rt_edge_exec_detached <dienst> <befehl…> — losgeloest im Rand-Container starten (`-d`, kehrt sofort zurueck), fuer einen
 #   Befehl, der dort weiterlaufen muss (reach_login_start: `tailscale up` wartet auf die Anmeldung).
-rt_edge_exec_detached() {
-  local c; c="$(_rt_edge_container "$1")" || return 2
-  shift
-  docker exec -d "$c" "$@"
-}
+rt_edge_exec_detached() { local c; c="$(_rt_edge_container "$1")" || return 2; docker exec -d "$c" "${@:2}"; }
 # rt_edge_logs_hint <dienst> -> Diagnose-Befehl als Text (wird nicht ausgefuehrt).
 rt_edge_logs_hint() { printf 'docker logs --tail 100 %s-%s' "$LA_PROJECT" "$1"; }
 # rt_probe_host <adresse> <port> — antwortet <adresse>:<port> einem Kurzlauf-Container im Netz edge_public (dort haengt wan)?
@@ -684,16 +675,16 @@ rt_host_gateway() {
     | grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n1
 }
 
-# --- Erneuern der Dienste ausserhalb des Installer-Schritts (Rand, Gateway) --------------------------------------------
+# --- Erneuern der Dienste ausserhalb des Installer-Schritts (Rand, Bild-Maler) -----------------------------------------
 # rt_container_id <container> -> Kennung (leer = es gibt ihn nicht).
 rt_container_id() { docker inspect -f '{{.Id}}' "$1" 2>/dev/null; }
-# rt_stack_refresh — edge, gateway, cards und die laufenden Profil-Dienste (wan, lan, tailscale) auf den Stand dieser compose.yml
-#   bringen: `up -d --no-deps` legt nur neu an, was sich geaendert hat (z. B. ein neuer Pin nach einem Update), sonst no-op. Gateway
-#   und Bild-Maler startet der Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. anchor nie: seine
-#   Neuanlage risse den Pod ab. tailscale haengt im Namensraum von edge; die Compose-Pruefsumme sieht nur `service:edge`, nicht
+# rt_stack_refresh — edge, cards und die laufenden Profil-Dienste (wan, lan, tailscale) auf den Stand dieser compose.yml bringen: `up -d
+#   --no-deps` legt nur neu an, was sich geaendert hat (z. B. ein neuer Pin nach einem Update), sonst no-op. Den Bild-Maler startet der
+#   Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. Nie das Gateway (`up` startete es) und nie
+#   anchor: seine Neuanlage risse den Pod ab. tailscale haengt im Namensraum von edge; die Compose-Pruefsumme sieht nur `service:edge`, nicht
 #   die Kennung -> nach einer Neuanlage von edge tailscale gezielt neu anlegen. rc 1 = mindestens ein Aufruf scheiterte.
 rt_stack_refresh() {
-  local before after ts=0 rc=0 s svcs=(edge gateway cards)
+  local before after ts=0 rc=0 s svcs=(edge cards)
   before="$(rt_container_id "${LA_PROJECT}-edge")"
   rt_container_running "${LA_PROJECT}-tailscale" && ts=1
   for s in wan lan; do rt_container_running "${LA_PROJECT}-$s" && svcs+=("$s"); done
@@ -720,14 +711,16 @@ rt_app_db_mb() {
 }
 
 # rt_target_images <compose-datei> <master-image> — die Dienst-Abbilder eines anderen Stands (Ziel eines Updates oder Rueckwegs)
-#   bereitlegen; fehlende werden geladen. tailscale/wan/lan nur, wenn sie laufen und jener Stand sie kennt: `compose pull` eines
-#   unbekannten Dienstes scheitert immer. rc != 0: eines fehlt weiter.
+#   bereitlegen; fehlende werden geladen. n8n und Gateway nur, wenn jener Stand sie braucht, tailscale/wan/lan nur, wenn sie laufen, alle fuenf
+#   nur, wenn er sie kennt: `compose pull` eines unbekannten Dienstes scheitert immer. rc != 0: eines fehlt weiter.
 # shellcheck disable=SC2030,SC2031  # bewusst nur in der Teilschale: Datei + Image des anderen Stands fuer genau diese Aufrufe
 rt_target_images() {
   local cf="$1" img="$2"
   (
     export LA_MASTER_IMAGE="$img"; LA_COMPOSE_FILE="$cf"
-    known="$(rt_stack_images || true)"; svcs=(postgres n8n gateway edge)
+    known="$(rt_stack_images || true)"; svcs=(postgres)
+    if compose_needs_n8n "$cf"; then for s in n8n gateway; do if [ -z "$known" ] || grep -q "^$s " <<<"$known"; then svcs+=("$s"); fi; done; fi
+    svcs+=(edge)
     for s in tailscale wan lan; do
       if rt_container_running "${LA_PROJECT}-$s" && grep -q "^$s " <<<"$known"; then svcs+=("$s"); fi
     done

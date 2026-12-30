@@ -30,6 +30,9 @@ DB_SUPERUSER="postgres"
 # das Release, das alle diese Dateien noch enthielt.
 LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
 LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
+# Zweiter Pflicht-Zwischenstand: Diese Version holt offene Karten, Zeitplaene und Kosten aus n8n; danach baut es niemand mehr nach. Ihre Vorab-Fassung
+# kann es auch.
+LA_TAKEOVER_RELEASE='v0.66.0'; LA_TAKEOVER_FROM='v0.66.0-rc.1'
 
 # schema_baseline_missing -> installierte Pakete (Leerzeichen-Liste) mit einem Ledger-Eintrag UNTER ihrer Baseline, aber ohne
 #   den Baseline-Eintrag selbst; leer = alles gut, '?' = Stand nicht bestimmbar. Nur unter der Baseline zaehlt: eine frische
@@ -54,6 +57,25 @@ schema_baseline_missing() {
   printf '%s\n' "$out" | tr -d '\r' | sed -n 's/^baseline-missing: *//p' | tail -n1 | tr -d '\n'
 }
 
+# takeover_step_release -> der Zwischenschritt, der vor dieser Version noch fehlt; rc 1 = keiner. Er fehlt, wenn die eingespielte Version aelter
+#   ist oder eine Uebernahme aus n8n offen blieb (Vermerk kern-takeover.<paket>, install_kern.sh); dann ist es nie eine aeltere als die
+#   eingespielte. Frisch (keine VERSION) und dev (nicht vergleichbar) ohne Vermerk laufen durch.
+takeover_step_release() {
+  local have f pkgs
+  have="$(cat "$(lifeagents_version_marker)" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+  [ "$(release_cmp "$have" "$LA_TAKEOVER_FROM" 2>/dev/null || true)" != -1 ] || { printf '%s' "$LA_TAKEOVER_RELEASE"; return 0; }
+  for f in "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"/kern-takeover.*; do
+    [ -e "$f" ] || continue
+    installed_needs_n8n || continue
+    # Der Zwischenschritt uebernimmt nur Installiertes; der Vermerk eines entfernten Pakets hielte sonst jedes Update fuer immer an.
+    ! pkgs="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "${N8N_DB_NAME:-n8n}" -c 'SELECT package FROM core.package_registry' 2>/dev/null)" \
+      || grep -qxF "${f##*.}" <<<"$pkgs" || continue
+    if [ "$(release_cmp "$have" "$LA_TAKEOVER_RELEASE" 2>/dev/null || true)" = 1 ]; then printf '%s' "$have"; else printf '%s' "$LA_TAKEOVER_RELEASE"; fi
+    return 0
+  done
+  return 1
+}
+
 # schema_baseline_guard — vor der ersten Aenderung (provision.sh direkt nach load_install_env, vor jeder Frage und jedem
 #   Schreiben nach core.env): eine Installation unter der Baseline bricht ab, statt mit fehlenden Umbauten weiterzulaufen.
 #   Zu alt: Grund master_image wie classic_install_guard, auch eine alte DB meldet das als „kein Neuversuch“. Nicht lesbar: Grund
@@ -62,17 +84,18 @@ schema_baseline_missing() {
 #   darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
 #   Test: tests/mock_runtime/cases.sh (BL.*).
 schema_baseline_guard() {
-  local miss cli run='Dein Assistent läuft weiter. '
+  local miss cli step="$LA_SCHEMA_BASELINE_RELEASE" run='Dein Assistent läuft weiter. '
   miss="$(schema_baseline_missing)"
-  [ -n "$miss" ] || return 0
+  [ -n "$miss" ] || step="$(takeover_step_release)" || return 0
   ! upgrade_open_backup >/dev/null || run=''   # halb umgebaut: ob er noch ganz laeuft, ist offen
   result_untouched; cli="$(rt_master_cli_hint tty)"
   if [ "$miss" = '?' ]; then
     log "Datenbank-Grundstand nicht lesbar (Baseline ${LA_SCHEMA_BASELINE})."
     die_because db "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Der Datenspeicher hat auf die Prüfung nicht geantwortet. Prüfe mit „${cli} doctor“, was los ist, und starte das Update danach erneut."
   fi
-  log "Datenbank-Grundstand fehlt fuer: ${miss} (Baseline ${LA_SCHEMA_BASELINE})."
-  die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${LA_SCHEMA_BASELINE_RELEASE}“ ein und starte das Update danach erneut."
+  log "Zwischenschritt noetig: ${step} (Datenbank-Grundstand fehlt fuer: ${miss:-nichts}, Baseline ${LA_SCHEMA_BASELINE})."
+  result_set step "$step"   # fuer _tell_unchanged
+  die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
 }
 
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,
@@ -215,15 +238,15 @@ _emit_pkg_owner_grants() {
 #   provision.sh installiert Core, dann jedes Paket ueber den per-Paket-Pfad (Bundle = Metapackage) —
 #   Core ist immer vor den Paketen voll angewandt, also sieht ein Paket-R__ den Core; ein Core-R__ mit
 #   finance.*-Bezug ist plpgsql (zur Laufzeit aufgeloest) -> CREATE ok ohne finance (bare-core sicher).
-#   Reads globals: REPO_ROOT, N8N_DB_NAME, N8N_DB_USER (CLI-Kontext: aus n8n.env abgeleitet).
+#   Reads globals: REPO_ROOT, N8N_DB_NAME, N8N_DB_USER (CLI-Kontext: db_env_value).
 apply_schema() {
   local only="${1:-core}"
   printf '%s' "$only" | grep -qE '^[a-z][a-z0-9_]*$' || die "Ungueltiger Paketname: $only"
   [ -n "${N8N_DB_NAME:-}" ] || die "N8N_DB_NAME nicht gesetzt."
-  # N8N_DB_USER aus der n8n.env ableiten, falls nicht gesetzt (Runtime-CLI laeuft ausserhalb provision.sh).
+  # Die Runtime-CLI laeuft ausserhalb provision.sh.
   if [ -z "${N8N_DB_USER:-}" ]; then
-    N8N_DB_USER="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER || true)"
-    [ -n "${N8N_DB_USER:-}" ] || die "N8N_DB_USER nicht gesetzt + nicht in n8n.env ableitbar."
+    N8N_DB_USER="$(db_env_value DB_POSTGRESDB_USER || true)"
+    [ -n "${N8N_DB_USER:-}" ] || die "N8N_DB_USER nicht gesetzt + weder in core.env noch in n8n.env hinterlegt."
   fi
   require_su_tools
   require_cmd md5sum

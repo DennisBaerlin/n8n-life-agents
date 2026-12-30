@@ -87,7 +87,7 @@ Step-by-step guide: **[Linux server page](https://dennisbaerlin.github.io/n8n-li
 <details>
 <summary><strong>What the run does in detail</strong></summary>
 
-`setup.sh` is a self-contained script (a release asset listed in `SHA256SUMS`) that carries the pinned digest of the control image. It starts the stack through that control container (`stack up`); inside it the actual installer (`provision.sh`) installs PostgreSQL 17 and n8n 2.50.19, loads the database schema and seeds, sets up the owner, injects the credentials, deploys the core workflows and installs the operations CLI (packages: chosen in the questionnaire, or later `lifeagents package install`). Schedules and "today" run in the household time zone (default Europe/Berlin, configurable via `HOUSEHOLD_TIMEZONE`), never in the container clock. For automation, `setup.sh --answers <file>` replaces the questionnaire (little exercised so far). Flow and release process: [provisioning/CLAUDE.md](provisioning/CLAUDE.md).
+`setup.sh` is a self-contained script (a release asset listed in `SHA256SUMS`) that carries the pinned digest of the control image. It starts the stack through that control container (`stack up`); inside it the actual installer (`provision.sh`) installs PostgreSQL 17, loads the database schema and seeds, sets up the owner and the credentials, starts the service `kern` (chat, agents, schedules and the overview) and installs the operations CLI (packages: chosen in the questionnaire, or later `lifeagents package install`). Schedules and "today" run in the household time zone (default Europe/Berlin, configurable via `HOUSEHOLD_TIMEZONE`), never in the container clock. For automation, `setup.sh --answers <file>` replaces the questionnaire (little exercised so far). Flow and release process: [provisioning/CLAUDE.md](provisioning/CLAUDE.md).
 
 </details>
 
@@ -136,7 +136,7 @@ Asked for a whole list (accounts, savings goals, loans, insurance and pensions, 
 - **Nothing is saved without asking.** Every booking, change or deletion shows all values first, including automatically added ones. In a household, members approve harmless things themselves, sensitive ones additionally need the owner (four-eyes principle), and some (financial plan, identity) only the owner may change.
 - **All or nothing.** Every write runs in one database transaction — never half a booking.
 - **Documents only via paid AI endpoints.** All agents use Claude through the paid Anthropic API, including reading statements, CVs and Paperless documents. Only voice messages are transcribed by Google Gemini, and only on the paid tier. Both providers state that they do not train on data from paid access.
-- **No secrets in the code.** Keys live in the n8n credential store or on the server, never in the repository; the backup key is created in the database during installation and handed to you once on an emergency sheet, so a backup can be restored on a new computer, in the start app without a terminal ([Backup & new computer](https://dennisbaerlin.github.io/n8n-life-agents/docs/sicherung.html), German).
+- **No secrets in the code.** Keys live on your server, never in the repository; the backup key is created in the database during installation and handed to you once on an emergency sheet, so a backup can be restored on a new computer, in the start app without a terminal ([Backup & new computer](https://dennisbaerlin.github.io/n8n-life-agents/docs/sicherung.html), German).
 - **Strangers do not get in.** The bot only reacts to Telegram accounts that were explicitly admitted. Backups can be sent encrypted to your own Telegram chat.
 - **Signed releases.** Updates are only applied with a valid project signature (`gpgv`, offline key).
 
@@ -155,10 +155,10 @@ Three decisions make the difference: **the model proposes — the database decid
 
 ```mermaid
 flowchart TD
-    TG["Telegram (one central bot)"] -->|long polling| KERN["kern service (fetches the messages)"]
-    PH["Overview on your phone"] -->|HTTPS| RP["HTTPS gate (Tailscale tunnel or FritzBox route – /webhook* routes only)"]
-    RP --> N8N["n8n 2.50.19 (self-hosted, serves the overview)"]
-    N8N --> PG
+    TG["Telegram (one central bot)"] -->|long polling| KERN["kern service (fetches the messages, serves the overview)"]
+    PH["Overview on your phone"] -->|HTTPS| RP["HTTPS gate (Tailscale tunnel or FritzBox route – listed public paths only)"]
+    RP --> KERN
+    KERN --> PG
     KERN --> ORCH["orchestrator – LLM router"]
     ORCH --> FIN["📒 agent.finance"]
     ORCH --> ADV["🧭 agent.finance_advisor"]
@@ -194,7 +194,7 @@ The README stays an overview — details live at exactly one address:
 
 ## Stack and quality
 
-n8n 2.50.19 · PostgreSQL 17 · Docker Compose stack with its own HTTPS gate (Tailscale Funnel or a FritzBox route) · Bash provisioning · PowerShell dev tooling · Docker test substrate · Telegram Bot API · Anthropic Claude for all language work, Google Gemini only for voice transcription.
+Service `kern` (Node.js, TypeScript) · PostgreSQL 17 · Docker Compose stack with its own HTTPS gate (Tailscale Funnel or a FritzBox route) · Bash provisioning · PowerShell dev tooling · Docker test substrate · Telegram Bot API · Anthropic Claude for all language work, Google Gemini only for voice transcription.
 
 Quality is enforced by tools, not discipline: five test tiers (deterministic DB tests up to end-to-end with real writes), local prek hooks identical to CI, secret scans over the full history. The current numbers live in the test and CI files themselves — deliberately none here that would go stale.
 
@@ -208,6 +208,6 @@ This is a personal project, built for and used in one household, and shared so y
 - **Not an official n8n project.** n8n is a trademark of n8n GmbH; this project is not affiliated with or endorsed by n8n.
 - **Image cards** (lists drawn as pictures in the chat) ship third-party files unmodified in `provisioning/card_renderer/vendor/`: [satori](https://github.com/vercel/satori) and [resvg](https://github.com/linebender/resvg) (MPL-2.0), the font [Pretendard](https://github.com/orioncactus/pretendard) (SIL Open Font License 1.1) and emoji graphics from [Twemoji](https://github.com/jdecked/twemoji), © Twitter, Inc and other contributors, licensed under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/). All license texts: `provisioning/card_renderer/vendor/THIRD_PARTY_LICENSES`.
 - **Agent service:** The agent service `provisioning/kern` uses npm packages (MIT, Apache-2.0, ISC, Unlicense), listed in `provisioning/kern/THIRD_PARTY_LICENSES`.
-- **n8n itself is not part of this repository.** It is licensed under n8n's [Sustainable Use License](https://docs.n8n.io/sustainable-use-license/), which is not an OSI open-source license; the installer pulls n8n's official Docker image (pinned by digest) on your machine and does not redistribute it.
+- **n8n itself is not part of this repository.** It is licensed under n8n's [Sustainable Use License](https://docs.n8n.io/sustainable-use-license/), which is not an OSI open-source license. Your assistant no longer needs it; only earlier versions installed it, from n8n's official Docker image.
 - **No financial, tax or legal advice.** The agents give information and suggestions; decisions and their consequences remain yours. The software comes without any warranty (see the license).
 - **Exchange rates:** [Rates By Exchange Rate API](https://www.exchangerate-api.com). The finance package fetches the daily rates once a day from this provider's free service (which requires this credit); the rates stay in your own database and are only used to convert amounts into euros. Past rates (once, the last five years) and a backup when the daily service is down: ECB euro reference rates via [Frankfurter](https://frankfurter.dev). Gold and silver prices per troy ounce (for watchers and the advisor): Frankfurter's blend of several central banks, see its [license page](https://frankfurter.dev/license/) for the terms of the individual banks.

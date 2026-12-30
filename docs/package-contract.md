@@ -383,13 +383,13 @@ without a tool: advice, commands). The TEXTS live in the package's text catalog 
 `<pkg>.help.<id>.title|body` per tail section, the header `core.help.*`. Examples are curated in the catalog (no
 longer pulled from the tools); the **German** value of every example must be a verbatim routing-case utterance
 (`Find-CatalogExamplesWithoutCase`, the golden cases are German) — the translations carry the same statement.
-`build.ps1` **renders** one GENERATED fragment per package AND catalog language
+`scripts/build/gen_help_catalog.ps1` **renders** one GENERATED fragment per package AND catalog language
 (`packages/<pkg>/seed/capabilities_catalog/<lang>.fragment.md`, path by convention) from this block + the catalog, then **composes** the fragments of each language by package `ord` (low first;
 core/host chrome uses a high `ord` so it trails) + the header into `packages/core/seed/capabilities_catalog/<lang>.md`.
-All are **tracked** GENERATED artifacts — `-VerifyCatalog` compares each against a fresh render (per fragment and
-language) + compose-integrity, and fails on a missing catalog text. The host engine (`scripts/build/lib/catalog.ps1`)
+All are **tracked** GENERATED artifacts — `gen_help_catalog.ps1 -Verify` compares each against a fresh render (per fragment and
+language) + compose-integrity, and fails on a missing catalog text. The generator
 holds **only** the generic renderer + compose — **no** package-specific categories. This is the **Helm umbrella**
-layering: structured SSOT (manifest + catalog) → build-time renderer (`build.ps1`) → pre-rendered artifact
+layering: structured SSOT (manifest + catalog) → build-time renderer (`gen_help_catalog.ps1`) → pre-rendered artifact
 (fragment) → dumb host concat.
 
 **Installed-set composition (Install-UX-Phase 4) per language.** `seed_data.sh::_capabilities_catalog_md <lang>`
@@ -766,7 +766,7 @@ fixed texts.
 - **Lint:** `locale_lint` — languages = manifest list, key and placeholder parity, no empty values, no umlaut
   substitutes in German, required keys (`facts.<context>.title`, `monitor_method.<method>`), every catalog key literal in
   an `R__` fn exists; `contract_lint` 15 (`package.*`, `onboarding.*`, retired manifest text fields), `command_lint`
-  (`cmd.*` per language), `cron_toggle_lint` (`cron.<key>.*`), `build.ps1 -VerifyCatalog` (`help.*`). **Ratchet**
+  (`cmd.*` per language), `cron_toggle_lint` (`cron.<key>.*`), `gen_help_catalog.ps1 -Verify` (`help.*`). **Ratchet**
   `ui_literal_lint`: no fixed German text in a Telegram/Code/Set node or an `R__` fn; the remaining spots are only
   model/admin/data texts (no user text: model input, console RAISE, stored content), listed with a reason in
   `scripts/build/ui_literal_allowlist.json`, which may only shrink. Baseline SQL (`packages/*/db/*.sql`, `V*.sql`) is

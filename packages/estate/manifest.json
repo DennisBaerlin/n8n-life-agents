@@ -160,7 +160,7 @@
     "system_tables": ["onboarding_state"]
   },
   "catalog": {
-    "_comment": "Per-Fragment-Katalog (docs/package-contract.md §3.5): ord 300 = nach finance(100)/career(200), vor dem Core-Host-Chrome(900). Die Register-Write-Tools tragen die Kategorie 'register' (Texte + Beispiele im Textkatalog estate.help.register.*, die deutschen Beispiele = verbatim Case-Tasks aus estate_cases.json, -VerifyCatalog-geprüft). Die tail-Sektion 'advice' trägt die Berater-/Ereignisfall-Capability (agent-derived, kein Tool - Muster career).",
+    "_comment": "Per-Fragment-Katalog (docs/package-contract.md §3.5): ord 300 = nach finance(100)/career(200), vor dem Core-Host-Chrome(900). Die Register-Write-Tools tragen die Kategorie 'register' (Texte + Beispiele im Textkatalog estate.help.register.*, die deutschen Beispiele = verbatim Case-Tasks aus estate_cases.json, gen_help_catalog-geprüft). Die tail-Sektion 'advice' trägt die Berater-/Ereignisfall-Capability (agent-derived, kein Tool - Muster career).",
     "ord": 300,
     "categories": [
       { "id": "register", "ord": 10 }

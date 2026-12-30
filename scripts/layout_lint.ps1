@@ -139,7 +139,7 @@ function Test-L4Skip([string]$rel) {
     if ($rel -match '/migrations/V[0-9]+__') { return $true }                        # eingefrorene Flyway-V-Migrationen
     if ($rel -eq 'docs/fn_catalog.md') { return $true }                              # generiert (gen_fn_catalog)
     if ($rel -match '^docs/site/') { return $true }                                  # Showcase-Site: public/ generiert (build_site.ps1 -Verify), Quellen = Nutzer-Prosa
-    if ($rel -match '^packages/[^/]+/seed/capabilities_catalog') { return $true }    # generiert (build.ps1 -VerifyCatalog)
+    if ($rel -match '^packages/[^/]+/seed/capabilities_catalog') { return $true }    # generiert (gen_help_catalog.ps1)
     if ($rel -match '^packages/[^/]+/workflows/.*\.json$') { return $true }          # generiert (build.ps1)
     if ($rel -eq 'scripts/layout_lint.ps1') { return $true }                         # self (eigenes Regex/Beispiele)
     if ($rel -eq 'scripts/build/retired_paths_allowlist.json') { return $true }      # die Allowlist-Daten selbst

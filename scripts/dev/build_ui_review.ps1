@@ -34,7 +34,6 @@ if (-not $Capture -and -not $Page) { throw 'Bitte -Capture vorher|nachher und/od
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
-. (Join-Path $RepoRoot 'scripts\build\lib\build_helpers.ps1')
 . (Join-Path $PSScriptRoot 'lib\app_preview.ps1')
 . (Join-Path $PSScriptRoot 'lib\wizard_preview.ps1')
 . (Join-Path $PSScriptRoot 'lib\headless_shot.ps1')

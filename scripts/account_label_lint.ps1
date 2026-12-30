@@ -364,6 +364,7 @@ foreach ($f in $psFiles) {
 $tsFiles = @(Get-ChildItem (Join-Path $Root 'packages') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-KernSources $_.FullName })
 $lineFns = @($tsFiles | ForEach-Object { [regex]::Matches($_.Text, '\b(?:const|function)\s+(\w+)\s*(?:=\s*)?(?:<[^>]*>)?\((?:[^()]|\([^()]*\))*\)\s*:\s*[^=;]*?\bCardLine\b') } |
     ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'lines' } | Select-Object -Unique)
+if ($isRepo -and (-not $sqlFiles.Count -or -not $tsFiles.Count)) { Fail "Scope-Selbst-Assert: $($sqlFiles.Count) SQL-Dateien, $($tsFiles.Count) Dienst-Quellen -- Scan tot (Pfad?)" }
 foreach ($f in $tsFiles) {
     # Je Text eine Anweisung: alles ausserhalb wird leer, die Zeilen bleiben.
     $sb = New-Object System.Text.StringBuilder

@@ -12,7 +12,7 @@
 #                                           #   (hartes Gate: prek-Hook `fn-catalog`)
 # Exit-Code: 0 = ok/geschrieben, 1 = Drift (-Verify) oder DEFINER-Hygiene-Verstoss; unerwartete Fehler brechen mit Exception ab.
 # Hygiene-Gate vor jedem Schreiben/Vergleichen, ueber alle SQL-Dateien der Pakete: jede SECURITY-DEFINER-fn pinnt search_path
-# (pg_temp zuletzt) und hat ein eigenes REVOKE ... FROM PUBLIC, sonst Exit 1 ohne Katalog-Write. Test: scripts/dev/workflow_drift_test.ps1.
+# (pg_temp zuletzt) und hat ein eigenes REVOKE ... FROM PUBLIC, sonst Exit 1 ohne Katalog-Write. Test: scripts/dev/gen_config_catalog_test.ps1.
 param([switch]$Verify)
 
 $ErrorActionPreference = 'Stop'

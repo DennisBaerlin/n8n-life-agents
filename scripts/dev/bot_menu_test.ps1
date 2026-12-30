@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # bot_menu_test.ps1 — deterministischer, kostenloser Test des Telegram-Befehlsmenues je Sprache.
-# Faehrt im laufenden Substrat-Container den echten Installer-Code (provisioning/lib/deploy_workflows.sh
+# Faehrt im laufenden Substrat-Container den echten Installer-Code (provisioning/lib/telegram_cli.sh
 # _set_bot_command_menus aus dem installierten Baum) gegen den Mock-Telegram (Basis-URL-Override
 # LIFEAGENTS_TELEGRAM_API, nur Test) und prueft die aufgezeichneten setMyCommands-Aufrufe:
 #   - je Katalogsprache (Core-Manifest languages.list) ein Default-Menue mit language_code + ein Default ohne
@@ -69,9 +69,9 @@ $lib = '/usr/local/lib/lifeagents'
 $sh = @"
 set -e
 export LIFEAGENTS_LIB=$lib REPO_ROOT=$lib DB_SUPERUSER=postgres LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:$MockPort
-N8N_DB_NAME=`$(grep -E '^DB_POSTGRESDB_DATABASE=' /etc/n8n/n8n.env | tail -n1 | cut -d= -f2); export N8N_DB_NAME
 . $lib/provisioning/lib/common.sh
-. $lib/provisioning/lib/deploy_workflows.sh
+lifeagents_db_name >/dev/null; export N8N_DB_NAME
+. $lib/provisioning/lib/telegram_cli.sh
 _set_bot_command_menus mock-token
 "@
 $out = & docker exec $Container bash -c $sh 2>&1

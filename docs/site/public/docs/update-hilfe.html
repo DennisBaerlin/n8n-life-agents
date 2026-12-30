@@ -265,7 +265,7 @@
 			</tr>
 			<tr>
 					<td>Nicht genug Speicherplatz</td>
-					<td>Platz schaffen (<code>df -h</code> zeigt, wie voll der Server ist; alte Dateien in <code>/tmp</code> oder Container-Abbilder sind typische Platzfresser), dann <strong>Erneut versuchen</strong>. Das Update braucht mindestens 2 GB frei, bei einer neuen n8n-Version deutlich mehr (rund 5 GB).</td>
+					<td>Platz schaffen (<code>df -h</code> zeigt, wie voll der Server ist; alte Dateien in <code>/tmp</code> oder Container-Abbilder sind typische Platzfresser), dann <strong>Erneut versuchen</strong>. Das Update braucht mindestens 2 GB frei.</td>
 			</tr>
 			<tr>
 					<td>Diese Version gibt es bei GitHub nicht (mehr)</td>
@@ -274,6 +274,10 @@
 			<tr>
 					<td>Das wäre eine ältere Version als die installierte</td>
 					<td>Ein Update spielt nie von selbst eine ältere Version ein. Brauchst du die ältere bewusst, geht das nur im Terminal mit <code>lifeagents update --version &lt;Version&gt; --allow-downgrade</code>.</td>
+			</tr>
+			<tr>
+					<td>Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht</td>
+					<td>Meist ist deine Version zu alt für den direkten Weg, und es fehlt ein <a href="#zwischenschritt">Zwischenschritt</a>.</td>
 			</tr>
 			<tr>
 					<td>Ein anderes Update läuft schon</td>
@@ -290,6 +294,16 @@
 	</tbody>
 </table>
 <p>Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit <code>lifeagents update</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</p>
+<h3 id="zwischenschritt">Erst ein Zwischenschritt</h3>
+<p>Von einer Version vor v0.66.0 kommst du nicht direkt auf die neueste. Du installierst erst v0.66.0 und danach die neueste.</p>
+<p><strong>Daran erkennst du es:</strong> In der Nachricht steht, dass deine Version zu alt ist. Oder dort steht „Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht“ und weiter unten bei „Technische Details“ das Wort „Zwischenschritt“. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt.</p>
+<ol>
+<li>Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.</li>
+<li>Gib diesen Befehl ein: <code>docker exec -it lifeagents-master lifeagents update --version v0.66.0</code>. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.</li>
+<li>Warte ein paar Minuten und gib dann <code>docker exec -it lifeagents-master lifeagents version</code> ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.</li>
+<li>Aktualisiere jetzt wie gewohnt: <code>docker exec -it lifeagents-master lifeagents update</code>. Hält das Update noch einmal an, wiederhole die Schritte mit dem Befehl aus der neuen Nachricht.</li>
+</ol>
+<p>Zwischen dem angehaltenen Update und dem letzten Schritt kann <code>lifeagents doctor</code> Rotes zeigen, obwohl der Bot läuft. Das ist in dieser Zeit normal. Prüfe erst wieder, wenn die neueste Version installiert ist.</p>
 <h2 id="security">Sicherheitswarnung: nicht installiert</h2>
 <p>Das Update wurde <strong>nicht</strong> installiert, weil die heruntergeladene Datei keine gültige Unterschrift des Projekts trägt oder nicht zu ihrer Prüfsumme passt. Dein System läuft unverändert weiter. Steht in der Nachricht, dass ein früheres Update noch nicht fertig ist, läuft dein Assistent bis dahin vielleicht nicht vollständig.</p>
 <p><strong>Bitte nichts weiter tun</strong> und das Update auch nicht von Hand einspielen. Ein solcher Fall kann heißen, dass jemand eine veränderte Version untergeschoben hat. Melde es über den Knopf <strong>Problem melden</strong> (siehe <a href="#melden">unten</a>). Der Bot bietet hier absichtlich keinen Wiederholen-Knopf an.</p>
@@ -310,7 +324,7 @@
 </ol>
 <p>Steht in der Nachricht, dass außerdem ein früheres Update noch nicht fertig ist, lies auch <a href="#done-open">Installiert, aber ein früheres Update ist noch offen</a>.</p>
 <h2 id="midway">Mittendrin abgebrochen</h2>
-<p>Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.</p>
+<p>Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil ein Teil nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.</p>
 <p>Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit <code>lifeagents update</code>. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</p>
 <ol>
 <li><strong>Erneut versuchen</strong> tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung. Gibt es den Knopf nicht mehr, gib <code>lifeagents update</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</li>
@@ -380,6 +394,15 @@
 <li>Antwortet er weiter nicht, gib <code>lifeagents doctor</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Es zeigt, was noch nicht läuft.</li>
 </ol>
 <p>Die Meldung kommt je Ausfall nur einmal und nur an dich als Besitzer. Ein „Läuft wieder“ schickt der Bot hier nicht. Normalerweise meldet er sich nur in der Zeit für <a href="so-funktionierts.html">Erinnerungen</a>; steht auch die Datenbank still, kommt die Meldung zu jeder Uhrzeit.</p>
+<h2 id="uebersicht-ausgefallen">Der Bot meldet: Die Übersicht lässt sich nicht öffnen</h2>
+<p>Der Chat und die Erinnerungen laufen, aber die <a href="uebersicht-app.html">Übersicht</a> lädt seit mindestens 10 Minuten nicht. Deine Daten sind nicht weg.</p>
+<ol>
+<li>Starte den Rechner, auf dem der Bot läuft, einmal ganz neu. Auf einem Mac oder Windows-PC mit der Start-App meldest du dich danach an, erst dann startet der Bot.</li>
+<li>Warte ein paar Minuten und öffne die Übersicht im Chat.</li>
+<li>Lädt sie weiter nicht, gib <code>lifeagents doctor</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). In der Zeile mit „Übersicht“ steht, was fehlt und was hilft.</li>
+</ol>
+<p>Die Meldung kommt je Ausfall nur einmal, nur an dich als Besitzer und nur in der Zeit für <a href="so-funktionierts.html">Erinnerungen</a>. Ein „Läuft wieder“ schickt der Bot hier nicht.</p>
+<p>Der Bot prüft das nur auf deinem eigenen Rechner. Lädt die Übersicht nur unterwegs nicht, kommt keine Meldung: Dann liegt es am Weg von außen. Auch das zeigt <code>lifeagents doctor</code>.</p>
 <h2 id="rollback">Zurück zur vorherigen Version</h2>
 <p>Gib diesen Befehl ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>lifeagents rollback
@@ -430,7 +453,7 @@
   </div>
   <div class="legal">
     <span>Persönliches Open-Source-Projekt · MIT-Lizenz · kein offizielles n8n-Projekt · keine Finanz-, Steuer- oder Rechtsberatung.</span>
-    <span>n8n 2.50.19 · PostgreSQL 17 · Reverse Proxy (Caddy empfohlen)</span>
+    <span>PostgreSQL 17 · Reverse Proxy (Caddy empfohlen)</span>
   </div>
 </footer>
 

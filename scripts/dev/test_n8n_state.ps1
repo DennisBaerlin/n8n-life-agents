@@ -1,17 +1,9 @@
 ﻿#Requires -Version 7.6
 # test_n8n_state.ps1 — gemeinsamer Verbindungs-Resolver fuer die n8n-Integrations-Tiers.
 #
-# Der ephemere Test-Verbund (scripts/dev/bootstrap_test_stack.ps1) schreibt seine Verbindungsdaten
-# (URL der socat-Bruecke + frisch geminteter N8N_API_KEY) nach .local/n8ntest_state.<container>.json. Die Tier-
-# Skripte (n8n_test/e2e_test/multiturn_test/conversation_test) lesen sie hierueber, statt die
-# (abgeschaltete) Prod-Instanz aus .env zu nehmen — strukturell sauber raus aus Prod.
-#
-# Dot-sourcen + aufrufen:
-#   . "$PSScriptRoot\dev\test_n8n_state.ps1"
-#   $conn = Get-TestN8nConnection            # @{ Url; ApiKey; Container } oder Throw mit Hinweis
-#
-# Throw (kein Silent-Fallback): laeuft kein Test-Substrat, soll der Tier-Lauf mit klarer Anweisung
-# abbrechen statt versehentlich gegen eine fremde Instanz zu feuern.
+# scripts/dev/bootstrap_test_stack.ps1 schreibt Adresse und API-Schluessel des Verbunds nach .local/n8ntest_state.<container>.json; die
+# Tier-Skripte lesen sie nur hier. Laeuft kein Verbund, brechen sie ab, statt gegen eine fremde Instanz zu feuern:
+#   . "$PSScriptRoot\dev\test_n8n_state.ps1"; $conn = Get-TestN8nConnection   # @{ Url; ApiKey; Container }
 # Bibliothek, nur dot-sourcen. Funktionsgruppen: Verbindung und Ziel (Get-TestN8nConnection [-AllowMissing -> $null statt Throw],
 #   Get-TestN8nState, Get-TestN8nTarget, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Log (Get-/Clear-MockTelegramRequests); HITL (Get-HitlResumeUrl, Invoke-HitlResume, Get-HitlTelegramSecret); LLM-Gateway und Kosten
 #   (Assert-LlmGatewayUpstream, Get-LlmUsage, Write-LlmCostReport); Fall-Vorbereitung (Initialize-AgentTestState,
@@ -534,15 +526,22 @@ function Get-TestGatewayLogLines {
     return $r.Output
 }
 
-# Assert-LlmGatewayUpstream — Schutz vor stillen Kosten bzw. Fake-Paessen: die kostenpflichtigen Suiten verlangen
-# 'real' (sonst antworteten gescriptete Mocks), die Gratis-Tiers 'mock' (sonst kostete der Lauf echte Credits).
+# Assert-LlmGatewayUpstream — Schutz vor stillen Kosten bzw. Fake-Paessen: die kostenpflichtigen Suiten verlangen 'real' (sonst antworteten
+# gescriptete Mocks), die Gratis-Tiers 'mock' (sonst kostete der Lauf echte Credits). Geprueft werden der Dienst kern und, solange es laeuft, das Gateway.
 function Assert-LlmGatewayUpstream {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][ValidateSet('mock', 'real')][string]$Expect)
-    $h = Get-LlmGatewayHealth -Container $Container
-    if (-not $h) { throw "LLM-Gateway antwortet im Verbund nicht ($script:LlmGatewayHealthUrl) — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
-    $isMock = ([string]$h.upstream) -like 'http://127.0.0.1*'
-    if ($Expect -eq 'real' -and $isMock) { throw "LLM-Gateway zeigt auf den Mock ($($h.upstream)) — die Suite bekaeme gescriptete Antworten statt echter. Erst (im Owner-Fenster): .\scripts\dev\bootstrap_test_stack.ps1 -RealLlm" }
-    if ($Expect -eq 'mock' -and -not $isMock) { throw "LLM-Gateway zeigt auf die ECHTE API ($($h.upstream)) — der Gratis-Tier wuerde Credits kosten. Erst: .\scripts\dev\enable_mock_llm.ps1" }
+    $target = Get-TestN8nTarget -Container $Container; $to = [ordered]@{}
+    if (Test-TestStackUsesGateway $target.Project) {
+        $h = Get-LlmGatewayHealth -Target $target
+        if (-not $h) { throw "LLM-Gateway antwortet im Verbund nicht ($script:LlmGatewayHealthUrl) — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
+        $to['LLM-Gateway'] = [string]$h.upstream
+    }
+    $to['Dienst kern'] = Get-TestKernModelUrl $target.Master
+    foreach ($k in $to.Keys) {
+        $isMock = Test-TestMockUpstream $to[$k]; $url = if ($to[$k]) { $to[$k] } else { 'keine Angabe' }
+        if ($Expect -eq 'real' -and $isMock) { throw "$k zeigt auf den Mock ($url) — die Suite bekaeme gescriptete Antworten statt echter. Erst (im Owner-Fenster): .\scripts\dev\bootstrap_test_stack.ps1 -RealLlm" }
+        if ($Expect -eq 'mock' -and -not $isMock) { throw "$k zeigt auf die ECHTE API ($url) — der Gratis-Tier wuerde Credits kosten. Erst: .\scripts\dev\enable_mock_llm.ps1" }
+    }
 }
 
 # Get-LlmUsageCursor — aktueller Cursor im Log des Gateway-Containers (Start-Marke eines Laufs) oder $null.

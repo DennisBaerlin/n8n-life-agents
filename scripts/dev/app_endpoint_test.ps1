@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # app_endpoint_test.ps1 — deterministischer, kostenloser Test des Mini-App-Eingangs (docs/package-contract.md §3.12).
-# Feuert echte HTTP-Anfragen an den produktiven Webhook von core.main_app_serve im laufenden Substrat:
-#   (1) GET  -> 200, text/html, n8n-CSP-Sandkasten-Header, Renderer eingesetzt (Platzhalter /*__UI_RENDER_LIB__*/ ersetzt);
+# Feuert echte HTTP-Anfragen an die Adresse der Uebersicht im laufenden Substrat; Vertrag ist die Antwort, nicht wer sie ausliefert:
+#   (1) GET  -> 200, text/html, CSP-Sandkasten-Header, Renderer eingesetzt (Platzhalter /*__UI_RENDER_LIB__*/ ersetzt);
 #   (2) POST Muell (text/plain) -> {ok:false, code:malformed} als JSON, kein Fehler-Alert (Mock-Telegram leer);
 #   (3) POST mit gefaelschter initData -> {ok:false, code:bad_signature};
 #   (4) POST mit gueltiger initData des Owners (hier signiert mit dem Substrat-Schluessel aus core.app_secret)
@@ -9,7 +9,7 @@
 #       ok-Banner „Alles in Ordnung“ genau dann, wenn kein alert/warn-Banner da ist (nur mit Daten im Substrat);
 #   (5) Origin: null (opaker Ursprung der Sandkasten-Seite) -> CORS-Antwort-Header vorhanden;
 #   (5b) der Installer-Seed: core.app_screens == app_screens-Bloecke aller Manifeste;
-#   (6) die Repo-Adresse (Platzhalter) ist live nicht registriert (Pfad je Instanz geheim);
+#   (6) die Repo-Adresse (Platzhalter) ist live keine Adresse (Pfad je Instanz geheim);
 #   (7) Ein-Tipp-Aktion {init_data, action} (Konto-Zeichen, core.fn_app_action): Owner speichert; Partnerin, initData
 #       aelter als app.action_max_age_s, Prefix ohne app_allowed und ein fremdes Formular ohne gueltige initData aendern nichts.
 #   (8) Tipp auf einen Hinweis (action open:<Schluessel>): die Frage steht im Chat, dann erst kommt close; Erledigtes laesst die Seite offen.
@@ -34,9 +34,9 @@ $failed = 0
 function Fail($m) { Write-Host "    [FAIL] $m" -ForegroundColor Red; $script:failed++ }
 function Pass($m) { Write-Host "    [PASS] $m" -ForegroundColor Green }
 
-# --- Adresse aus dem Installer-Code (eine Adresse fuer Workflow-Patch, Menue-Knopf und diesen Test) -------------------
+# --- Adresse aus dem Installer-Code (eine Adresse fuer Auslieferung, Menue-Knopf und diesen Test) -------------------
 $lib = '/usr/local/lib/lifeagents'
-$appPath = (& docker exec $Container bash -c ". $lib/provisioning/lib/common.sh; . $lib/provisioning/lib/deploy_workflows.sh; _app_path" 2>$null | Select-Object -Last 1)
+$appPath = (& docker exec $Container bash -c ". $lib/provisioning/lib/common.sh; _app_path" 2>$null | Select-Object -Last 1)
 if ("$appPath" -notmatch '^app-[0-9a-f-]{36}$') { throw "App-Pfad nicht ableitbar ('$appPath') — Substrat ohne INGRESS_ID_KEY?" }
 $AppUrl = "$N8nUrl/webhook/$appPath"
 if ($Verbose) { Write-Host "  App-URL: $AppUrl" -ForegroundColor DarkGray }
@@ -64,21 +64,23 @@ function New-InitData([long]$Uid, [string]$Lang = 'de', [switch]$Forge, [int]$Ag
 }
 
 Write-Host ""
-Write-Host "Mini-App-Eingang (core.main_app_serve) gegen das Substrat"
+Write-Host "Mini-App-Eingang gegen das Substrat"
 Write-Host ("-" * 64)
 $hasMockTg = [bool]$state.mock_telegram
 if ($hasMockTg) { Clear-MockTelegramRequests -Container $Container }
 
 # (1) Seite
 $r = Invoke-App GET ''
-if ($null -eq $r -or [int]$r.StatusCode -ne 200) { Fail "GET: Status $([int]$r.StatusCode) (erwartet 200)" }
-else {
-    $html = $Utf8NoBom.GetString($r.RawContentStream.ToArray())
-    if ("$($r.Headers['Content-Type'])" -notmatch '^text/html') { Fail "GET: Content-Type '$($r.Headers['Content-Type'])'" }
-    if ("$($r.Headers['Content-Security-Policy'])" -notmatch 'sandbox') { Fail "GET: kein CSP-sandbox-Header (n8n-Version geaendert? Sticky 'Doc: Sandkasten' pruefen)" }
-    if ($html -notmatch 'function uiRender\(' -or $html.Contains('/*__UI_RENDER_LIB__*/')) { Fail 'GET: Renderer nicht eingesetzt' }
-    if ($failed -eq 0) { Pass 'GET liefert die Seite (text/html, Sandkasten-CSP, Renderer eingesetzt)' }
+if ($null -eq $r -or [int]$r.StatusCode -ne 200) {
+    # Jeder weitere Fall scheiterte nur an derselben Ursache.
+    Fail "GET: $(if ($r) { "Status $([int]$r.StatusCode) statt 200" } else { 'keine Antwort' }) - die Uebersicht laeuft nicht, die uebrigen Faelle entfallen. Dienst ansehen: docker logs $($Container -creplace '-master$')-kern; neu aufsetzen (noetig nach conversation_test, der ihn ausschaltet): .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
+    exit $failed
 }
+$html = $Utf8NoBom.GetString($r.RawContentStream.ToArray())
+if ("$($r.Headers['Content-Type'])" -notmatch '^text/html') { Fail "GET: Content-Type '$($r.Headers['Content-Type'])'" }
+if ("$($r.Headers['Content-Security-Policy'])" -notmatch 'sandbox') { Fail "GET: kein CSP-sandbox-Header (Sollwert: provisioning/kern/src/app.ts)" }
+if ($html -notmatch 'function uiRender\(' -or $html.Contains('/*__UI_RENDER_LIB__*/')) { Fail 'GET: Renderer nicht eingesetzt' }
+if ($failed -eq 0) { Pass 'GET liefert die Seite (text/html, Sandkasten-CSP, Renderer eingesetzt)' }
 
 # (2) Muell
 $r = Invoke-App POST 'das ist kein JSON'
@@ -128,13 +130,14 @@ else {
         else { Pass "Bildschirm $s ok (View-Modell geliefert)" }
     }
 
-    # (7) Ein-Tipp-Aktion (Konto-Zeichen) ueber den echten Webhook: Owner speichert; Partnerin, zu alte initData,
+    # (7) Ein-Tipp-Aktion (Konto-Zeichen) ueber die echte Adresse: Owner speichert; Partnerin, zu alte initData,
     #     nicht freigegebener Prefix und ein fremdes Formular ohne gueltige initData aendern nichts. Testkonto wird
     #     danach geloescht, das Pairing auf den Owner allein zurueckgesetzt.
     $partnerUid = [long](@($script:TestSenderUids.Keys | Where-Object { $script:TestSenderUids[$_] -eq 'lena' })[0])
-    $qa = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__app_endpoint_acem__', 'cash', 'EUR', 'active') RETURNING id;")
+    $accounts = 'finance.accounts'
+    $qa = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "INSERT INTO $accounts (name, account_type, currency, status) VALUES ('__app_endpoint_acem__', 'cash', 'EUR', 'active') RETURNING id;")
     $accId = (@($qa.Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^\d+$' }) | Select-Object -First 1)
-    $emojiOf = { (@((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT COALESCE(emoji, '-') FROM finance.accounts WHERE id = $accId;")).Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1) }
+    $emojiOf = { (@((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT COALESCE(emoji, '-') FROM $accounts WHERE id = $accId;")).Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1) }
     $act = { param($uid, $emoji, $age = 0) Get-Json (Invoke-App POST (@{ init_data = (New-InitData $uid -AgeSec $age); action = "acem:${accId}:$emoji" } | ConvertTo-Json -Compress)) }
     try {
         if (-not $accId) { Fail 'Aktion: Testkonto nicht angelegt' }
@@ -156,8 +159,8 @@ else {
             if ($j.code -ne 'not_allowed') { Fail "Aktion mit nicht freigegebenem Prefix: $($j | ConvertTo-Json -Compress -Depth 5)" }
             else { Pass 'Aktion: Prefix ohne app_allowed -> not_allowed' }
 
-            # Content-Type wird bewusst nicht geprueft (die Seite muss im Sandkasten text/plain senden, n8n wandelt jeden
-            # Body in Text): Schutz gegen eine fremde Seite ist die Signatur. Ein Formular ohne gueltige initData scheitert.
+            # Content-Type wird bewusst nicht geprueft (die Seite muss im Sandkasten text/plain senden, jeder Body
+            # gilt als Text): Schutz gegen eine fremde Seite ist die Signatur. Ein Formular ohne gueltige initData scheitert.
             $form = "init_data=auth_date%3D1%26hash%3D00&action=" + [Uri]::EscapeDataString("acem:${accId}:🌴")
             $fr = $null
             try { $fr = Invoke-WebRequest -Uri $AppUrl -Method POST -UseBasicParsing -TimeoutSec 30 -ContentType 'application/x-www-form-urlencoded' -Body $Utf8NoBom.GetBytes($form) } catch { $fr = $_.Exception.Response }
@@ -166,7 +169,10 @@ else {
             else { Pass "Aktion: fremdes Formular ohne gueltige initData abgelehnt ($($j.code))" }
         }
     } finally {
-        if ($accId) { $null = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "DELETE FROM finance.accounts WHERE id = $accId;") }
+        # Nach Namen, damit auch ein Rest eines abgebrochenen Laufs verschwindet; die Zeile in account_balances legt der Trigger beim Anlegen an.
+        $mine = "(SELECT id FROM $accounts WHERE name = '__app_endpoint_acem__')"
+        $del = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-v', 'ON_ERROR_STOP=1', '-c', "DELETE FROM finance.account_balances WHERE account_id IN $mine; DELETE FROM $accounts WHERE id IN $mine;")
+        if ($del.Code -ne 0) { Fail "Testkonto liess sich nicht loeschen: $($del.Output -join ' | ')" }
         Set-TestSenderPairing -Container $Container -ChatId $owner
     }
 }
@@ -250,7 +256,7 @@ else { Pass "Seeder: core.rate_providers == Manifeste ($($wantR.Count) Anbieter)
 # (6) Repo-Platzhalter ist live keine Adresse
 $p = $null
 try { $p = Invoke-WebRequest -Uri "$N8nUrl/webhook/__APP_PATH__" -Method GET -UseBasicParsing -TimeoutSec 15 } catch { $p = $_.Exception.Response }
-if ($p -and [int]$p.StatusCode -eq 200) { Fail 'Platzhalter-Adresse /webhook/__APP_PATH__ antwortet (Pfad nicht je Instanz ersetzt)' } else { Pass 'Platzhalter-Adresse nicht registriert' }
+if ($p -and [int]$p.StatusCode -eq 200) { Fail 'Platzhalter-Adresse /webhook/__APP_PATH__ antwortet (Pfad nicht je Instanz ersetzt)' } else { Pass 'Platzhalter-Adresse antwortet nicht' }
 
 # (2b) kein Owner-Alert durch Muell/Faelschung
 if ($hasMockTg) {

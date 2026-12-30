@@ -61,6 +61,14 @@ test('Eingang: nur mit KERN_INGRESS=on, der Google-Schlüssel ist wahlfrei', () 
     [[false, undefined], [false, undefined], [false, undefined], [true, 'test-fake-g']]);
 });
 
+test('Übersicht: nur mit KERN_APP=on, am festen Port; ein fehlender oder falscher Pfad hält den Bot nicht auf', () => {
+  const path = 'app-11111111-2222-4333-8444-555555555555';
+  const got = (more: Record<string, string | undefined>) => loadConfig({ ...env, ...more }).app;
+  for (const off of [{}, { KERN_APP: ' ' }, { KERN_APP: 'off' }]) assert.equal(got({ ...off, KERN_APP_PATH: path }), null);
+  assert.deepEqual(got({ KERN_APP: 'on', KERN_APP_PATH: ` ${path} ` }), { path, port: 5678 });
+  for (const bad of ['', 'app-', '__APP_PATH__', `${path}/x`, `../${path}`, `${path.slice(0, -1)}G`, path.slice(4)]) assert.deepEqual(got({ KERN_APP: 'on', KERN_APP_PATH: bad }), { path: null, port: 5678 }, bad);
+});
+
 test('Konto des Owners: Mit Eingang darf es fehlen, denn gekoppelt wird über den Dienst selbst; ohne Eingang und bei falschem Wert bleibt es ein Fehler', () => {
   const owner = (ingress: string, id: string | undefined) => loadConfig({ ...env, KERN_INGRESS: ingress, OWNER_CHAT_ID: id }).ownerChatId;
   assert.deepEqual([owner('on', undefined), owner('on', ' '), owner('on', '900501')], ['', '', '900501']);
@@ -74,7 +82,7 @@ test('Einstellungen: ein Fehler nennt nur den Namen', () => {
     assert.throws(() => loadConfig({ ...env, [name]: '  ' }), (e: KernError) => e.kind === 'config' && e.code === `missing_${name.toLowerCase()}`);
   }
   for (const [name, value] of Object.entries({
-    KERN_SECRET: 'zu-kurz', OWNER_CHAT_ID: 'erika', KERN_PORT: '99999', DB_POSTGRESDB_PORT: '54x', HOUSEHOLD_TIMEZONE: 'Mond/Krater', TELEGRAM_API_URL: 'ftp://x', LLM_GATEWAY_KEEPALIVE_HOURS: '-1', KERN_INGRESS: 'ja',
+    KERN_SECRET: 'zu-kurz', OWNER_CHAT_ID: 'erika', KERN_PORT: '99999', DB_POSTGRESDB_PORT: '54x', HOUSEHOLD_TIMEZONE: 'Mond/Krater', TELEGRAM_API_URL: 'ftp://x', LLM_GATEWAY_KEEPALIVE_HOURS: '-1', KERN_INGRESS: 'ja', KERN_APP: 'ja',
   })) {
     assert.throws(() => loadConfig({ ...env, [name]: value }), (e: KernError) => e.code === `invalid_${name.toLowerCase()}` && !e.message.includes(value));
   }

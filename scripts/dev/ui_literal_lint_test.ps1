@@ -181,6 +181,7 @@ try {
         $out = (& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $box 'scripts/ui_literal_lint.ps1') -Baseline) -join "`n"
         $got = if ($out -match '(?s)\{\s*"_comment".*$') { @(($Matches[0] | ConvertFrom-Json).allow | ForEach-Object { "$($_.where): $($_.literal)" }) -join ' | ' } else { "keine Liste: $out" }
         if ($got -cne $c.want) { Fail "Rahmen, runtime $($c.rt): erwartet '$($c.want)', gefunden '$got'" }
+        if (($out -match 'weder Ablaeufe noch Dienst-Quellen') -ne ($c.rt -ceq 'n8n')) { Fail "Rahmen, runtime $($c.rt): Scan tot gemeldet oder nicht: $out" }
     }
 } finally { Remove-Item -Recurse -Force $dir }
 

@@ -1,8 +1,8 @@
 # Contributing
 
-Thanks for looking at this repo. It is a personal, self-hosted multi-agent system (n8n + PostgreSQL).
+Thanks for looking at this repo. It is a personal, self-hosted multi-agent system (service `kern` + PostgreSQL).
 There is no live prod to build against — the author loop and every test tier run against throwaway
-Docker containers (the DB and n8n substrates), and prod is a deploy-only target. This guide covers the
+Docker containers (a test database and a test stack), and prod is a deploy-only target. This guide covers the
 toolchain and the enforcement gates; conventions live in [AGENTS.md](AGENTS.md) and the deep
 architecture in the [CLAUDE.md](CLAUDE.md) family.
 
@@ -51,7 +51,7 @@ to your user PATH** — wires the git hooks, and creates `.env` from `.env.examp
 for a real run). Add `-Site` to also fetch the pinned Hugo, `-Full` for a closing `prek run` smoke.
 
 **Two things it deliberately does NOT do** — each needs a reboot or a personal choice, so install them
-yourself: **Docker Desktop** (the DB / n8n test substrate; see below) and the **Windows developer
+yourself: **Docker Desktop** (the test database and the test stack; see below) and the **Windows developer
 mode** (Settings → System → For developers → "Developer Mode", then sign out/in). Both are reported by
 `-Verify`; a missing Docker keeps the "dev env incomplete" reminder up until you install it and re-run.
 When the script finishes, **restart every open terminal *and* VS Code** (a new tab is not enough) so
@@ -119,7 +119,7 @@ prek run --all-files                 # all stages
 prek run --all-files --hook-stage pre-commit --show-diff-on-failure   # the fast, deterministic gates (exactly what CI runs)
 ```
 
-For database / n8n work you also need `.env` filled in (there is no live prod anymore, so **no**
+For database / stack work you also need `.env` filled in (there is no live prod anymore, so **no**
 `N8N_*`/`PG_*` keys — just `OWNER_CHAT_ID`, `ANTHROPIC_API_KEY` (judge_eval) and the `TEST_*` substrate keys; gitignored)
 and the PostgreSQL client `psql` on PATH. Layout: [.env.example](.env.example). See
 [scripts/CLAUDE.md](scripts/CLAUDE.md).
@@ -244,7 +244,7 @@ describes the stages and their hardness.
 
 **Which hooks run on a commit.** A lint that reads only part of the tree carries a `files:` filter: a commit that stages none of its inputs skips it. A `files:` filter sees no pure deletions. A merge with conflicts runs the commit stage, a clean merge, a fast-forward, cherry-pick or rebase none of them. A raised limit or a changed rule file stops nothing on this machine: the required check `rule-changes` lists it in the pull request, where the owner's approval counts. CI runs every commit-stage hook with `--all-files` (`scripts/ci_prek_shard.ps1`), which is the full run. Only a hook called with `-Staged` checks nothing there and needs a twin `<id>-full` (stage manual, `always_run`, same call) or a `no-full` reason. `scripts/hook_filter_lint.ps1` turns red when a filter misses a file the lint names (its scripts, dot-sourced libraries and path strings), when a `-Staged` hook lacks its twin, when a twin duplicates the CI run, or when an exception is stale; exceptions are comment lines inside the hook (`read-ok`, `skip-lib`, `ls-files-ok`, `no-full`, each with a reason; head of the script). Lints that need the whole tree run on every commit when they are fast (`doc_lint`, `size_lint`, `privacy_lint`, `owner_fact_lint`, `gitleaks`); the slow ones sit in stage manual (see above). `scripts/pre_push_check.ps1` runs the commit, manual and push stages over all files (everything CI checks, locally).
 
-The n8n substrate suites are not prek hooks; they run in `free-gates.yml` (below). The **LLM-cost test suites** (the full list is the header of `.claude/hooks/enforce_owner_window.ps1`)
+The test-stack suites are not prek hooks; they run in `free-gates.yml` (below). The **LLM-cost test suites** (the full list is the header of `.claude/hooks/enforce_owner_window.ps1`)
 are **not** wired into the gates — they cost real credits and are owner-triggered;
 `llm_suite_advice` only *recommends* them based on what you touched. For Claude Code sessions the
 PreToolUse hook `.claude/hooks/enforce_owner_window.ps1` denies them (and the dev-instance reset) unless the

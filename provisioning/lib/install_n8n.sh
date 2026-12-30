@@ -4,10 +4,12 @@
 # N8N_DB_USER sowie die URL-/Host-Variablen, die provision.sh aus DOMAIN ableitet. Setzt N8N_DB_PASSWORD (liest install_pg).
 
 # --- env file: secrets generated once, then preserved across re-runs ----------
+# Der Datenbank-Zugang steht danach auch in core.env (db_env_value). Der n8n-Container liest core.env nach n8n.env (compose.yml): in beiden
+# muss dasselbe stehen.
 # The encryption key must never change once n8n booted (else every stored credential
 # becomes undecryptable). Existing file wins over any override env var.
 prepare_n8n_env() {
-  local envf="$N8N_ENV_FILE" existing
+  local envf="$N8N_ENV_FILE" existing core k v
 
   existing="$(read_env_value "$envf" N8N_ENCRYPTION_KEY || true)"
   if [ -n "$existing" ]; then
@@ -18,7 +20,7 @@ prepare_n8n_env() {
     N8N_ENCRYPTION_KEY="$(rand_hex 32)"
   fi
 
-  existing="$(read_env_value "$envf" DB_POSTGRESDB_PASSWORD || true)"
+  existing="$(db_env_value DB_POSTGRESDB_PASSWORD || true)"
   if [ -n "$existing" ]; then
     N8N_DB_PASSWORD="$existing"
   elif [ -n "${OPT_DB_PASSWORD:-}" ]; then
@@ -50,6 +52,13 @@ prepare_n8n_env() {
   else
     log "n8n-Env unverändert ($envf)."
   fi
+  core="$(lifeagents_env_file core)"
+  for k in DATABASE:N8N_DB_NAME USER:N8N_DB_USER PASSWORD:N8N_DB_PASSWORD; do
+    v="${k#*:}"; k="DB_POSTGRESDB_${k%%:*}"; v="${!v}"
+    [ "$(read_env_value "$core" "$k" || true)" != "$v" ] || continue
+    env_upsert "$core" "$k" "$v"
+    chmod 0640 "$core"; chown "root:${N8N_USER}" "$core"
+  done
 }
 
 # --- Container-(Neu)Start + Bereitschaft -------------------------------------

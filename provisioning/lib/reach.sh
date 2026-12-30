@@ -3,7 +3,7 @@
 # Gesourct (kein Shebang, kein set -e). Docker nur ueber lib/runtime.sh (rt_edge_*, rt_stack_up,
 # rt_host_port_free). Keine Eingaben: die Terminal-Dialoge leben in release_inputs.sh (contract_lint 12d).
 #
-# Der Rand (`edge`, Caddy, compose.yml LA_CADDYFILE) hat drei Eingaenge: :8080 Editor und :8081 Wizard nur ueber
+# Der Rand (`edge`, Caddy, compose.yml LA_CADDYFILE) hat drei Eingaenge: :8080 (Uebersicht) und :8081 (Wizard) nur ueber
 # 127.0.0.1 des Rechners, :8088 = die eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS, reach_edge_public_write,
 # contract_lint 34). Beide Wege nach aussen enden auf :8088:
 #   tunnel   (empfohlen) Dienst `tailscale` (Profil tunnel) im Netz-Namensraum des Rands, Zustand im Volume ts_state.
@@ -559,7 +559,7 @@ reach_status_json() {
 }
 
 # --- Installer-Haken (provision.sh, nur im Verbund) -----------------------------------------------------------------
-# reach_prepare — frueh im Lauf (nach load_install_env, vor derive_network_config) und vor der Installation aus dem Wizard
+# reach_prepare — frueh im Lauf (nach load_install_env, vor resolve_household_timezone) und vor der Installation aus dem Wizard
 #   (reach_ctl.sh start): Weg pruefen und merken; beim Tunnel den Tailscale-Knoten starten, anmelden (Schluessel aus der
 #   Antwort-Datei, sonst Anmelde-Link per reach_login_start) und, sobald er angemeldet ist und Funnel darf, dessen Namen
 #   als DOMAIN uebernehmen. Ohne fertigen Tunnel bleibt DOMAIN, wie es ist (ein Update mit kurz abwesendem Tailscale
@@ -612,18 +612,13 @@ reach_stop_other() {
   done
 }
 
-# reach_converge — spaet im Lauf (nach dem Deploy): Rand und Gateway erneuern, FritzBox- bzw. Proxy-Weg anwerfen. Adresse fuer wan schreiben; laeuft wan noch
+# reach_converge — spaet im Lauf (nach dem Deploy): Rand erneuern, FritzBox- bzw. Proxy-Weg anwerfen. Adresse fuer wan schreiben; laeuft wan noch
 #   nicht, vorher 80/443 pruefen (belegt -> nichts starten, Hinweis auf den Tunnel); geaenderte Adresse -> wan neu starten.
 reach_converge() {
-  # Jeder Installer-Lauf (Einrichtung, Update mit und ohne master-Wechsel, reconfigure, Rueckweg) bringt Rand, Gateway und
+  # Jeder Installer-Lauf (Einrichtung, Update mit und ohne master-Wechsel, reconfigure, Rueckweg) bringt den Rand und
   # laufende Profil-Dienste auf die Pins dieser compose.yml (lib/runtime.sh rt_stack_refresh).
-  rt_stack_refresh || warn "Rand/Gateway ließen sich nicht auf den neuen Stand bringen — es läuft der vorherige ($(rt_edge_logs_hint edge))."
-  # Ein neu angelegtes Gateway hat install_llm_gateway nicht mehr gesehen (dessen Pruefung lief vorher) -> hier noch einmal
-  # warten; nur die CLI-Laeufe von provision.sh laden install_llm_gateway.sh.
-  if declare -F _wait_llm_gateway_health >/dev/null && ! _wait_llm_gateway_health; then
-    warn "KI-Gateway antwortet nach der Erneuerung nicht — kein Agent erreicht Claude. Diagnose: $(svc_logs_hint lifeagents-llm-gateway 50)"
-  fi
-  # Alle Wege enden auf edge:8088: die Liste der oeffentlichen Pfade erst jetzt freigeben (n8n ist eingerichtet).
+  rt_stack_refresh || warn "Der Rand ließ sich nicht auf den neuen Stand bringen — es läuft der vorherige ($(rt_edge_logs_hint edge))."
+  # Alle Wege enden auf edge:8088: die Liste der oeffentlichen Pfade erst jetzt freigeben (der Dienst kern ist eingerichtet).
   if reach_edge_public_write; then log "Rand: Liste der öffentlichen Pfade aktualisiert (edge lädt sie binnen 5 s)."; fi
   if [ "$(reach_mode)" = tunnel ]; then
     # Erst jetzt wan (80/443) anhalten, und nur, wenn DOMAIN der Tailscale-Name ist (Tunnel stand in reach_prepare); sonst
@@ -690,7 +685,7 @@ reach_lan_doctor() {
     if [ -e "$REACH_CONF_DIR/ports-busy" ]; then
       printf 'warn\tFritzBox-Weg: Port 80/443 ist auf diesem Rechner belegt, wan wurde nicht gestartet — Empfehlung: der Tunnel\n'
     else
-      printf 'red\tFritzBox-Weg: der Container wan läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; %s)\n' "$(rt_edge_logs_hint wan)"
+      printf 'red\tFritzBox-Weg: der Container wan läuft nicht — die Übersicht lädt nicht (den Rechner neu starten; %s)\n' "$(rt_edge_logs_hint wan)"
     fi
     return 0
   fi
@@ -728,7 +723,7 @@ reach_ingress_help() {
     tunnel) ui_box 'Erreichbarkeit: Tunnel (Tailscale Funnel)' <<EOF
 Die Übersicht öffnet sich über ${DOMAIN:-die Tailscale-Adresse} — dafür ist im Router nichts einzustellen.
 Den Stand zeigt die App (Anmeldung, Freigabe im Tailscale-Konto). Öffentlich sind nur die Pfade
-${LA_PUBLIC_PATHS}; der n8n-Editor bleibt auf diesem Rechner (http://127.0.0.1:${LA_EDGE_PORT:-<port>}).
+${LA_PUBLIC_PATHS}; alles andere weist dieser Rechner ab.
 Läuft die Geräte-Anmeldung bei Tailscale ab, lädt die Übersicht nicht mehr: im Tailscale-Konto unter Machines
 beim Gerät „Disable key expiry“ wählen. Schritt für Schritt: Doku-Seite „Tunnel“.
 EOF
@@ -736,14 +731,14 @@ EOF
     fritzbox) ui_box 'Erreichbarkeit: FritzBox' <<EOF
 Die Übersicht öffnet sich über https://${DOMAIN:-<MyFRITZ!-Adresse>}/ — die FritzBox gibt dafür die Ports
 80 und 443 an diesen Rechner frei (MyFRITZ!-Freigabe „HTTPS-Server“ plus Port 80). Das Zertifikat holt der Rand
-selbst. Öffentlich sind nur die Pfade ${LA_PUBLIC_PATHS}; der n8n-Editor bleibt auf diesem Rechner.
+selbst. Öffentlich sind nur die Pfade ${LA_PUBLIC_PATHS}; alles andere weist dieser Rechner ab.
 Schritt für Schritt: Doku-Seite „FritzBox einrichten“. Klappt es nicht (z. B. DS-Lite), nimm den Tunnel.
 EOF
       ;;
     proxy) ui_box 'Erreichbarkeit: eigener Reverse Proxy' <<EOF
 Die Übersicht öffnet sich über https://${DOMAIN:-<deine Adresse>}/ — dein Reverse Proxy leitet die Pfade
 ${LA_PUBLIC_PATHS} per HTTP an Port ${REACH_LAN_PORT} dieses Rechners weiter (TLS macht der Proxy).
-Nur diese Pfade antworten dort; der n8n-Editor bleibt auf diesem Rechner.
+Nur diese Pfade antworten dort; alles andere weist dieser Rechner ab.
 EOF
       ;;
     *) ui_box 'Erreichbarkeit' <<EOF

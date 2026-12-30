@@ -79,4 +79,18 @@ else
   fail "S3 core.services: Dienst eines umgezogenen Pakets" "exit $rc: $(grep -F ':find' "$W/out" | tr '\n' ' ')"
 fi
 
+# S4: Kein Paket hat noch einen Ablauf. Die Dienste stehen trotzdem alle in core.services, und ein gestrichener verschwindet: Ohne sie lehnte
+# die Pruefstelle core.fn_resolve_service jeden Aufruf ab.
+REPO="$W/ohne"; mkdir -p "$REPO/packages/core" "$REPO/packages/moved" "$REPO/packages/leer"
+printf '%s\n' '{"name":"core","runtime":"kern","provides":{"services":{"svc_a":"wf.first.a","svc_b":"wf.first.b"}}}' > "$REPO/packages/core/manifest.json"
+cp "$W/repo/packages/moved/manifest.json" "$REPO/packages/moved/manifest.json"
+printf '%s\n' '{"name":"leer","runtime":"kern","provides":{}}' > "$REPO/packages/leer/manifest.json"
+_run _seed_services
+s4="$(grep -oE "VALUES \('[a-z_:]+', '[a-z]*'" "$W/out" | sed "s/VALUES (//; s/'//g" | sort | paste -sd';')"
+if [ "$rc" -eq 0 ] && [ "$s4" = 'moved:find, kern;svc_a, kern;svc_b, kern' ] && [ "$(grep -c '^DELETE FROM core.services' "$W/out")" -eq 3 ]; then
+  pass "S4 core.services: vollstaendig ohne eine einzige Ablauf-Datei"
+else
+  fail "S4 core.services: ohne Ablauf-Dateien" "exit $rc: $s4, $(grep -c '^DELETE FROM core.services' "$W/out") von 3 Abgleichen"
+fi
+
 exit "$fails"

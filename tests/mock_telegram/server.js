@@ -62,7 +62,7 @@ function docFor(fid) {
 let messageId = 1000;
 
 // Befehlsmenues wie die echte Bot-API: setMyCommands speichert je (scope, language_code), getMyCommands liefert
-// GENAU diesen Eintrag zurueck (leere Liste, wenn keiner gesetzt ist) -> der Sofort-Verify in deploy_workflows.sh
+// genau diesen Eintrag zurueck (leere Liste, wenn keiner gesetzt ist) -> der Sofort-Verify in telegram_cli.sh
 // und scripts/dev/bot_menu_test.ps1 laufen gegen echtes Verhalten (Textkatalog Phase B: Menue je Sprache).
 const menus = new Map();
 function menuKey(body) {

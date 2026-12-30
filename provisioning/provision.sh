@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# provision.sh — interner Applier des Provisioning-Kerns (PostgreSQL + n8n + Schema + Seeds +
-# Owner-Bootstrap + Workflows/Credentials). Faehrt die Schritte auf einem bereits vorliegenden Baum:
+# provision.sh — interner Applier des Provisioning-Kerns (PostgreSQL + Schema + Seeds +
+# Owner-Bootstrap + Pakete + Dienst kern). Faehrt die Schritte auf einem bereits vorliegenden Baum:
 # kein Fetch, kein --version, kein Endnutzer-Einstieg. Den Weg nach aussen waehlt REACH_MODE (Tunnel,
 # FritzBox, eigener Reverse Proxy: lib/reach.sh); beim eigenen Proxy richtet der Lauf keinen Ingress ein (Pfade und Port:
 # `lifeagents proxy show`).
@@ -13,8 +13,9 @@
 # (lib/update_runner.sh, master-Wechsel), vom Rueckweg (lib/upgrade_guard.sh) und vom Test-Unterbau (bootstrap_test_stack.ps1).
 #
 # Exit: 0 bei Erfolg (auch bei roten doctor-Punkten am Ende, die nur angezeigt werden), bei `--help` und beim Halt
-# wegen fehlender Pflicht-Eingaben im Bestand (`_hold_update_for_missing_keys`);
-# 1 bei `die` und bei Abbruch in der Antworten-Uebersicht; 130 bei Strg-C in einer Frage; bei unerwartetem Abbruch der
+# wegen fehlender Pflicht-Eingaben im Bestand (`_hold_update_for_missing_keys`) und wenn ein im Terminal gestartetes Update
+# nichts geaendert und das dem Owner selbst gesagt hat (`_tell_unchanged`);
+# 1 bei jedem anderen `die` und bei Abbruch in der Antworten-Uebersicht; 130 bei Strg-C in einer Frage; bei unerwartetem Abbruch der
 # Code des gescheiterten Befehls (der ERR-Trap nennt Zeile und Code). Der Chat-Runner liest das Ergebnis aus der
 # Ergebnis-Datei (`result_set`), nicht aus dem Exit-Code.
 #
@@ -44,12 +45,6 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/preflight.sh"
 # shellcheck source=lib/install_pg.sh
 . "$LIB_DIR/install_pg.sh"
-# shellcheck source=lib/install_n8n.sh
-. "$LIB_DIR/install_n8n.sh"
-# shellcheck source=lib/n8n_patches.sh
-. "$LIB_DIR/n8n_patches.sh"   # bekannte n8n-Fehler korrigieren, bis n8n sie selbst liefert (apply_n8n_patches)
-# shellcheck source=lib/install_llm_gateway.sh
-. "$LIB_DIR/install_llm_gateway.sh"   # lokaler LLM-Gateway: Prompt-Caching + Nutzungs-Messung (vor inject_credentials)
 # shellcheck source=lib/install_card_renderer.sh
 . "$LIB_DIR/install_card_renderer.sh"   # Bild-Maler der Bild-Karten (nie fail-closed: ohne ihn kommt die Text-Liste)
 # shellcheck source=lib/install_kern.sh
@@ -66,12 +61,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 . "$LIB_DIR/seed_data.sh"
 # shellcheck source=lib/bootstrap_owner.sh
 . "$LIB_DIR/bootstrap_owner.sh"
-# shellcheck source=lib/inject_credentials.sh
-. "$LIB_DIR/inject_credentials.sh"
-# shellcheck source=lib/deploy_workflows.sh
-. "$LIB_DIR/deploy_workflows.sh"
-# shellcheck source=lib/pkg_teardown.sh
-. "$LIB_DIR/pkg_teardown.sh"
+# shellcheck source=lib/telegram_cli.sh
+. "$LIB_DIR/telegram_cli.sh"   # Befehlsmenue, Bot-Name, Knoepfe
 # shellcheck source=lib/pkg_lifecycle.sh
 . "$LIB_DIR/pkg_lifecycle.sh"   # Bundle = Metapackage: main() installiert jedes Nicht-Core-Paket ueber pkg_install_one
 # shellcheck source=lib/trusted_proxies.sh
@@ -101,26 +92,23 @@ TRUSTED_PROXIES="${TRUSTED_PROXIES:-}"   # Weg proxy: Adresse(n) des eigenen Rev
 
 # Versions-Pins: die eine Adresse; compose.yml, master.Dockerfile und Doku folgen (contract_lint 33, doc_lint 11b).
 PG_VERSION="${PG_VERSION:-17}"
+# shellcheck disable=SC2034  # der Pin des angehaltenen n8n (compose.yml): Der Rueckweg auf eine Version mit n8n braucht das Abbild
 N8N_VERSION="${N8N_VERSION:-2.50.19}"
 NODE_MAJOR="${NODE_MAJOR:-24}"
 
 # Feste Pfade und Namen.
 N8N_USER="n8n"
-N8N_HOME="/home/node"   # Home des Image-Nutzers "node" (Volume n8n_home)
-N8N_USER_FOLDER="${N8N_HOME}/.n8n"
-N8N_ENV_FILE="/etc/n8n/n8n.env"           # n8ns eigene Config (n8n liest sie), bleibt /etc/n8n
-# Installer-Namespace /etc/lifeagents/: core.env = Host/Core-Secrets (API-Key,
-# core_ro/context_ro-PW) + Nutzer-Eingaben (Domain/Owner/LLM) — beide Schreiber (bootstrap_owner +
+N8N_ENV_FILE="/etc/n8n/n8n.env"           # n8ns Config: nur noch gelesen; der Rueckweg auf eine Version mit n8n braucht sie unveraendert
+# Installer-Namespace /etc/lifeagents/: core.env = Host/Core-Secrets (core_ro/context_ro-PW) + Nutzer-Eingaben (Domain/Owner/LLM) — beide Schreiber (bootstrap_owner +
 # release_inputs) upserten per Key (env_upsert), kein Clobber. Paket-Secrets -> /etc/lifeagents/<pkg>.env.
-N8N_OWNER_ENV_FILE="${LIFEAGENTS_DIR:-/etc/lifeagents}/core.env"   # Host/Core-Secrets + API key (bootstrap_owner.sh)
+N8N_OWNER_ENV_FILE="${LIFEAGENTS_DIR:-/etc/lifeagents}/core.env"   # Host/Core-Secrets (bootstrap_owner.sh)
 INSTALL_ENV_FILE="${LIFEAGENTS_DIR:-/etc/lifeagents}/core.env"     # release inputs merge-store (release_inputs.sh)
 N8N_PORT="${N8N_PORT:-5678}"
-N8N_DB_NAME="${N8N_DB_NAME:-n8n}"
-N8N_DB_USER="${N8N_DB_USER:-n8n}"
+N8N_DB_NAME="${N8N_DB_NAME:-$(db_env_value DB_POSTGRESDB_DATABASE || printf n8n)}"
+N8N_DB_USER="${N8N_DB_USER:-$(db_env_value DB_POSTGRESDB_USER || printf n8n)}"
 
-# Secret-Overrides (nur First-Init; eine bestehende Env-Datei gewinnt immer). Erst nach dem Laden der
-# --unattended-Env-Datei erfasst (main()), sonst saehen sie deren Werte nicht. Hier nur vordeklariert (set -u).
-OPT_ENCRYPTION_KEY=""
+# Secret-Override (nur First-Init; eine bestehende Env-Datei gewinnt immer). Erst nach dem Laden der
+# --unattended-Env-Datei erfasst (main()), sonst saehe er deren Wert nicht. Hier nur vordeklariert (set -u).
 OPT_DB_PASSWORD=""
 
 usage() {
@@ -143,7 +131,7 @@ Usage: provision.sh [--profile dev|release] [--unattended <env-file>] [--domain 
                          Telegram; 'lifeagents update' in a terminal asks for them and installs it).
                          A first install also stops if the Telegram bot is already connected elsewhere
                          (webhook or another poller), unless TELEGRAM_WEBHOOK_TAKEOVER=1 is set.
-  --domain <fqdn>       external hostname (n8n WEBHOOK_URL + the emitted reverse-proxy config).
+  --domain <fqdn>       external hostname (address of the overview + the emitted reverse-proxy config).
   --packages <list>      which bundled packages to install IN ADDITION to the Core: none (default),
                          all, or a comma list (e.g. finance,career). Packages that are already
                          installed are always updated (status kept: a deactivated package stays
@@ -155,9 +143,9 @@ Usage: provision.sh [--profile dev|release] [--unattended <env-file>] [--domain 
                          terminal / with --unattended the full output is always shown.)
   --help                 this help.
 
-Env overrides: DOMAIN, PG_VERSION, N8N_VERSION, NODE_MAJOR, N8N_PORT,
+Env overrides: DOMAIN, PG_VERSION, NODE_MAJOR,
                HOUSEHOLD_TIMEZONE (default Europe/Berlin, kept in /etc/lifeagents/core.env),
-               N8N_ENCRYPTION_KEY, N8N_DB_PASSWORD (first-init only).
+               N8N_DB_PASSWORD (first-init only).
 EOF
 }
 
@@ -214,10 +202,10 @@ parse_args() {
   fi
 }
 
-# resolve_household_timezone — die eine Haushalts-Zeitzone (Kalendertag "heute" der Datenbank, n8n-Zeitplaene,
+# resolve_household_timezone — die eine Haushalts-Zeitzone (Kalendertag "heute" der Datenbank, Zeitplaene,
 # Zeitstempel in Alarmen). Aufloesung: HOUSEHOLD_TIMEZONE (Env / --unattended-Datei) > persistiert in core.env >
 # Europe/Berlin. Bewusst nicht die Container-Zeitzone (/etc/timezone, TZ): eine LXC-Vorlage steht meist auf UTC,
-# das ist der Rechner, nicht der Haushalt. Persistiert wie INSTALL_PROFILE/TRUSTED_PROXIES -> ein Update behaelt sie. Setzt TIMEZONE (n8n GENERIC_TIMEZONE + DB-Zeitzone in install_postgres).
+# das ist der Rechner, nicht der Haushalt. Persistiert wie INSTALL_PROFILE/TRUSTED_PROXIES -> ein Update behaelt sie. Setzt TIMEZONE (DB-Zeitzone in install_postgres).
 resolve_household_timezone() {
   local persisted
   persisted="$(read_env_value "$INSTALL_ENV_FILE" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
@@ -236,28 +224,19 @@ resolve_household_timezone() {
   fi
 }
 
-# Leitet die URL-/Host-Variablen aus DOMAIN ab. Mit Domain emittiert n8n https-Webhook-URLs; ohne Domain (dev)
-# localhost (Long-Polling), kein oeffentlicher Ingress.
-derive_network_config() {
-  resolve_household_timezone
-
-  if [ -n "$DOMAIN" ]; then
-    N8N_PROTOCOL="https"
-    N8N_HOST="$DOMAIN"
-    N8N_EDITOR_BASE_URL="https://${DOMAIN}/"
-    WEBHOOK_URL="https://${DOMAIN}/"
-  else
-    N8N_PROTOCOL="http"
-    N8N_HOST="localhost"
-    N8N_EDITOR_BASE_URL=""
-    if [ "$PROFILE" = "dev" ]; then
-      # Dev/Test ohne echte Adresse: Der Uebersicht-Knopf im Bot braucht eine https-WEBHOOK_URL (deploy_workflows.sh), sonst bliebe er
-      # ungeprueft. RFC-2606-Platzhalter, nie echte Zustellung.
-      WEBHOOK_URL="https://example.com/"
-    else
-      WEBHOOK_URL=""
-    fi
-  fi
+# prepare_db_access — der Zugang zur Datenbank nach core.env, N8N_DB_PASSWORD fuer install_pg.sh. Ein hinterlegter gewinnt (db_env_value), auch
+#   wenn er nur in n8n.env steht: Ein neues Passwort sperrte jeden aus, der das alte hat.
+prepare_db_access() {
+  local core k v
+  N8N_DB_PASSWORD="$(db_env_value DB_POSTGRESDB_PASSWORD || true)"
+  N8N_DB_PASSWORD="${N8N_DB_PASSWORD:-${OPT_DB_PASSWORD:-$(rand_hex 24)}}"
+  core="$(lifeagents_env_file core)"
+  for k in DATABASE:N8N_DB_NAME USER:N8N_DB_USER PASSWORD:N8N_DB_PASSWORD; do
+    v="${k#*:}"; k="DB_POSTGRESDB_${k%%:*}"; v="${!v}"
+    [ "$(read_env_value "$core" "$k" || true)" != "$v" ] || continue
+    env_upsert "$core" "$k" "$v"
+    chmod 0640 "$core"; chown "root:${N8N_USER}" "$core"
+  done
 }
 
 main() {
@@ -267,15 +246,13 @@ main() {
   parse_args "$@"
 
   # --unattended <env-file>: die Datei frueh in die Umgebung laden — sie ist die einzige Eingabe-Quelle
-  # (Owner-Identitaet, Domain, LLM-/Telegram-Keys und die First-Init-Secret-Overrides). Muss vor der
+  # (Owner-Identitaet, Domain, LLM-/Telegram-Keys und der First-Init-Override). Muss vor der
   # OPT_-Erfassung + load_install_env laufen, damit jeder spaetere `${VAR:-}`-Read die Werte sieht.
   # Form wie ein .env (KEY='value'), aber gelesen, nie ausgefuehrt (install_answers_load, release_inputs.sh):
   # die Datei kann Antworten eines Nutzers aus dem Wizard tragen.
   if [ "$UNATTENDED" -eq 1 ]; then
     install_answers_load "$UNATTENDED_ENV_FILE"
   fi
-  # Secret-Overrides (nur First-Init; bestehende n8n.env gewinnt immer) NACH dem Einlesen erfassen.
-  OPT_ENCRYPTION_KEY="${N8N_ENCRYPTION_KEY:-}"
   OPT_DB_PASSWORD="${N8N_DB_PASSWORD:-}"
 
   # Früh root erzwingen: collect_release_inputs schreibt /etc/lifeagents/core.env (root), noch vor
@@ -290,8 +267,7 @@ main() {
   result_untouched
 
   # Release-Eingaben: erst den Merge-Store laden (override-first, idempotent), dann fehlende
-  # interaktiv erfragen (nur Release+TTY). Vor derive_network_config — DOMAIN bestimmt die
-  # Ingress-/WEBHOOK_URL-Ableitung (Public-HTTPS vs. dev/:80).
+  # interaktiv erfragen (nur Release+TTY).
   load_install_env
   rollback_guard; schema_baseline_guard   # abgebrochener Rueckweg, zu alter Datenbank-Grundstand: vor jeder Frage und Aenderung (rollback.sh, apply_schema.sh)
 
@@ -324,7 +300,7 @@ main() {
     fi
   fi
   # Weg nach aussen (REACH_MODE) merken; beim Tunnel kommt die Internet-Adresse von Tailscale, sobald der Knoten
-  # angemeldet ist (lib/reach.sh) — darum VOR derive_network_config.
+  # angemeldet ist (lib/reach.sh).
   reach_prepare
 
   # TRUSTED_PROXIES (Env / --unattended-Datei / core.env) validieren und profilunabhaengig sofort persistieren (Muster
@@ -365,16 +341,12 @@ main() {
       exit 1
     fi
   fi
-  # Erst nach der Uebersicht: DOMAIN kann sich dort noch aendern (die abgeleiteten Werte liest erst prepare_n8n_env).
-  derive_network_config
+  resolve_household_timezone
   # Hoert der Bot schon woanders zu? Nach den Fragen, vor der ersten Aenderung (fragt bzw. bricht ab).
   telegram_webhook_preflight
-  # Domain gewechselt (egal ob per reconfigure, Uebersicht, --domain oder Hand-Edit): der abgeleitete Ist-Zustand
-  # WEBHOOK_URL in n8n.env (vor prepare_n8n_env) ist die eine Quelle -> das gefuehrte Ende prueft Handy/Laptop dann
+  # Domain gewechselt (egal ob per reconfigure, Uebersicht, --domain oder Hand-Edit): Das gefuehrte Ende prueft Handy/Laptop dann
   # mit „Erneut prüfen" (owner_connect.sh _oc_device_check ask).
-  local _wh_before
-  _wh_before="$(read_env_value "$N8N_ENV_FILE" WEBHOOK_URL 2>/dev/null || true)"
-  if [ -n "$_wh_before" ] && [ -n "$WEBHOOK_URL" ] && [ "$_wh_before" != "$WEBHOOK_URL" ]; then
+  if public_url_changed; then
     # shellcheck disable=SC2034  # gelesen von owner_connect.sh (owner_connect_guided)
     LIFEAGENTS_DOMAIN_CHANGED=1
   fi
@@ -387,13 +359,13 @@ main() {
     ui_log_begin install
   fi
 
-  log "Provisioning-Kern — Profil '${PROFILE}', n8n ${N8N_VERSION}, PG ${PG_VERSION}, Node ${NODE_MAJOR}.x"
+  log "Provisioning-Kern — Profil '${PROFILE}', PG ${PG_VERSION}, Node ${NODE_MAJOR}.x"
   if [ -n "$DOMAIN" ]; then log "Domain: ${DOMAIN}"; else log "Keine Domain (nur LAN, kein oeffentlicher Ingress)."; fi
 
   # Fehlendes Template vorab abfangen: render_template stirbt in einer Pipeline-Subshell, was die
   # `if … | write_if_changed`-Aufrufer sonst als "unveraendert" lesen.
   local t
-  for t in n8n.env.tpl Caddyfile.tpl lifeagents.tpl; do
+  for t in Caddyfile.tpl lifeagents.tpl; do
     [ -f "$TEMPLATE_DIR/$t" ] || die "Template fehlt: $TEMPLATE_DIR/$t (unvollständiges Paket)."
   done
 
@@ -402,14 +374,15 @@ main() {
   ui_step_done "$(_preflight_summary)"
   ui_step 'Basis-Pakete installieren' base
   log "Die Basis-Pakete stecken im master-Image."
-  prepare_n8n_env        # mint/preserve secrets + render env (PG needs the DB password)
+  prepare_db_access
+  public_url_mark; kern_switches_keep
   ui_step_done
-  # Versionswechsel (n8n, Node, PG-Minor) auf einer Bestands-Instanz: n8n anhalten + DB verschluesselt sichern, bevor
-  # install_postgres/install_n8n irgendetwas tauschen (upgrade_guard.sh). Ein normales Update ueberspringt das.
+  # Versionswechsel auf einer Bestands-Instanz: den Assistenten anhalten + DB verschluesselt sichern, bevor irgendetwas
+  # getauscht wird (upgrade_guard.sh). Ein normales Update ueberspringt das.
   if upgrade_detect; then
     ui_step 'Update absichern (Datenbank-Sicherung)' backup
-    # Neue Images zuerst laden — scheitert der Pull, bricht das Update ab, bevor n8n angehalten wird.
-    rt_stack_pull postgres n8n gateway \
+    # Neue Images zuerst laden — scheitert der Pull, bricht das Update ab, bevor etwas angehalten wird.
+    rt_stack_pull postgres kern cards \
       || die "Die neuen Images ließen sich nicht laden (Netz oder Platz?) — Update abgebrochen, es wurde nichts angehalten oder getauscht."
     upgrade_prepare
     ui_step_done
@@ -418,87 +391,63 @@ main() {
   ui_step "PostgreSQL ${PG_VERSION} einrichten" postgres
   install_postgres
   ui_step_done
-  ui_step "n8n ${N8N_VERSION} installieren" n8n
-  install_n8n
-  ui_step_done
-  ui_step 'KI-Gateway und Bild-Maler einrichten' gateway
-  install_llm_gateway
+  ui_step 'Bild-Maler einrichten' gateway
   install_card_renderer
   ui_step_done
 
-  # --- Core-Install (bare; lokales psql, kein API-Key noetig) — Bundle = Metapackage ----
+  # --- Core-Install (bare; lokales psql) — Bundle = Metapackage ----
   # Erst den Core bare, dann jedes gebuendelte Paket ueber denselben per-Paket-Installpfad (pkg_install_one).
   ui_step 'Datenbank vorbereiten' schema
   ensure_lifeagents_dir  # /etc/lifeagents 750 root:n8n (Installer-Secret-Namespace)
-  # Kennzahlen aller Workflow-Dateien einmal je Lauf (Seed-Fingerabdruck, core.services, Deploy; Unterschalen erben sie).
-  rm -f /tmp/lifeagents_wf_index.* /tmp/lifeagents_wf_live.*   # Reste eines abgebrochenen Laufs (Update-Sperre: nie zwei Laeufe zugleich)
-  WF_INDEX_FILE="$(mktemp /tmp/lifeagents_wf_index.XXXXXX)"
-  wf_index_build > "$WF_INDEX_FILE" || die "Workflow-Dateien im Release-Baum nicht lesbar (jq) — Baum beschädigt?"
   apply_schema core      # bare Core: Schema (Flyway 3-Phasen) + Hardening/RO-Rollen + Owner-Grants agent,core
   register_package core   # Zeile vor dem Seed (er schreibt seinen Fingerabdruck hinein); Erstanlage = installing
   SEED_PKG=core SEED_SKIP_UNCHANGED=1 seed_data   # Core-Daten: ai_models + core.config + Core-Instruktions-Contexts (no-PII)
   register_package core active   # Core active erst nach dem Seed (Routing-Status-Gate liest es)
   ui_step_done
 
-  # --- owner bootstrap: owner-setup + API key + host-only RO-secrets + Telegram-Basis -------------
+  # --- owner bootstrap: host-only RO-secrets + Telegram-Basis ---------------------------------------
   # RO-Secrets sind host-only (core_ro/context_ro -> core.env); die Paket-Passwoerter mintet pkg_install_one.
   ui_step 'Zugänge einrichten' access
-  N8N_URL="http://127.0.0.1:${N8N_PORT}"
   menus_defer_begin   # Befehlsmenue, Bot-Name und Knoepfe einmal am Ende (menus_flush), nicht nach jedem Paket
   bootstrap_owner
   ui_step_done
 
-  # --- n8n-Deploy (gated auf den geminteten N8N_API_KEY) ----------------------
-  # Schlaegt der Mint fehl (skip), faellt dieser Schritt sauber aus; Schema/Seed oben sind live, der
-  # Deploy ist danach erneut laufbar.
-  INSTALLED_PACKAGES=''; FAILED_PACKAGES=''; _DEPLOY_SKIPPED=0
-  if [ -n "${N8N_API_KEY:-}" ]; then
-    ui_step 'Agenten und Workflows einspielen' workflows
-    inject_credentials      # geteilte Host-Creds (REST, autoritativ); Paket-Creds kommen per pkg_install_one
-    # Live-Versionen einmal je Lauf (Scopes disjunkt, deploy_workflows.sh); nicht abrufbar -> jeder Scope fragt selbst.
-    WF_LIVE_FILE="$(mktemp /tmp/lifeagents_wf_live.XXXXXX)"
-    _wf_live_versions > "$WF_LIVE_FILE" || { rm -f "$WF_LIVE_FILE"; WF_LIVE_FILE=''; }
-    deploy_workflows core   # Core-Workflows (NAME-Remap gegen live n8n) -> import:workflow -> activate
-    ui_step_done
-    # Pakete ueber den per-Paket-Installpfad (Migration/Rollen/Creds/Seed/Deploy): die installierten (Update,
-    # Status bleibt) + die per --packages zusaetzlich gewuenschten (Standard = nur Core; weitere per
-    # `lifeagents package install <pkg>`). Deinstallierte bleiben weg.
-    local _work _pkg _pname
-    _work="$(_packages_to_process "$PACKAGES_SPEC")"
-    if [ -z "$_work" ]; then
-      log "Keine Pakete zu installieren/aktualisieren (nur Core) — weitere per 'lifeagents package install <paket>'."
-    else
-      while IFS= read -r _pkg; do
-        [ -n "$_pkg" ] || continue
-        _pname="$(pkg_text "$_pkg" package.name)"
-        ui_step "Paket ${_pname:-$_pkg} installieren" packages
-        # Subshell: ein internes `die` (z. B. apply_schema-Fehler) beendet nur den Paket-Install, nicht das
-        # ganze provision.sh — der Core ist oben schon live; status bleibt 'installing', Re-Run konvergiert.
-        # ✓/✗ aus dem Subshell-Rueckgabewert (die Subshell erbt weder set -e-Abbruch noch den EXIT-Trap).
-        if ( pkg_install_one "$_pkg" ); then
-          ui_step_done
-          INSTALLED_PACKAGES="${INSTALLED_PACKAGES:+$INSTALLED_PACKAGES, }${_pname:-$_pkg}"
-        else
-          ui_step_fail "Status bleibt 'installing' — ein erneuter Lauf setzt fort"
-          FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }${_pname:-$_pkg}"
-        fi
-      done <<<"$_work"
-    fi
-    # Die Funktions-Wahl der Erstinstallation ist verbraucht (Einmal-Merkzeile, s.
-    # release_inputs._ask_initial_packages) — ein gescheitertes Paket bleibt 'installing' und der naechste Lauf
-    # setzt ueber die Registry fort; die Zeile darf nie ein spaeter deinstalliertes Paket zurueckholen.
-    if [ -n "${INSTALL_ENV_FILE:-}" ] && env_has_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED; then
-      env_remove_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED
-    fi
-    # Workflows, die ein Deploy-Pass nicht veroeffentlichen konnte, jetzt nachholen.
-    activate_inactive_workflows
+  # --- Pakete ueber den per-Paket-Installpfad (Migration/Rollen/Seed): die installierten (Update, Status bleibt) + die per
+  # --packages zusaetzlich gewuenschten (Standard = nur Core; weitere per `lifeagents package install <pkg>`). Deinstallierte
+  # bleiben weg.
+  INSTALLED_PACKAGES=''; FAILED_PACKAGES=''
+  local _work _pkg _pname
+  _work="$(_packages_to_process "$PACKAGES_SPEC")"
+  if [ -z "$_work" ]; then
+    log "Keine Pakete zu installieren/aktualisieren (nur Core) — weitere per 'lifeagents package install <paket>'."
   else
-    _DEPLOY_SKIPPED=1
-    warn "Workflows/Credentials/Pakete uebersprungen: Owner-Bootstrap lieferte keinen N8N_API_KEY (Mint skip/Fehler) — Deploy danach erneut laufbar."
+    while IFS= read -r _pkg; do
+      [ -n "$_pkg" ] || continue
+      _pname="$(pkg_text "$_pkg" package.name)"
+      ui_step "Paket ${_pname:-$_pkg} installieren" packages
+      # Subshell: ein internes `die` (z. B. apply_schema-Fehler) beendet nur den Paket-Install, nicht das
+      # ganze provision.sh — der Core ist oben schon live; status bleibt 'installing', Re-Run konvergiert.
+      # ✓/✗ aus dem Subshell-Rueckgabewert (die Subshell erbt weder set -e-Abbruch noch den EXIT-Trap).
+      if ( pkg_install_one "$_pkg" ); then
+        ui_step_done
+        INSTALLED_PACKAGES="${INSTALLED_PACKAGES:+$INSTALLED_PACKAGES, }${_pname:-$_pkg}"
+      else
+        ui_step_fail "Status bleibt 'installing' — ein erneuter Lauf setzt fort"
+        FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }${_pname:-$_pkg}"
+      fi
+    done <<<"$_work"
   fi
-  rm -f -- "$WF_INDEX_FILE" ${WF_LIVE_FILE:+"$WF_LIVE_FILE"}
+  # Die Funktions-Wahl der Erstinstallation ist verbraucht (Einmal-Merkzeile, s.
+  # release_inputs._ask_initial_packages) — ein gescheitertes Paket bleibt 'installing' und der naechste Lauf
+  # setzt ueber die Registry fort; die Zeile darf nie ein spaeter deinstalliertes Paket zurueckholen.
+  if [ -n "${INSTALL_ENV_FILE:-}" ] && env_has_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED; then
+    env_remove_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED
+  fi
+  ui_step 'Assistenten starten' workflows
   menus_flush   # dazu der /help-Katalog fuer den Endstand der Paket-Schleife (refresh_capabilities_catalog)
+  local _failed_before="$FAILED_PACKAGES"
   install_kern_run
+  if [ "$FAILED_PACKAGES" = "$_failed_before" ]; then ui_step_done; else ui_step_bad 'nicht vollständig — Details: lifeagents doctor'; fi
 
   ui_step 'Verwaltungsbefehl lifeagents einrichten' cli
   install_cli            # lifeagents-Admin-CLI nach /usr/local/bin + Provisioning-Baum spiegeln
@@ -555,10 +504,10 @@ main() {
   # Hintergrund-Teil meldet, der danach nie lief. Nicht im Chat-Update: dort haelt der Runner `loop busy`, bis er fertig ist.
   if [ "${LIFEAGENTS_UPDATE_REQUESTED:-0}" != 1 ]; then heartbeat_record loop ok; fi
 
-  # Ergebnis fuer den Chat-Runner (common.sh result_set): ok, oder partial, wenn ein Paket bzw. der Workflow-Deploy
+  # Ergebnis fuer den Chat-Runner (common.sh result_set): ok, oder partial, wenn ein Paket oder der Dienst kern
   # ausfiel (beides nicht fatal fuer den Lauf). Rote doctor-Punkte allein sind kein partial (oft Umgebung, z. B. Proxy).
-  if [ -n "$FAILED_PACKAGES" ] || [ "$_DEPLOY_SKIPPED" -eq 1 ]; then
-    result_set failed_packages "$(kern_part_report "${FAILED_PACKAGES:-$(pkg_text core update.stage.workflows "${OWNER_LANGUAGE:-de}")}")"
+  if [ -n "$FAILED_PACKAGES" ]; then
+    result_set failed_packages "$(kern_part_report "$FAILED_PACKAGES")"
     result_set reason_code package
     result_set status partial
   else
@@ -606,18 +555,10 @@ _recap_skipped_pkg_keys() {
 }
 
 # display_install_recap — End-Recap, nur im Release-Profil (beim Test wird der Container/LXC verworfen).
-# Terminal via ui_box (im Quiet-Modus nur fd3, nie ins Log — die Box traegt generierte Passwoerter).
-# Selbst eingegebene Secrets erscheinen nie; das n8n-Login-Passwort nur, wenn es generiert wurde (N8N_OWNER_PASSWORD
-# leer -> OWNER_PLAINTEXT).
+# Terminal via ui_box (im Quiet-Modus nur fd3, nie ins Log). Secrets erscheinen nie.
 display_install_recap() {
   [ "$PROFILE" = "release" ] || return 0
-  local _pw_line='' _skipped _todo='' _n=1
-  # Nur in dem Lauf, der das n8n-Konto wirklich angelegt hat (OWNER_SETUP_DONE): bei jedem spaeteren Lauf
-  # wuerfelt _resolve_owner_creds ein neues, ungueltiges Passwort (der Owner existiert, Login laeuft ueber den
-  # API-Key).
-  if [ "${OWNER_SETUP_DONE:-0}" = 1 ] && [ -z "${N8N_OWNER_PASSWORD:-}" ] && [ -n "${OWNER_PLAINTEXT:-}" ]; then
-    _pw_line="Passwort       : ${OWNER_PLAINTEXT}  (erzeugt — wird nur jetzt angezeigt, bitte notieren)"
-  fi
+  local _skipped _todo='' _n=1
   _skipped="$(_recap_skipped_pkg_keys)"
 
   # Noch zu tun — nur offene Punkte, in der Reihenfolge, in der sie zu erledigen sind.
@@ -710,10 +651,6 @@ Installiert
   Funktionen      : Grundsystem${INSTALLED_PACKAGES:+, ${INSTALLED_PACKAGES}}
   Telegram        : $( [ "${OWNER_CONNECT_RESULT:-}" = "connected" ] && printf 'verbunden' || printf 'noch nicht verbunden (siehe „Noch zu tun")')
 
-n8n-Anmeldung (Verwaltungsoberfläche, nur für Wartung)
-  E-Mail         : ${N8N_OWNER_EMAIL:-owner@${DOMAIN:-example.com}}
-  ${_pw_line:-Passwort       : nicht erneut angezeigt (selbst gewählt bzw. bei der Erstinstallation angezeigt)}
-
 Schlüssel
   Telegram-Bot   : $(_recap_status "${TELEGRAM_BOT_TOKEN:-}" 'ohne Bot keine Chats — nachtragen s. „Noch zu tun"' 1)
   Anthropic      : $(_recap_status "${ANTHROPIC_API_KEY:-}" 'ohne ihn antworten die Agenten nicht — nachtragen s. „Noch zu tun"' 1)
@@ -723,7 +660,7 @@ ${_skipped:+
 ${_skipped}
 }
 Gespeichert (nur für Wartung nötig)
-  Interne Zugänge und Datenbank-Passwörter: ${LIFEAGENTS_DIR:-/etc/lifeagents}/ und /etc/n8n/n8n.env
+  Interne Zugänge und Datenbank-Passwörter: ${LIFEAGENTS_DIR:-/etc/lifeagents}/
   Protokoll dieser Installation: ${UI_LOG_FILE:-/var/log/lifeagents/install.log}
 
 ${_todo:+Noch zu tun

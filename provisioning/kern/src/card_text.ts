@@ -1,4 +1,4 @@
-// Karten-Texte je Empfänger. Die Übersicht-App formatiert mit Get-UiRenderLibJs (scripts/build/lib/build_helpers.ps1); wer hier etwas ändert, ändert
+// Karten-Texte je Empfänger. Die Übersicht-App formatiert mit packages/core/build/app/ui_render.js; wer hier etwas ändert, ändert
 // es dort mit (test/card_text.test.ts vergleicht). Entscheidet nie über Empfänger. Kaputte Werte werfen nie (Rohwert), nur eine fehlende Karten-Art
 // bricht ab.
 import { FORMAT_KEYS, KernError } from './types.ts';

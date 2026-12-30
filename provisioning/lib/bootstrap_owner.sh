@@ -1,25 +1,10 @@
-# bootstrap_owner.sh — Owner-Bootstrap + Erstidentitaet (Owner-Person-Skelett).
-# Gesourct von provision.sh; definiert bootstrap_owner(). Laeuft nach apply_schema und vor der
-# (API-Key-gegateten) Credential-/Workflow-Injektion — der hier gemintete N8N_API_KEY ist deren Tor.
-#
-# Owner-Mechanismus:
-#   Der Owner wird ueber n8ns internen Setup-Flow eingerichtet — `POST /rest/owner/setup`
-#   (firstName/lastName/email/password) -> Session-Cookie -> `POST /rest/api-keys`. Das ist der Pfad des
-#   Setup-Assistenten und damit versionsstabil.
-#   Verworfen: N8N_INSTANCE_OWNER_MANAGED_BY_ENV (+ bcrypt-Hash). Recherche (n8n PR #27859): managed-env
-#   provisioniert den Owner nur beim allerersten Boot und no-opt still, wenn die Vars erst nach dem ersten
-#   Start dazukommen — genau die Reihenfolge in provision.sh (n8n startet in install_n8n, core.env entstand
-#   erst danach) -> Mint-Login 401 -> Deploy blockiert. `/rest/owner/setup` haengt an keinem Boot-Timing:
-#   n8n bootet im Setup-Pending-Zustand, der Bootstrap richtet den Owner danach ein.
+# bootstrap_owner.sh — Host-Geheimnisse, Telegram-Basis und Erstidentitaet (Owner-Person-Skelett).
+# Gesourct von provision.sh; definiert bootstrap_owner(). Laeuft nach apply_schema und vor den Paketen.
 #
 # Schritte (jeder idempotent + guarded; ein zweiter Lauf ist ein no-op bzw. reuse):
-#   1. n8n-API-Key  : Override-first (N8N_API_KEY aus der Env oder bereits in core.env -> reuse, kein
-#                     erneutes Minten = keine dangling Keys). Sonst Session beschaffen — erst `/rest/login`
-#                     (Owner existiert schon, z.B. Re-Run mit gepinntem Passwort), sonst
-#                     `/rest/owner/setup` (frische Instanz) -> Cookie -> `POST /rest/api-keys`. Resilient:
-#                     jeder Fehlschlag -> warn + skip (die Cred-/Workflow-Injektion ist auf N8N_API_KEY
-#                     gegatet, faellt sauber aus). Persistiert in core.env (640 root:n8n) fuer den
-#                     idempotenten Reuse.
+#   1. Geheimnisse in core.env (640 root:n8n): Passwoerter der Leserollen, Eingangs-Schluessel, Geheimnis des Dienstes kern; der
+#      Sicherungs-Schluessel liegt in der Datenbank. Fremdes in der Datei bleibt stehen, auch N8N_API_KEY: Der Rueckweg auf eine Version mit
+#      n8n braucht ihn.
 #   2. Telegram-Basis: setMyCommands rollen-skopiert (aus dem core-`commands`-Block: Owner-Befehle via
 #                      {type:chat}, Default-Befehle via {type:default}; je Scope sofort per getMyCommands
 #                      verifiziert) + deleteWebhook (drop_pending_updates nur bei einem neuen Bot); Projekt-Profilbild,
@@ -34,211 +19,53 @@
 #                            (owner_connect.sh), wenn der Bot erreichbar ist; Code nur im Terminal, nie ueber
 #                            Telegram. `/start <code>` -> Orchestrator-Pre-Router bindet role=owner.
 #
-# Liest Globals (provision.sh): N8N_USER, N8N_OWNER_ENV_FILE, N8N_PORT, N8N_URL, PROFILE,
-#   UNATTENDED, DOMAIN, REPO_ROOT, N8N_DB_NAME.
+# Liest Globals (provision.sh): N8N_USER, N8N_OWNER_ENV_FILE, REPO_ROOT, N8N_DB_NAME.
 # Eingaben per Prozess-Env (override-first; Dev/Test aus dem .env-Test-Block, Release per TTY):
-#   N8N_OWNER_EMAIL (default owner@<DOMAIN|example.com>) · N8N_OWNER_PASSWORD (sonst generiert, n8n-konform) ·
 #   OWNER_FIRST_NAME / OWNER_LAST_NAME / OWNER_BIRTH_DATE (Skelett; fehlt -> Seed+Arm uebersprungen) ·
 #   OWNER_LANGUAGE (Sprache fester Bot-Texte, default 'de') ·
 #   OWNER_PERSONA (Bot-Charakter, default neutral; ungueltig -> neutral, nie Abbruch) ·
-#   OWNER_PERSON_ID (default 'owner') · TELEGRAM_BOT_TOKEN (sonst Telegram-Schritt skip) ·
-#   N8N_API_KEY (sonst minten).
+#   OWNER_PERSON_ID (default 'owner') · TELEGRAM_BOT_TOKEN (sonst Telegram-Schritt skip).
 
 DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
-# psql als postgres-Superuser gegen die n8n-DB (Peer-Auth, identisch zu apply_schema).
+# psql als postgres-Superuser gegen die App-DB (Peer-Auth, identisch zu apply_schema).
 _owner_psql() {
   pg_su_psql -v ON_ERROR_STOP=1 -X -d "$N8N_DB_NAME" "$@"
 }
 
-# n8n-Passwort-Policy (passwordSchema in n8n): 8–64 Zeichen, >=1 Ziffer, >=1 Grossbuchstabe. Verletzung ->
-# /rest/owner/setup 400 (still). 0 = konform.
-_owner_password_ok() {
-  local p="$1"
-  [ "${#p}" -ge 8 ] && [ "${#p}" -le 64 ] || return 1
-  printf '%s' "$p" | grep -q '[0-9]' || return 1
-  printf '%s' "$p" | grep -q '[A-Z]' || return 1
-  return 0
-}
-
-# Owner-Credentials aufloesen (Email + Klartext-Passwort; /rest/owner/setup hasht selbst).
-# Default-Email muss ein FQDN sein: n8ns /rest/owner/setup validiert per zod-`.email()` und lehnt
-# `owner@localhost` ab ("Invalid email"). Mit Domain -> owner@<domain>, sonst valider Platzhalter.
-# Das generierte Passwort ist policy-konform by construction (rand_hex liefert nur Kleinbuchstaben+Ziffern,
-# Prefix 'Pw' + Suffix-Ziffer ergaenzen Gross/Ziffer); ein per Env gepinntes Passwort wird gegen die Policy
-# geprueft und bei Verstoss klar gewarnt (sonst opaker 400).
-_resolve_owner_creds() {
-  OWNER_EMAIL="${N8N_OWNER_EMAIL:-owner@${DOMAIN:-example.com}}"
-  OWNER_FIRST="${OWNER_FIRST_NAME:-Owner}"
-  OWNER_LAST="${OWNER_LAST_NAME:-Account}"
-  OWNER_PLAINTEXT="${N8N_OWNER_PASSWORD:-Pw$(rand_hex 12)7}"
-  if [ -n "${N8N_OWNER_PASSWORD:-}" ] && ! _owner_password_ok "$OWNER_PLAINTEXT"; then
-    warn "N8N_OWNER_PASSWORD verletzt n8ns Policy (8–64 Zeichen, >=1 Ziffer, >=1 Grossbuchstabe) -> Owner-Setup wird 400en. Bitte korrigieren."
-  fi
-}
-
-_bootstrap_wait_health() {
-  wait_n8n_health && return 0
-  warn "n8n /healthz antwortet noch nicht — Owner-/API-Schritte koennen nachlaufen."
-  return 1
-}
-
-# Body + HTTP-Code einer JSON-POST gegen die interne REST-API holen. Gibt "<body>\n<code>" aus
-# (Cookie -> Jar via -c). Ohne -f: der 4xx-Body (Validierungsfehler) wird gebraucht. Der Body
-# eines Fehlers enthaelt nur Validierungstext (kein Secret) -> loggbar; Erfolg wird nie geloggt.
-_owner_post() {
-  local jar="$1" path="$2" data="$3"
-  # Body (enthaelt das Owner-Passwort) ueber den curl-Config-Kanal, nie im argv (curl_secret).
-  curl_cfg data "$data" | curl_secret -sS --max-time 15 -c "$jar" -o - -w '\n%{http_code}' -X POST "${N8N_URL}${path}" \
-       -H 'content-type: application/json' 2>/dev/null || true
-}
-
-# Bestehenden Owner einloggen -> Session-Cookie in den Jar. 0 = Login ok (Owner existiert),
-# !=0 = Login fehlgeschlagen (z.B. frische Instanz ohne Owner -> 401). Still (erwarteter Fall).
-_owner_login() {
-  local jar="$1" resp code
-  resp="$(_owner_post "$jar" /rest/login \
-            "$(LA_C_P="$OWNER_PLAINTEXT" jq -nc --arg e "$OWNER_EMAIL" '{emailOrLdapLoginId:$e, password:env.LA_C_P}')")"
-  code="$(printf '%s' "$resp" | tail -n1)"
-  [ "$code" = "200" ]
-}
-
-# Frische Instanz: Owner via n8ns internem Setup-Endpoint anlegen -> Session-Cookie in den Jar.
-# 0 = eingerichtet, !=0 = fehlgeschlagen
-# (z.B. Owner schon vorhanden -> 400, Passwort-Policy/Email-Format) -> Grund (Body) in den warn.
-_owner_setup() {
-  local jar="$1" resp code body
-  resp="$(_owner_post "$jar" /rest/owner/setup \
-            "$(LA_C_P="$OWNER_PLAINTEXT" jq -nc --arg e "$OWNER_EMAIL" --arg f "$OWNER_FIRST" --arg l "$OWNER_LAST" \
-                 '{email:$e, firstName:$f, lastName:$l, password:env.LA_C_P}')")"
-  code="$(printf '%s' "$resp" | tail -n1)"
-  if [ "$code" = "200" ] || [ "$code" = "201" ]; then
-    ok "n8n-Owner via /rest/owner/setup eingerichtet (${OWNER_EMAIL})."
-    # shellcheck disable=SC2034  # liest display_install_recap (provision.sh): das generierte Passwort gilt NUR in diesem Lauf
-    OWNER_SETUP_DONE=1
-    return 0
-  fi
-  body="$(printf '%s' "$resp" | sed '$d')"
-  warn "owner/setup HTTP ${code:-?}: ${body}"
-  return 1
-}
-
-# Den n8n-API-Key in /etc/lifeagents/core.env persistieren (640 root:n8n) — per-Key-Upsert (env_upsert),
-# damit die Nutzer-Eingaben von release_inputs in derselben Datei nicht geclobbert werden (ein Schreiber
-# je Key, kein Whole-File-Write). Die RO-Rollen-Passwoerter persistiert
-# provision_role_password selbst. core.env ist keine n8n-Config (n8n ignoriert die Keys); EnvironmentFile=-
-# der Unit toleriert unbekannte Keys.
-_persist_owner_env() {
+# _ensure_owner_env — core.env mit Kopf und Rechten anlegen, falls sie fehlt; jeder Schreiber setzt danach nur seine Schluessel (env_upsert).
+_ensure_owner_env() {
   local envf="$N8N_OWNER_ENV_FILE"
   ensure_lifeagents_dir
   if [ ! -f "$envf" ]; then
     mkdir -p "$(dirname "$envf")"
     {
       printf '# Managed by lifeagents provisioning — Host/Core-Secrets + Nutzer-Eingaben.\n'
-      printf '# Keine n8n-Config; idempotenter Reuse via read_env_value. chmod 640 root:%s, nie ins Repo.\n' "$N8N_USER"
+      printf '# Idempotenter Reuse via read_env_value. chmod 640 root:%s, nie ins Repo.\n' "$N8N_USER"
     } > "$envf"
-    chmod 0640 "$envf" 2>/dev/null || true; chown "root:${N8N_USER}" "$envf" 2>/dev/null || true
   fi
-  if [ -n "${N8N_API_KEY:-}" ]; then env_upsert "$envf" N8N_API_KEY "$N8N_API_KEY"; fi
   chmod 0640 "$envf" 2>/dev/null || true; chown "root:${N8N_USER}" "$envf" 2>/dev/null || true
 }
 
-# Bestehende Host-Secrets aus core.env in die Env zurueckladen (Reuse), falls nicht schon per
-# Prozess-Env gesetzt — damit ein Re-Run dieselben Werte wiederverwendet (kein Rotieren). Host-only
-# (API-Key + core_ro/context_ro-PW); die Paket-Passwoerter liegen in /etc/lifeagents/<pkg>.env und
-# laedt der per-Paket-Install. Nur if-Form (set-e-Falle, leerer Wert).
-_load_owner_env_state() {
-  local v
-  if [ -z "${N8N_API_KEY:-}" ]; then
-    v="$(read_env_value "$N8N_OWNER_ENV_FILE" N8N_API_KEY || true)"
-    if [ -n "$v" ]; then N8N_API_KEY="$v"; export N8N_API_KEY; fi
-  fi
-  if [ -z "${CONTEXT_RO_PASSWORD:-}" ]; then
-    v="$(read_env_value "$N8N_OWNER_ENV_FILE" CONTEXT_RO_PASSWORD || true)"
-    if [ -n "$v" ]; then CONTEXT_RO_PASSWORD="$v"; fi
-  fi
-  if [ -z "${CORE_RO_PASSWORD:-}" ]; then
-    v="$(read_env_value "$N8N_OWNER_ENV_FILE" CORE_RO_PASSWORD || true)"
-    if [ -n "$v" ]; then CORE_RO_PASSWORD="$v"; fi
-  fi
-}
-
-# Die Host-Read-Only-Login-Rollen (core_ro/context_ro) brauchen ein Passwort, damit n8n sie ueber
-# 127.0.0.1 + scram nutzen kann (peer-Auth gilt nur am Unix-Socket fuer postgres). apply_schema legt
-# sie als LOGIN ohne Passwort an -> hier wird es gesetzt (Superuser, generischer common-Helfer) und in
-# /etc/lifeagents/core.env persistiert + als CORE_RO_PASSWORD/CONTEXT_RO_PASSWORD an inject_credentials
-# gereicht. Nur Host-Rollen: die Paket-Rollen <pkg>_rw/_ro mintet der per-Paket-Install
+# Die Host-Read-Only-Login-Rollen (core_ro/context_ro) brauchen ein Passwort: Der Dienst kern meldet sich damit ueber 127.0.0.1 + scram an
+# (peer-Auth gilt nur am Unix-Socket fuer postgres). apply_schema legt sie als LOGIN ohne Passwort an -> hier wird es gesetzt (Superuser,
+# generischer common-Helfer) und in /etc/lifeagents/core.env persistiert; von dort baut install_kern.sh die kern.env, ohne beide startet der
+# Dienst nicht. Nur Host-Rollen: die Paket-Rollen <pkg>_rw/_ro mintet der per-Paket-Install
 # selbst (pkg_lifecycle Stufe 4, eigene /etc/lifeagents/<pkg>.env) — vor der Rollen-Anlage gibt es sie noch nicht.
-# Ohne diesen Schritt verweisen die Core-Postgres-Nodes (Pairing-Pre-Router, Frei-SQL-Lesepfad der
-# Core-Agenten unter core_ro, load_context unter context_ro) auf eine nicht existente Credential.
 _provision_ro_secrets() {
   ensure_lifeagents_dir
   local envf; envf="$(lifeagents_env_file core)"
   if provision_role_password context_ro "$envf" CONTEXT_RO_PASSWORD; then
-    ok "RO-Rolle context_ro: Passwort gesetzt (lifeagents/core.env) + an die Credential-Injektion gereicht."
+    ok "RO-Rolle context_ro: Passwort gesetzt (lifeagents/core.env)."
   else
-    warn "context_ro-Passwort setzen fehlgeschlagen -> Lese-Credential 'agent.core_contexts read-only' wird uebersprungen."
+    warn "context_ro-Passwort setzen fehlgeschlagen — der Dienst kern kann dann keine Kontexte lesen."
   fi
   # core_ro: Frei-SQL-Lesepfad der Core-Agenten (monitor/guide) — agent+core+finance read-only.
   if provision_role_password core_ro "$envf" CORE_RO_PASSWORD; then
-    ok "RO-Rolle core_ro: Passwort gesetzt (lifeagents/core.env) + an die Credential-Injektion gereicht."
+    ok "RO-Rolle core_ro: Passwort gesetzt (lifeagents/core.env)."
   else
-    warn "core_ro-Passwort setzen fehlgeschlagen -> Lese-Credential 'core read-only' wird uebersprungen."
+    warn "core_ro-Passwort setzen fehlgeschlagen — der Dienst kern kann dann nicht frei lesen."
   fi
-}
-
-# N8N_API_KEY ueber die interne REST-API minten (kein Public-Endpoint dafuer). Session beschaffen
-# (Login oder Owner-Setup) -> POST /rest/api-keys. Bewusst resilient: jeder Fehlschlag -> warn +
-# skip (die Cred-/Workflow-Injektion ist auf N8N_API_KEY gegatet und faellt dann sauber aus).
-_mint_api_key() {
-  # Override-first: schon vorhanden -> nichts tun.
-  if [ -n "${N8N_API_KEY:-}" ]; then ok "N8N_API_KEY aus der Env uebernommen (kein Minten)."; export N8N_API_KEY; return 0; fi
-  local existing; existing="$(read_env_value "$N8N_OWNER_ENV_FILE" N8N_API_KEY || true)"
-  if [ -n "$existing" ]; then N8N_API_KEY="$existing"; export N8N_API_KEY; ok "N8N_API_KEY aus core.env reused."; return 0; fi
-
-  need_cmd curl || { warn "curl fehlt -> API-Key-Minten uebersprungen."; return 1; }
-  need_cmd jq   || { warn "jq fehlt -> API-Key-Minten uebersprungen (Dev/Test installiert jq)."; return 1; }
-  _bootstrap_wait_health || true
-
-  local jar; jar="$(mktemp /tmp/n8n_owner_cookies.XXXXXX)"; chmod 600 "$jar"   # Session-Cookie nie world-readable
-  # Session beschaffen: erst Login (Owner existiert), sonst Owner-Setup (frische Instanz).
-  if _owner_login "$jar"; then
-    log "Bestehender n8n-Owner eingeloggt."
-  elif _owner_setup "$jar"; then
-    :
-  else
-    rm -f "$jar"
-    warn "Keine n8n-Session (Login + Owner-Setup fehlgeschlagen, Grund oben) -> API-Key nicht geminted."
-    return 1
-  fi
-
-  # Scopes sind in n8n 2.x Pflicht im CreateApiKeyRequestDto. Die fuer den Owner gueltige Liste
-  # liefert n8n selbst -> GET /rest/api-keys/scopes (versionsfest, wie es die UI macht).
-  # Voller Owner-Scope = Vollzugriff (Community erzwingt Scopes nicht, aber das DTO verlangt das Array).
-  local scopes
-  scopes="$(curl -sS --max-time 10 -b "$jar" "${N8N_URL}/rest/api-keys/scopes" 2>/dev/null | jq -c '.data // .' 2>/dev/null || true)"
-  case "$scopes" in ''|null) scopes='[]' ;; esac
-
-  # API-Key anlegen. Antwort-Form variiert je n8n-Version -> mehrere Felder probieren.
-  # -w fuer den HTTP-Code (Diagnose); ein 2xx-Body kann den Key enthalten -> nur Fehler-Body loggen.
-  local resp code key
-  resp="$(curl -sS --max-time 10 -b "$jar" -o - -w '\n%{http_code}' -X POST "${N8N_URL}/rest/api-keys" \
-              -H 'content-type: application/json' \
-              --data "$(jq -nc --argjson s "$scopes" '{label:"life-agents-provisioning", expiresAt:null, scopes:$s}')" 2>/dev/null || true)"
-  rm -f "$jar"
-  code="$(printf '%s' "$resp" | tail -n1)"
-  key="$(printf '%s' "$resp" | sed '$d' | jq -r '.data.rawApiKey // .data.apiKey // .rawApiKey // .apiKey // empty' 2>/dev/null || true)"
-  if [ -z "$key" ]; then
-    local fbody; fbody="$(printf '%s' "$resp" | sed '$d')"
-    case "$code" in 2*) fbody="" ;; esac   # 2xx-Body kann den Key enthalten -> nie loggen
-    resp=""
-    warn "API-Key nicht erhalten (HTTP ${code:-?})${fbody:+: $fbody} -> Cred-/Workflow-Deploy uebersprungen."
-    return 1
-  fi
-  resp=""   # die Roh-Antwort enthaelt den Key -> nie loggen
-  N8N_API_KEY="$key"; export N8N_API_KEY
-  # Persistenz: _persist_owner_env (Aufruf in bootstrap_owner).
-  ok "n8n-API-Key geminted."
 }
 
 # _ensure_bot_profile_photo <bot-token> — setzt das Projekt-Profilbild, wenn der Bot sicher noch keins hat, einmal je Bot.
@@ -419,10 +246,8 @@ _ensure_backup_secret() {
   fi
 }
 
-# Eingangs-Schluessel INGRESS_ID_KEY sicherstellen: n8n prueft echte Telegram-Zustellungen ueber
-# secret_token = <workflowId>_<nodeId> auf der Route <webhookId>/webhook — im Repo build-stabil und damit oeffentlich.
-# deploy_workflows leitet beide ids des telegramTrigger je Instanz aus diesem Schluessel ab. Einmal erzeugen, nie
-# rotieren (sonst re-registriert jeder Deploy den Webhook neu); Wert nur ueber env_upsert (kein argv).
+# Eingangs-Schluessel INGRESS_ID_KEY: Aus ihm leitet common.sh (_app_path) die geheime Adresse der Uebersicht ab, die Werte im Repo sind
+# oeffentlich. Einmal erzeugen, nie rotieren (sonst zeigt jeder verschickte Knopf ins Leere); Wert nur ueber env_upsert (kein argv).
 _ensure_ingress_id_key() {
   if [ -n "$(read_env_value "$N8N_OWNER_ENV_FILE" INGRESS_ID_KEY || true)" ]; then return 0; fi
   env_upsert "$N8N_OWNER_ENV_FILE" INGRESS_ID_KEY "$(rand_hex 32)"
@@ -441,17 +266,13 @@ _ensure_kern_secret() {
 
 bootstrap_owner() {
   [ -n "${N8N_DB_NAME:-}" ] || die "N8N_DB_NAME nicht gesetzt."
-  [ -n "${N8N_URL:-}" ]     || die "N8N_URL nicht gesetzt."
   require_su_tools
 
-  log "Owner-Bootstrap (Owner-Setup + API-Key + RO-Rollen + Backup-Key + Telegram-Basis + Pairing) ..."
-  _load_owner_env_state    # Reuse bestehender Secrets (API-Key + RO-Passwoerter) aus core.env
-  _resolve_owner_creds
-  _provision_ro_secrets    # RO-Rollen-Passwoerter setzen + fuer inject_credentials exportieren
+  log "Owner-Bootstrap (RO-Rollen + Backup-Key + Telegram-Basis + Owner-Skelett) ..."
+  _ensure_owner_env
+  _provision_ro_secrets
   _ensure_backup_secret    # core.backup_key Backup-Key (idempotent, nie ueberschrieben)
-  _mint_api_key || true
-  _persist_owner_env       # N8N_API_KEY nach core.env (die RO-Passwoerter schreibt provision_role_password)
-  _ensure_ingress_id_key   # geheime Telegram-Eingangs-ids je Instanz (deploy_workflows)
+  _ensure_ingress_id_key
   _ensure_kern_secret
   _wire_telegram
   _seed_owner_skeleton

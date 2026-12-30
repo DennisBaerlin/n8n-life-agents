@@ -39,7 +39,7 @@ $manifest = Get-ConfigManifest $Root
 if ($manifest.Count -eq 0) { Fail 'keine Manifest-Config gelesen -- Scan tot (Pfad?)' }
 $scan = Get-ConfigReads $Root $manifest
 $reads = $scan.reads
-if ($scan.sqlCount -eq 0 -or $scan.wfCount -eq 0) { Fail "Scope-Selbst-Assert: $($scan.sqlCount) SQL-Dateien, $($scan.wfCount) Workflows -- Scan tot (Pfad?)" }
+if ($scan.sqlCount -eq 0 -or $scan.wfCount + $scan.kernCount -eq 0) { Fail "Scope-Selbst-Assert: $($scan.sqlCount) SQL-Dateien, $($scan.wfCount) Workflows, $($scan.kernCount) Dienst-Quellen -- Scan tot (Pfad?)" }
 
 # --- Abgleich ----------------------------------------------------------------------------------------------------------
 $findings = @{}   # "where|read|fallback" -> @{count; text; where; read; fallback}

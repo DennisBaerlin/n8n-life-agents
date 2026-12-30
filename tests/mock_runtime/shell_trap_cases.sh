@@ -29,12 +29,14 @@ _sh_out="$( ( _ur_lock_release; _ur_lock_release; echo "rc=$?" ) 2>&1 )"
 eq SH-B.ohne-sperre-still 'rc=0' "$_sh_out"
 
 # ---------------------------------------------------------------------------- SH-D: kein stiller Abbruch unter pipefail
-# lifeagents_db_name: fehlt die Zeile in n8n.env, gilt der Standard (grep ohne Treffer darf den Aufrufer nicht beenden).
+# lifeagents_db_name: fehlt die Zeile in core.env und n8n.env, gilt der Standard (grep ohne Treffer darf den Aufrufer nicht beenden).
 printf 'N8N_PORT=5678\n' > "$W/sh.n8n.env"
 _sh_out="$( ( set -euo pipefail; unset N8N_DB_NAME; N8N_ENV_FILE="$W/sh.n8n.env" lifeagents_db_name ) 2>&1; echo " rc=$?" )"
 eq SH-D.db-name-standard 'n8n rc=0' "$_sh_out"
 printf 'DB_POSTGRESDB_DATABASE=alt\nDB_POSTGRESDB_DATABASE=meine\n' > "$W/sh.n8n.env"
 eq SH-D.db-name-aus-datei meine "$( ( set -euo pipefail; unset N8N_DB_NAME; N8N_ENV_FILE="$W/sh.n8n.env" lifeagents_db_name ) 2>&1 )"
+mkdir "$W/sh.la"; echo DB_POSTGRESDB_DATABASE=aus-core > "$W/sh.la/core.env"
+eq SH-D.db-name-erst-core-env aus-core "$( ( set -euo pipefail; unset N8N_DB_NAME; lifeagents_env_file() { printf '%s/%s.env' "$W/sh.la" "$1"; }; N8N_ENV_FILE="$W/sh.n8n.env" lifeagents_db_name ) 2>&1 )"
 # rt_target_precheck: laesst sich der Pin des Ziel-Stands nicht lesen, ist das „keine Aussage“ und der Lauf geht weiter.
 _sh_out="$( (
   set -euo pipefail

@@ -153,11 +153,3 @@ zl_win() { ZL_EXTRA="$ZL_WIN" ZL_SCHED_MAP="$1" zl_deploy 1 >/dev/null
 # shellcheck disable=SC2016  # n8n-Ausdruck, keine Shell-Variable
 eq ZL.fenster-stunden-im-ausdruck '={{ $now.hour < 9 || $now.hour >= 21 }}' "$(zl_win '{"__CFG_GENERAL_REMINDERS_FROM__":"9","__CFG_GENERAL_REMINDERS_UNTIL__":"21"}')"
 eq ZL.fenster-ohne-wert-bricht-ab 'nichts eingespielt' "$(zl_win '{"__CFG_GENERAL_REMINDERS_FROM__":"9"}')"
-
-# Eine geaenderte Fenster-Stunde geht an alle Pakete (welches neu eingespielt wird: RK.fenster-spielt-core-neu-ein); jede andere general-Einstellung nicht.
-# shellcheck disable=SC2329  # die Ersatz-Funktionen ruft config_cli.sh
-zl_cfg() ( # shellcheck source=/dev/null
-  . "$ROOT/provisioning/lib/config_cli.sh"; _cfg_psql() { printf 'core\nfinance\n'; }; _cfg_redeploy_pkg() { printf '%s ' "$1"; }
-  _cfg_apply_schedule "$1" "$2" )
-eq ZL.fenster-geaendert-alle-pakete 'core finance ' "$(zl_cfg general reminders_from)"
-eq ZL.andere-einstellung-nichts '' "$(zl_cfg general monitor_pause_days)"

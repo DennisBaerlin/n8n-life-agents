@@ -402,6 +402,16 @@ grep -q 'auto_https off' <<<"$CYL" && pass C_lan_no_tls || fail C_lan_no_tls "la
 grep -q 'reverse_proxy edge:8088' "$CY" && ! grep -qE 'reverse_proxy edge:(8080|8081)' "$CY" && pass C_wan_only_public || fail C_wan_only_public "wan muss nur an edge:8088"
 grep -q "REACH_PUBLIC_TARGET='http://127.0.0.1:8088'" "$ROOT/provisioning/lib/reach.sh" && pass C_funnel_target || fail C_funnel_target "Funnel-Ziel nicht :8088"
 
+# Speicher (128 MB je Caddy): Ohne kleines Empfangsfenster hält der Kernel je Leitung bis 32 MB ungelesene Daten vor, zwanzig große Anfragen beendeten
+# den Rand. Die Größengrenze allein reicht nicht: Ohne Längenangabe hilft sie kaum, bei falschem Pfad dann gar nicht.
+eq C_window_every_caddy "$(grep -c '^    image: \*img_caddy$' "$CY")" "$(grep -c '^    sysctls: \*small_window$' "$CY")"
+win="$(sed -n 's/^  net\.ipv4\.tcp_rmem: "[0-9]* [0-9]* \([0-9]*\)"$/\1/p' "$CY")"
+[ -n "$win" ] && [ "$win" -ge 65536 ] && [ "$win" -le 131072 ] && pass C_window_small || fail C_window_small "groesstes Empfangsfenster '${win}', erwartet 65536 bis 131072"
+# Eine Grenze für den ganzen öffentlichen Eingang, knapp über der des Dienstes: Der sagt selbst, dass etwas zu groß ist.
+pub="$(sed -n '/^        :8088 {$/,/^        }$/p' "$CY")"; lim="$(sed -n '/^          request_body {$/,/^          }$/s/^            max_size \([0-9]*\)KiB$/\1/p' <<<"$pub")"
+kern="$(sed -n 's/^  bodyBytes: \([0-9]*\) \* 1024,$/\1/p' "$ROOT/provisioning/kern/src/app.ts")"
+[ -n "$lim" ] && [ -n "$kern" ] && [ "$lim" -gt "$kern" ] && [ "$lim" -le $((kern + 8)) ] && pass C_body_limit || fail C_body_limit "Rand '${lim}' KiB, Dienst '${kern}' KiB"
+
 # Nur lib/ ohne templates/ (Basis-Image des Test-Substrats) unter set -euo pipefail: das Einlesen darf nicht abbrechen.
 mkdir -p "$W/libonly/lib" && cp "$ROOT/provisioning/lib/"*.sh "$W/libonly/lib/"
 [ "$(bash -c "set -euo pipefail; . '$W/libonly/lib/common.sh'; echo geladen" 2>/dev/null)" = geladen ] \
@@ -628,7 +638,7 @@ out="$(dr E)";     grep -q '^  \[WARN\] FritzBox-Weg.*nicht gemessen' <<<"$out" 
 dt() {   # dt <versuche> <messfolge tailscale: Kennung oder - fuer leer> -> Zeilen zu tailscale + "fail=<n>"
   printf '%s\n' "$2" | tr ' ' '\n' > "$L_SEQ"
   ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
-    LA_PROJECT=t; N8N_PORT=5678; _fail=0; DOCTOR_TS_TRIES="$1"; sleep() { :; }
+    LA_PROJECT=t; LA_COMPOSE_FILE=/c/compose.yml; N8N_PORT=5678; _fail=0; DOCTOR_TS_TRIES="$1"; sleep() { :; }
     rt_container_running() { return 0; }; rt_probe_internal() { [ "$1" = 5678 ]; }
     rt_host_gateway() { printf '172.30.0.1'; }; rt_probe_host() { return 0; }
     rt_edge_active() { [ "$1" = wan ]; }; rt_edge_restart() { :; }; rt_edge_settle() { :; }; rt_edge_logs_hint() { printf 'logs'; }
@@ -645,6 +655,8 @@ dt() {   # dt <versuche> <messfolge tailscale: Kennung oder - fuer leer> -> Zeil
 }
 out="$(dt 1 net:9)";     grep -q '^  \[ OK \] tailscale teilt' <<<"$out" && eq T_ns_same_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_same "$out"
 out="$(dt 1 net:7)";     grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' <<<"$out" && eq T_ns_detached_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_detached "$out"
+# Ein Neustart haelt an der Kennung des alten Rands fest: Nur neu anlegen hilft. Der Befehl laeuft im master, auf dem Rechner fehlen die Werte fuer compose.yml.
+eq T_ns_detached_rat 'docker exec t-master docker compose -p t -f /c/compose.yml up -d --no-deps --force-recreate tailscale' "$(sed -n 's/.*tailscale hängt nicht mehr am Rand.* im Terminal: \(docker .*\)$/\1/p' <<<"$out")"
 out="$(dt 1 -)";         grep -q '^  \[WARN\] tailscale.*nicht gemessen' <<<"$out" && eq T_ns_restarting_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_restarting "$out"
 out="$(dt 3 '- net:9')"; grep -q '^  \[ OK \] tailscale teilt' <<<"$out" && eq T_ns_recovers_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_recovers "$out"
 out="$(dt 3 '- net:7')"; grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' <<<"$out" && pass T_ns_detached_after_restart || fail T_ns_detached_after_restart "$out"
@@ -665,21 +677,22 @@ out="$(dv dev dev)";        grep -q '^  \[WARN\]' <<<"$out" && fail D_version_de
 
 # doctor, Adresse nach aussen (echter Code, Teilschale): Telegram stellt nirgends mehr zu. Eine leere Webadresse und ein abgeschalteter
 # n8n-Verteiler sind der Normalfall; gefragt wird nur noch, ob die Uebersicht von aussen erreichbar ist.
-di() {   # di <domain> <http-code der Domain> -> Zeilen von _doctor_ingress + "fail=<n>"
-  printf '%s\n' WEBHOOK_URL=https://bot.example.org/ > "$W/di.n8n"; : > "$LOG"
+di() {   # di <domain> <http-code der Domain> [app-pfad] -> Zeilen von _doctor_ingress + "fail=<n>"
+  printf '%s\n' WEBHOOK_URL=https://alt.example.org/ > "$W/di.n8n"; : > "$LOG"
   ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
-    _fail=0; DOMAIN="$1"; N8N_ENV_FILE="$W/di.n8n"; code="$2"
-    https_code() { printf '%s' "$code"; }; reach_mode() { printf fritzbox; }; _app_path() { printf app; }
+    _fail=0; DOMAIN="$1"; N8N_ENV_FILE="$W/di.n8n"; code="$2"; app="${3-app}"
+    https_code() { printf '%s' "$code"; }; reach_mode() { printf fritzbox; }; _app_path() { printf '%s' "$app"; }
     _doctor_app_check() { printf 'app %s\n' "$*"; }; http_fp() { printf '000||7'; }
     n8n_api_curl() { printf 'n8n\n' >> "$LOG"; printf '{"data":[{"id":"w1","name":"agent.orchestrator.main_route","active":false}]}'; }
     tg_api_curl() { printf 'tg %s\n' "$2" >> "$LOG"; printf '{"ok":true,"result":{"url":"","pending_update_count":0}}'; }
-    read_env_value() { case "$2" in TELEGRAM_BOT_TOKEN) printf 123:fantasy ;; WEBHOOK_URL) printf 'https://bot.example.org/' ;; *) return 1 ;; esac; }
+    read_env_value() { case "$2" in TELEGRAM_BOT_TOKEN) printf 123:fantasy ;; WEBHOOK_URL) printf 'https://alt.example.org/' ;; *) return 1 ;; esac; }
     _doctor_ingress test-api; echo "fail=$_fail" )
 }
 out="$(di bot.example.org 404)"; eq O_leere_webadresse_kein_rot 'fail=0' "$(printf '%s' "$out" | tail -n1)"
 grep -q '^  \[ OK \] HTTPS-Ingress erreichbar (bot.example.org, HTTP 404)' <<<"$out" && pass O_adresse_geprueft || fail O_adresse_geprueft "$out"
 grep -qx 'app https://bot.example.org app' <<<"$out" && pass O_uebersicht_geprueft || fail O_uebersicht_geprueft "$out"
 eq O_fragt_weder_telegram_noch_n8n '' "$(tr '\n' ';' < "$LOG")"
+out="$(di bot.example.org 404 '')"; grep -q '^  \[WARN\] Adresse der Übersicht fehlt' <<<"$out" && eq O_domain_ohne_app_adresse 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_domain_ohne_app_adresse "$out"
 out="$(di bot.example.org 000)"; grep -q '^  \[SKIP\] HTTPS bot.example.org nicht erreichbar' <<<"$out" && eq O_adresse_antwortet_nicht 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_adresse_antwortet_nicht "$out"
 out="$(di '' 000)"; grep -q '^  \[SKIP\] Keine Internet-Adresse' <<<"$out" && eq O_ohne_adresse 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_ohne_adresse "$out"
 
@@ -690,6 +703,8 @@ wege="$(for m in tunnel fritzbox proxy ''; do REACH_MODE="$m" DOMAIN=bot.example
   proxy_cli help 2>&1
   for m in fritzbox proxy; do cfg REACH_MODE="$m" DOMAIN=bot.example.org; A_WAN_UP=0; A_LAN_UP=0; rm -f "$REACH_CONF_DIR/ports-busy"; lan 1; done)"
 eq O_wege_nennen_telegram_nicht '' "$(grep -E 'Telegram|Bot|Bestätigungs-Pfade' <<<"$wege")"
+eq O_wege_nennen_n8n_nicht '' "$(grep -iE 'n8n|Gateway' <<<"$wege")"
+for m in tunnel fritzbox proxy; do eq "O_weg_sagt_was_gesperrt_ist ($m)" 1 "$(REACH_MODE="$m" DOMAIN=bot.example.org reach_ingress_help | grep -c 'alles andere weist dieser Rechner ab')"; done
 eq O_wege_nennen_uebersicht ja "$(grep -q 'Übersicht' <<<"$wege" && echo ja)"
 # Der Stand sagt nur, was hier geprueft ist: Ob die Uebersicht von aussen laedt, weiss erst doctor.
 stand() { ( cfg REACH_MODE="$1" DOMAIN="$2"; A_TS_UP=1; A_WAN_UP=1; A_LAN_UP=1; A_TS_JSON="$(ts_json Running '' '["https","funnel"]')"; rm -f "$W/ts.json"; printf '%s' "$FUN_ON" > "$W/funnel.json"

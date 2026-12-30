@@ -11,14 +11,12 @@
 #   3. Sonst (nur Release + TTY): interaktiv per /dev/tty fragen. Unter `curl … | bash` ist stdin
 #      die Pipe -> read muss aus /dev/tty lesen (sonst verschluckt es das Skript selbst).
 #
-# Selbst generiert (kein Prompt, openssl rand): N8N_ENCRYPTION_KEY + N8N_DB_PASSWORD
-# (prepare_n8n_env/install_pg) + Owner-Init-Passwort (_resolve_owner_creds) + core.backup_key-Backup-
-# Key (bootstrap_owner._ensure_backup_secret) + der Eingangs-Schluessel INGRESS_ID_KEY (bootstrap_owner._ensure_ingress_id_key;
-# daraus leitet deploy_workflows die Trigger-ids ab, aus denen n8n beim Activate den secret_token <workflowId>_<nodeId> bildet).
+# Selbst generiert (kein Prompt, openssl rand): N8N_DB_PASSWORD (prepare_db_access) + core.backup_key-Backup-Key
+# (bootstrap_owner._ensure_backup_secret) + der Eingangs-Schluessel INGRESS_ID_KEY (bootstrap_owner._ensure_ingress_id_key).
 # Extern abgefragt (hier): Domain, Telegram-Bot-Token, Google-/Anthropic-API-Key, Owner-Identitaet.
 #
 # Reads/sets globals (provision.sh): INSTALL_ENV_FILE, N8N_USER, PROFILE, UNATTENDED, DOMAIN,
-#   N8N_OWNER_EMAIL, OWNER_FIRST_NAME, OWNER_LAST_NAME, OWNER_BIRTH_DATE, TELEGRAM_BOT_TOKEN,
+#   OWNER_FIRST_NAME, OWNER_LAST_NAME, OWNER_BIRTH_DATE, TELEGRAM_BOT_TOKEN,
 #   GOOGLE_API_KEY, ANTHROPIC_API_KEY.
 #
 # Seen-Modell (debconf): ein Key gilt als "seen", wenn er eine
@@ -30,8 +28,7 @@
 # Pflicht-Keys (_REQUIRED_HOST_KEYS) kennen kein Seen-Gate: leer = erneut fragen.
 
 # Die in core.env (INSTALL_ENV_FILE) gemergten Host-Schluessel (Reihenfolge = Prompt-Reihenfolge).
-# N8N_OWNER_PASSWORD = n8n-Admin-Login (nicht generierbar -> abfragen; persistiert fuer idempotente
-# Re-Runs / Login-Reuse). Postgres-Passwoerter sind nicht hier — die generiert der Installer selbst.
+# N8N_OWNER_EMAIL/N8N_OWNER_PASSWORD fragt niemand mehr; eine alte Antwort-Datei darf sie weiter nennen. Postgres-Passwoerter sind nicht hier — die generiert der Installer selbst.
 # Paket-Secrets (z. B. die career-Job-Quellen Adzuna/JSearch) leben nicht hier: sie sind im
 # jeweiligen packages/<pkg>/manifest.json `credentials`-Block deklariert (docs/package-contract.md
 # §3.8), werden vom Stage-4-Wizard in pkg_install_one bzw. vorab von collect_package_inputs erfragt und in /etc/lifeagents/<pkg>.env
@@ -40,7 +37,7 @@
 # Vorauswahl Deutsch; leer/unattended -> bootstrap_owner nimmt 'de').
 # OWNER_PERSONA = Bot-Charakter des Owners (Core-Manifest personas.list; eigener Auswahl-Dialog _ask_owner_persona,
 # Vorauswahl Neutral; leer/unattended/ungueltig -> util_seed_owner_skeleton laesst den Key weg = neutral).
-_INSTALL_ENV_KEYS="REACH_MODE DOMAIN TRUSTED_PROXIES N8N_OWNER_EMAIL N8N_OWNER_PASSWORD OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE OWNER_LANGUAGE OWNER_PERSONA TELEGRAM_BOT_TOKEN ANTHROPIC_API_KEY GOOGLE_API_KEY"
+_INSTALL_ENV_KEYS="REACH_MODE DOMAIN TRUSTED_PROXIES OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE OWNER_LANGUAGE OWNER_PERSONA TELEGRAM_BOT_TOKEN ANTHROPIC_API_KEY GOOGLE_API_KEY"
 
 # Pflicht-Host-Keys: ohne sie ist die Instanz unbenutzbar — kein Chat (Telegram), kein Agent denkt
 # (alle Agenten laufen auf Claude -> Anthropic Pflicht; Google ist optional und traegt nur die
@@ -86,7 +83,7 @@ load_install_env() {
 
 # _persist_install_env — die gemanagten Werte in core.env (INSTALL_ENV_FILE) mergen (Coolify-Muster),
 # einmal vorher ein Backup. 640 root:n8n (Owner-Identitaet = PII, API-Keys = Secret -> nie ins Repo,
-# konsistent mit n8n.env). Beim allerersten Schreiben Datei + Header anlegen.
+# wie core.env ueberall). Beim allerersten Schreiben Datei + Header anlegen.
 # Seen-Persistenz: in einem interaktiven Lauf wurde jeder Key angeboten -> auch leere
 # Werte als `KEY=`-Zeile schreiben (= seen, fragt nie erneut). Nicht-interaktiv (unattended/kein TTY)
 # werden nur non-empty Werte gemergt — nie Gestelltes bleibt fragbar (debconf: seen = wurde gestellt).
@@ -118,10 +115,8 @@ _persist_install_env() {
 }
 
 # --- Lokale Validatoren (kein Netz) gegen die echten Downstream-Constraints --------------------
-# Genau die Regeln, an denen es sonst spaeter scheitert: n8ns zod-Email (FQDN, lehnt owner@localhost
-# ab), die household-Facts-Validierung (Vor-/Nachname non-empty, birth_date DATE-castbar + nicht in
-# der Zukunft -> sonst schlaegt der Skelett-Seed fehl = kein Pairing), WEBHOOK_URL (FQDN).
-# Das n8n-Login-Passwort prueft `_owner_password_ok` (bootstrap_owner.sh: 8-64/Ziffer/Grossbuchstabe).
+# Genau die Regeln, an denen es sonst spaeter scheitert: die household-Facts-Validierung (Vor-/Nachname non-empty, birth_date DATE-castbar + nicht in
+# der Zukunft -> sonst schlaegt der Skelett-Seed fehl = kein Pairing), die Internet-Adresse (FQDN).
 _validate_domain()    { [ -z "$(domain_problem "$1")" ]; }   # Regel + Klartext-Grund: common.sh domain_problem
 _validate_email()     { printf '%s' "$1" | grep -qE '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'; }
 _validate_name()      { printf '%s' "$1" | grep -qE '[^[:space:]]'; }   # mind. ein Nicht-Whitespace
@@ -136,7 +131,7 @@ _validate_birthdate() {
 
 # --- Prompt-Zeit-Validierung der eingegebenen Secrets gegen den echten Dienst ----------------------
 # Schon beim Eintippen gegen den echten Dienst pruefen -> der Owner korrigiert sofort im Terminal,
-# nicht erst spaet (die zweite Schranke ist _cred_test in inject_credentials, beide Profile). Der
+# nicht erst im Betrieb. Der
 # Key/Token geht ueber die curl-Config auf stdin (`curl_cfg` + `curl_secret`, nie ins argv/Prozessliste).
 # Grenze: das prueft Gueltigkeit (authentifiziert), nicht Free-vs-Paid-Tier (das zeigt sich erst an
 # der Tagesquote unter Last) — fuer den Paid-Key bleibt die AI-Studio-Plan-Pruefung Owner-Sache.
@@ -147,10 +142,9 @@ _http_status_secret() {   # liest die curl_cfg-Zeilen von stdin
   printf '%s' "$code"
 }
 
-# Live-Pruefer: 0 = gueltig, 1 = vom Dienst abgelehnt, 2 = Dienst nicht erreichbar (kein Netz/Timeout, HTTP 000).
-# 2 ist kein Tippfehler -> _prompt_validated uebernimmt den Wert mit Hinweis (die zweite Schranke _cred_test
-# prueft beim Credential-Inject erneut), statt den Owner bei einem Netz-Wackler festzuhalten.
-_live_rc() { case "$1" in 200) return 0 ;; 000) return 2 ;; *) return 1 ;; esac; }
+# Live-Pruefer: 0 = gueltig, 1 = vom Dienst abgelehnt, 2 = keine Aussage (kein Netz/Timeout = HTTP 000, ueberlastet, Stoerung beim Dienst).
+# 2 ist kein Tippfehler -> _prompt_validated uebernimmt den Wert mit Hinweis, statt den Owner bei einem Netz-Wackler festzuhalten.
+_live_rc() { case "$1" in 200) return 0 ;; 000|429|5??) return 2 ;; *) return 1 ;; esac; }
 _validate_telegram()  { _live_rc "$(curl_cfg url "https://api.telegram.org/bot$1/getMe" | _http_status_secret)"; }
 _validate_google()    { _live_rc "$({ curl_cfg url "https://generativelanguage.googleapis.com/v1beta/models"; curl_cfg header "x-goog-api-key: $1"; } | _http_status_secret)"; }
 _validate_anthropic() { _live_rc "$({ curl_cfg url "https://api.anthropic.com/v1/models"; curl_cfg header "x-api-key: $1"; curl_cfg header "anthropic-version: 2023-06-01"; } | _http_status_secret)"; }
@@ -158,7 +152,7 @@ _validate_anthropic() { _live_rc "$({ curl_cfg url "https://api.anthropic.com/v1
 # _is_live_validator <fn> — Live-Dienst-Checks (echte API-Calls) vs. lokale Regex-Checks (gratis).
 # Vorhandene Werte (Env/Store — z. B. bei jedem Prod-Update via INSTALL_PROFILE)
 # werden nicht live re-validiert (sonst 3 API-Calls je Update); Live-Checks laufen nur fuer
-# neu eingegebene Werte. Die zweite Schranke bleibt _cred_test beim Inject (beide Profile).
+# neu eingegebene Werte. Die zweite Schranke ist die Abschlusspruefung (doctor.sh _doctor_keys).
 _is_live_validator() {
   case "$1" in _validate_telegram|_validate_google|_validate_anthropic) return 0 ;; esac
   return 1
@@ -218,7 +212,7 @@ _input_problem() {
 #        den Env-Preload load_install_env bzw. den Aufrufer schon in Gate 1 an).
 #     3. Interaktivitaets-Gate ui_interactive (TTY ∧ ¬UNATTENDED). Nicht interaktiv: still zurueck —
 #        fehlende Pflicht-Host-Keys meldet collect_release_inputs gesammelt vorab (Erstinstallation = die, Bestand =
-#        warn), fehlende Paket-Pflicht-Credentials failen im Inject (§3.8).
+#        warn), fehlende Pflicht-Zugaenge eines Pakets beenden dessen Einrichtung (_pkg_require_creds).
 #     4. Erst jetzt (es wird wirklich gefragt) die Erklaer-Box <help> + Buchfuehrung UI_ASKED/UI_ASKED_KEYS. Bis 3x
 #        fragen+pruefen; Live-Checks zeigen „prüfe …". Optional + Enter = sichtbar „übersprungen", Pflicht + Enter =
 #        „nötig". 3x ungueltig -> nie still uebernehmen: optional = uebersprungen, required = Abbruch.
@@ -250,7 +244,7 @@ _prompt_validated() {
   else
     if [ -n "$cur" ]; then
       if ! _is_live_validator "$vfn" && ! "$vfn" "$cur"; then
-        # Die Domain landet in n8n.env, das Shell-Schritte sourcen -> ein ungueltiger Wert ist ein Abbruch, kein Hinweis.
+        # Die Domain landet in core.env, das Shell-Schritte lesen -> ein ungueltiger Wert ist ein Abbruch, kein Hinweis.
         [ "$name" = DOMAIN ] && die "Die vorgegebene Internet-Adresse „${cur}“ ist ungültig: $(_input_problem DOMAIN "$cur"). Bitte korrigieren und erneut starten."
         warn "Gespeicherter Wert für „${label}“ ist ungültig — bitte prüfen (Protokoll: $name)."
       fi
@@ -290,7 +284,7 @@ _prompt_validated() {
       "$vfn" "$val" || rc=$?
     fi
     if [ "$rc" -eq 2 ]; then
-      warn "  Konnte gerade nicht online prüfen (keine Verbindung) — übernommen, wird bei der Einrichtung erneut geprüft."
+      warn "  Konnte gerade nicht online prüfen (keine Verbindung oder Störung beim Anbieter) — übernommen, wird bei der Einrichtung erneut geprüft."
       rc=0
     fi
     if [ "$rc" -eq 0 ] && [ "$confirm" = "1" ]; then
@@ -344,16 +338,6 @@ _host_key_def() {
 HTTPS erreichbar ist. Dein Proxy leitet die Pfade der Übersicht per HTTP an Port ${REACH_LAN_PORT:-5678}
 dieses Rechners weiter (welche, steht am Ende). Ohne Adresse (Enter) lädt die Übersicht am Handy
 nicht, der Chat geht trotzdem. Nachtragen geht später jederzeit: lifeagents reconfigure" ;;
-    N8N_OWNER_EMAIL)
-      _HK_PROMPT="E-Mail für die n8n-Anmeldung (Enter = Platzhalter-Adresse): "; _HK_VFN=_validate_email
-      _HK_HELP="n8n ist das Programm, das deine Übersicht ausliefert. Mit dieser E-Mail und dem folgenden
-Passwort meldest du dich an der n8n-Weboberfläche an (nur für Wartung nötig).
-Es werden keine Mails verschickt — die Adresse ist nur dein Anmeldename." ;;
-    N8N_OWNER_PASSWORD)
-      _HK_PROMPT="Passwort für die n8n-Anmeldung (Enter = wird erzeugt): "; _HK_VFN=_owner_password_ok
-      _HK_SECRET=1; _HK_CONFIRM=1
-      _HK_HELP="8 bis 64 Zeichen, mindestens eine Ziffer und ein Großbuchstabe.
-Enter = die Installation erzeugt ein sicheres Passwort und zeigt es am Ende einmal an." ;;
     OWNER_FIRST_NAME)
       _HK_PROMPT="Dein Vorname: "; _HK_VFN=_validate_name
       _HK_HELP="Damit der Bot dich beim ersten Kontakt erkennt, legt die Installation dich als Inhaber
@@ -422,9 +406,8 @@ _host_key_ask() {
 
 # _host_editable_keys -> die nach der Erstinstallation sinnvoll aenderbaren Host-Keys, eins je Zeile (Uebersicht auf
 #   einer Bestandsinstanz + `lifeagents reconfigure`): die Adresse, wo der Weg eine eigene hat, + die drei Schluessel; Name/Geburtsdatum nur,
-#   solange noch kein Owner-Skelett existiert (danach sind es Haushalts-Daten, die der Bot im Chat pflegt). Die
-#   n8n-Anmeldung bleibt draussen (lebt in n8n; die core.env-Werte nutzt nur die Ersteinrichtung), der Weg nach aussen
-#   auch (Wizard bzw. App). Gibt immer 0 zurueck.
+#   solange noch kein Owner-Skelett existiert (danach sind es Haushalts-Daten, die der Bot im Chat pflegt). Der
+#   Weg nach aussen bleibt draussen (Wizard bzw. App). Gibt immer 0 zurueck.
 _host_editable_keys() {
   case "$(reach_mode)" in fritzbox|proxy) printf '%s\n' DOMAIN ;; esac
   printf '%s\n' TELEGRAM_BOT_TOKEN ANTHROPIC_API_KEY GOOGLE_API_KEY
@@ -463,7 +446,7 @@ _hold_update_for_missing_keys() {
     lang="$(backup_kit_lang)"
     if upgrade_open_backup >/dev/null; then run=update.held.open; fi
     msg="$(pkg_text core update.held_notice "$lang")"; msg="${msg//"{running}"/"$(pkg_text core "$run" "$lang")"}"; msg="${msg//"{from_note}"/}"
-    msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{help_url}"/"$(lifeagents_help_url)#held"}"
+    msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{help_url}"/"$(lifeagents_help_url held)"}"
     if [ -n "$msg" ] && notify_owner_telegram "$msg"; then
       { printf '%s' "$keyset" > "$marker"; chmod 600 "$marker"; } 2>/dev/null || true
       log "Owner per Telegram informiert."
@@ -521,10 +504,9 @@ collect_release_inputs() {
 Der Reihe nach:
   1. Adresse         nur beim FritzBox-Weg oder eigenen Proxy: unter welcher Adresse dein
                      Handy die Übersicht erreicht
-  2. n8n-Anmeldung    E-Mail + Passwort für die Verwaltungsoberfläche
-  3. Über dich        Vor- und Nachname, Geburtsdatum (Pflicht)
-  4. Schlüssel        Telegram-Bot + Anthropic (Pflicht), Google (optional, Sprachnachrichten)
-  5. Funktionen       welche Zusatz-Funktionen (Finanzen, Karriere, …) gleich mitkommen
+  2. Über dich        Vor- und Nachname, Geburtsdatum (Pflicht)
+  3. Schlüssel        Telegram-Bot + Anthropic (Pflicht), Google (optional, Sprachnachrichten)
+  4. Funktionen       welche Zusatz-Funktionen (Finanzen, Karriere, …) gleich mitkommen
 
 Zu jeder Frage gibt es vorher eine kurze Erklärung. Enter bei „optional“ =
 überspringen. Am Ende siehst du alle Antworten noch einmal und kannst jede
@@ -927,9 +909,7 @@ _review_status() {
       eval "v=\${$id:-}"
       _host_key_def "$id"
       case "$id" in
-        N8N_OWNER_PASSWORD) if [ -n "$v" ]; then printf 'selbst gewählt'; else printf 'wird erzeugt (am Ende einmal angezeigt)'; fi ;;
         DOMAIN)             printf '%s' "${v:-— keine (die Übersicht lädt dann nicht, der Chat geht trotzdem)}" ;;
-        N8N_OWNER_EMAIL)    printf '%s' "${v:-— (Platzhalter-Adresse)}" ;;
         OWNER_LANGUAGE)     printf '%s' "$(_owner_language_name "${v:-de}")" ;;
         OWNER_PERSONA)      printf '%s' "$(_owner_persona_name "${v:-neutral}")" ;;
         *)
@@ -1138,11 +1118,11 @@ install_answers_load() {
 }
 
 # --- Telegram: hoert der Bot schon woanders zu? (beide Wege) ------------------------------------------
-# Den produktiven Webhook setzt n8n beim Aktivieren des Telegram-Triggers selbst (bootstrap_owner.sh) und ueberschreibt
-# damit still einen fremden Abnehmer (anderes System, Bastel-Skript). Darum vor jeder Aenderung: getWebhookInfo; ohne
+# Der Einbau loest eine eingetragene Webadresse des Bots (bootstrap_owner.sh, install_kern.sh) und nimmt
+# damit still einem fremden Abnehmer die Nachrichten weg (anderes System, Bastel-Skript). Darum vor jeder Aenderung: getWebhookInfo; ohne
 # Webhook zusaetzlich getUpdates (409 = ein anderes Programm holt Nachrichten per Long-Polling ab). Nie ein Offset, nie drop_pending_updates:
 # wartende Nachrichten bleiben unangetastet. Ergebnis in TG_WEBHOOK_STATE + TG_WEBHOOK_HOST (nur der Rechnername, der Pfad kann ein Geheimnis tragen).
-#   ours    = Webhook auf unsere bisherige WEBHOOK_URL (n8n.env, Bestand) oder unser Dienst kern holt bei diesem Bot ab -> nichts zu tun.
+#   ours    = Webhook auf unsere bisherige Adresse (public_url_applied: die neue steht noch nicht bei Telegram) oder unser Dienst kern holt bei diesem Bot ab -> nichts zu tun.
 #   foreign = Erstinstallation oder andere Adresse -> interaktiv fragen; unattended nur mit TELEGRAM_WEBHOOK_TAKEOVER=1 (der Wizard fragt
 #             vorher), sonst Abbruch vor jeder Aenderung. Bestand ohne Terminal: Warnung, weiter (sonst bliebe der Bot nach einem Update taub).
 #   unknown = Telegram nicht erreichbar oder Token abgelehnt (prueft eine andere Stelle), oder 409 in einem offenen Update, waehrend unser Dienst
@@ -1183,7 +1163,7 @@ telegram_webhook_preflight() {
   [ -n "${TELEGRAM_BOT_TOKEN:-}" ] || return 0
   need_cmd curl || return 0
   local ours pick
-  ours="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" WEBHOOK_URL 2>/dev/null || true)"
+  ours="$(public_url_applied)"
   _tg_webhook_probe "$TELEGRAM_BOT_TOKEN" "$ours"
   case "$TG_WEBHOOK_STATE" in
     free) ok "Telegram: der Bot ist frei (kein anderer Abnehmer)."; return 0 ;;
@@ -1211,7 +1191,7 @@ telegram_webhook_preflight() {
 }
 
 # telegram_webhook_json — dieselbe Pruefung maschinenlesbar fuer den Wizard: Token aus der Umgebung
-# (TELEGRAM_BOT_TOKEN, nie argv), unsere bisherige Adresse aus n8n.env, eine JSON-Zeile auf stdout:
+# (TELEGRAM_BOT_TOKEN, nie argv), unsere bisherige Adresse (public_url_applied), eine JSON-Zeile auf stdout:
 #   {"ok":true,"state":"free|ours|foreign","webhook_host":"<rechner>|","pending":N,"polling_conflict":true|false}
 #   {"ok":false,"reason":"no_token|unauthorized|unreachable"}
 # Entscheidet nichts und aendert nichts (kein Offset, kein drop_pending_updates); der Wizard fragt selbst und setzt bei
@@ -1219,7 +1199,7 @@ telegram_webhook_preflight() {
 telegram_webhook_json() {
   if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then printf '{"ok":false,"reason":"no_token"}\n'; return 0; fi
   local ours host pc=false
-  ours="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" WEBHOOK_URL 2>/dev/null || true)"
+  ours="$(public_url_applied)"
   _tg_webhook_probe "$TELEGRAM_BOT_TOKEN" "$ours"
   if [ "$TG_WEBHOOK_STATE" = unknown ]; then printf '{"ok":false,"reason":"%s"}\n' "$TG_WEBHOOK_REASON"; return 0; fi
   host="$TG_WEBHOOK_URL"; [ -n "$host" ] && host="$TG_WEBHOOK_HOST"

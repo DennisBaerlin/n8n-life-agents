@@ -1,10 +1,9 @@
 ﻿#Requires -Version 7.6
 # llm_gateway_test.ps1 -- Gratis-Tier fuer den lokalen LLM-Gateway (provisioning/llm_gateway/server.js).
 #
-# Prueft die Gateway-Logik deterministisch im laufenden Verbund (bootstrap_test_stack.ps1), ohne den
-# produktiven Gateway anzufassen: eigene Wegwerf-Container ("Einheiten") im Netz-Namensraum des anchor (127.0.0.1 wie der echte
-# Gateway); die Gateways aus dem Abbild und mit dem Code (/gw/server.js) des echten Gateway-Containers, Stub-LLM und Telegram-Stub
-# im master-Abbild; das Journal einer Einheit ist `docker logs`:
+# Prueft die Gateway-Logik deterministisch im laufenden Verbund (bootstrap_test_stack.ps1). Der startet kein Gateway mehr: Die Suite richtet es
+# mit dem ausgelieferten Schritt ein und raeumt es danach ab. Geprueft wird in Wegwerf-Containern ("Einheiten") im Netz-Namensraum des anchor;
+# die Gateways aus Abbild und Code (/gw/server.js) des eingerichteten, die Stubs im master-Abbild; das Journal einer Einheit ist `docker logs`:
 #   n8ntest-gwt-mock  = tests/mock_llm/server.js auf 127.0.0.1:8096 (Upstream-Stub, zeichnet `markers` auf)
 #   n8ntest-gwt       = der installierte Gateway-Code auf 127.0.0.1:8095, Upstream = der Stub
 #   n8ntest-gwt-dead  = Gateway auf 127.0.0.1:8097, Upstream = toter Port (Ausfallverhalten)
@@ -73,20 +72,23 @@ function Fail([string]$m) { $script:failed++; Write-Host "    [FAIL] $m" -Foregr
 function Skip([string]$m) { $script:skipped++; Write-Host "    [SKIP] $m" -ForegroundColor Yellow }
 
 # --- Vorbedingungen ------------------------------------------------------------------------------------------
-$r = Invoke-InC @('test', '-f', $GwJs)
-if ($r.Code -ne 0) {
-    $hint = 'Verbund bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset'
-    throw "Gateway-Code fehlt im Container ($GwJs) -- $hint"
-}
-# Abbilder: Gateway-Einheiten aus dem Abbild des echten Gateways, Attrappen aus dem des master (Node darin).
-$GwImage = ((Invoke-Native docker @('inspect', '-f', '{{.Config.Image}}', $target.Gateway)).Output -join '').Trim()
 $MasterImage = ((Invoke-Native docker @('inspect', '-f', '{{.Config.Image}}', $target.Master)).Output -join '').Trim()
-if (-not $GwImage -or -not $MasterImage) { throw "Abbilder von $($target.Gateway) / $($target.Master) nicht lesbar (laeuft der Verbund?)." }
+if (-not $MasterImage) { throw "Abbild von $($target.Master) nicht lesbar (laeuft der Verbund?)." }
+# Zuerst abraeumen: Ein Rest eines abgebrochenen Laufs zaehlte sonst als eingerichtet. Mit gateway.env, denn install_kern.sh liest sie mit.
+function Remove-TestGateway {
+    [void](Invoke-Native docker @('rm', '-fv', $target.Gateway))
+    [void](Invoke-InC @('sh', '-c', 'find /gw /var/lib/lifeagents-llm-gateway -mindepth 1 -delete'))
+}
+function Install-TestGateway {
+    Remove-TestGateway; $m = $script:TestStackMockSwitches
+    $r = Invoke-InC @('env', "LIFEAGENTS_LLM_UPSTREAM=$($m.LIFEAGENTS_LLM_UPSTREAM)", "LIFEAGENTS_TELEGRAM_API=$($m.LIFEAGENTS_TELEGRAM_API)", 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'bash', '-c',
+        'set -euo pipefail; SCRIPT_DIR=/opt/lifeagents/provisioning; INSTALL_ENV_FILE=/etc/lifeagents/core.env; . $SCRIPT_DIR/lib/common.sh; . $SCRIPT_DIR/lib/install_llm_gateway.sh; install_llm_gateway')
+    if ($r.Code -ne 0) { throw "Gateway nicht eingerichtet: $(@($r.Output | Select-Object -Last 6) -join ' | ')" }
+    $script:GwImage = ((Invoke-Native docker @('inspect', '-f', '{{.Config.Image}}', $target.Gateway)).Output -join '').Trim()
+}
 
 function Stop-TestUnits {
-    foreach ($u in $Units.Values) {
-        [void](Invoke-Native docker @('rm', '-fv', (Get-TestStackUnitName -Project $target.Project -Unit $u)))
-    }
+    foreach ($u in $Units.Values) { [void](Invoke-Native docker @('rm', '-fv', (Get-TestStackUnitName -Project $target.Project -Unit $u))) }
 }
 # Start-TestUnit <einheit> <env> <js> <port> [-Files @{ rechner-pfad = ziel-pfad }] -- ein Container: -Js = der Gateway-Code
 # -> Gateway-Einheit, sonst eine Attrappe (create, cp, start).
@@ -145,11 +147,7 @@ function Get-MockEntries {
     @((Invoke-InU $Units.mock @('cat', $MockLog)).Output | Where-Object { $_ -match '"dialect":"anthropic"' } |
         ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.max_tokens -ne 0 })
 }
-function Get-LastMockEntry {
-    $e = @(Get-MockEntries)
-    if ($e.Count -eq 0) { return $null }
-    return $e[-1]
-}
+function Get-LastMockEntry { return (Get-MockEntries | Select-Object -Last 1) }
 function Get-UnitJournal([string]$Unit) {
     return (Invoke-Native docker @('logs', (Get-TestStackUnitName -Project $target.Project -Unit $Unit))).Output
 }
@@ -168,7 +166,9 @@ $msgs  = @(@{ role = 'user'; content = "hallo $Canary" })
 Write-Host ''
 Write-Host "LLM-Gateway-Test (gratis) -- Container $Container"
 Write-Host ('-' * 64)
-Stop-TestUnits
+try {
+Suspend-TestTimers -Container $Container   # der Dienst kern belegt Port 8095
+Stop-TestUnits; Install-TestGateway
 $emptyScenarios = Join-Path $env:TEMP 'gwtest_scenarios.json'
 [System.IO.File]::WriteAllText($emptyScenarios, '[]', $Utf8NoBom)
 Start-TestUnit $Units.mock @('MOCK_LLM_PORT=8096', "MOCK_LLM_LOG=$MockLog", "MOCK_LLM_SCENARIOS=$MockDir/scenarios.json") "$MockDir/server.js" 8096 `
@@ -185,7 +185,6 @@ Start-TestUnit $Units.reuse @('LLM_GATEWAY_PORT=8104', 'LLM_GATEWAY_UPSTREAM=htt
 # (k) Keep-Alive mit verkuerztem Takt (1,5 s statt 55 Min), sonst identisch.
 Start-TestUnit $Units.ka @('LLM_GATEWAY_PORT=8099', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=1', 'LLM_GATEWAY_KEEPALIVE_EVERY_MS=1500', 'LLM_GATEWAY_KEEPALIVE_TIMEOUT_MS=1500') $GwJs 8099
 
-try {
     # (a) Agenten-Anfrage
     Write-Host '  (a) Agenten-Anfrage -> Werkzeug+System 1h, oben 5m'
     Clear-MockLog
@@ -790,7 +789,8 @@ try {
     }
 } finally {
     if ($Verbose) { Write-Host ((Get-UnitJournal $Units.gw) -join "`n") -ForegroundColor DarkGray }
-    Stop-TestUnits
+    Stop-TestUnits; Remove-TestGateway
+    Resume-TestTimers -Container $Container
 }
 
 Write-Host ''

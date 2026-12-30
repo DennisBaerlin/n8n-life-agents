@@ -260,27 +260,49 @@ step_klick() {
 
 # Kopplung und Abschluss ohne echtes Telegram: dasselbe Skript wie in genericity.yml (Verbund-Lauf). Es armiert die Kopplung ueber
 # `lifeagents household pair-owner --machine`, legt /start <Code> in die Telegram-Attrappe, wo der Dienst kern abholt, und prueft Abschluss,
-# Begruessung (kommt bei der Attrappe an), chat_id in den Workflows und doctor. Der Fragebogen steht dabei auf der Seite "Verbinden"; sein eigenes Koppeln ist nicht Teil des Laufs.
+# Begruessung (kommt bei der Attrappe an), chat_id und doctor. Der Fragebogen steht dabei auf der Seite "Verbinden"; sein eigenes Koppeln ist nicht Teil des Laufs.
 step_pair() {
   vm_scp tests/mock_telegram/pair_and_finalize.sh debian@127.0.0.1:mocks/pair_and_finalize.sh
   vm 'sudo bash /home/debian/mocks/pair_and_finalize.sh lifeagents /home/debian/mocks/log'
   mark paired
 }
 
-# Ende-Kontrolle nach Fragebogen und Kopplung: n8n antwortet, Verbund gesund, doctor gruen, Workflows da und veroeffentlicht.
+# app_on — Schalter wie in genericity.yml: Mit KERN_APP "on" in compose.yml liefert der Dienst kern die Uebersicht aus, n8n und Gateway stehen.
+app_on() { grep -q '^      KERN_APP: "on"$' provisioning/compose/compose.yml; }
+# Ende-Kontrolle nach Fragebogen und Kopplung: Uebersicht laedt, Verbund gesund, doctor gruen, Dienste vollstaendig; laeuft n8n noch, seine Workflows.
 step_verify() {
   mark questionnaire_done
-  local _
-  for _ in $(seq 1 60); do vm 'curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:5880/healthz/readiness' 2>/dev/null && break; sleep 2; done
-  vm 'curl -fsS --max-time 5 -o /dev/null -w "n8n readiness: HTTP %{http_code}\n" http://127.0.0.1:5880/healthz/readiness'
+  local _ ok=''
+  # Der Pfad der Uebersicht bleibt in der VM, er gehoert nicht ins Log.
+  for _ in $(seq 1 60); do
+    if { app_on || vm 'curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:5880/healthz/readiness' 2>/dev/null; } \
+      && vm 'p="$(sudo docker exec lifeagents-master sed -n "s/^KERN_APP_PATH=//p" /kern/kern.env)"; [ -n "$p" ] && curl -fsS --max-time 5 "http://127.0.0.1:5880/webhook/$p" | grep -i "<html" >/dev/null' 2>/dev/null; then ok=1; break; fi
+    sleep 2
+  done
+  [ -n "$ok" ] || { echo "::error::Die Uebersicht laedt nicht"; exit 1; }
+  echo "Uebersicht: laedt"
   vm 'sudo docker exec lifeagents-master stack status --json | tail -n1 | jq -e ".running and ([.services[] | select(.name == \"postgres\") | .health] == [\"healthy\"])" >/dev/null && echo "stack status: running, postgres healthy"'
   vm 'sudo docker exec lifeagents-master bash /opt/lifeagents/provisioning/doctor.sh'
-  local want have
-  want="$(jq -r '(.doubleForm // error("Liste doubleForm fehlt in scripts/build/layout_lint_allowlist.json"))[].name' scripts/build/layout_lint_allowlist.json | LC_ALL=C sort)"
-  have="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT name FROM public.workflow_entity'" | tr -d '\r' | LC_ALL=C sort)"
-  [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::Ablaeufe in n8n anders als doubleForm"; diff <(echo "$want") <(echo "$have") || true; exit 1; }
-  [ "$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL' | tr -d '[:space:]'")" = 0 ] \
-    || { echo "::error::Unveroeffentlichte Workflows"; exit 1; }
+  local want have pkgs p names
+  # core.services fuehrt genau die Dienste, die die installierten Pakete im Manifest nennen, alle mit der Marke kern (wie services_ok in genericity.yml).
+  pkgs="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc \"SELECT package FROM core.package_registry WHERE status IN ('active','inactive')\"" | tr -d '\r')"
+  grep -qx core <<<"$pkgs" || { echo "::error::Installierte Pakete nicht lesbar"; exit 1; }
+  want="$(for p in $pkgs; do
+    jq -r --arg p "$p" '(.provides.services // {}) | (if type == "object" then keys else [] end)[] | select(startswith("_") | not) | (if $p == "core" then . else "\($p):\(.)" end) + " kern"' "packages/$p/manifest.json" || echo "Manifest $p nicht lesbar"
+  done | LC_ALL=C sort)"
+  have="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc \"SELECT name || ' ' || workflow_id FROM core.services\"" | tr -d '\r' | LC_ALL=C sort)"
+  [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::core.services anders als die Manifeste"; diff <(echo "$want") <(echo "$have") || true; exit 1; }
+  if app_on; then
+    names="$(vm 'sudo docker ps --format "{{.Names}}"' | tr -d '\r')"
+    grep -qx lifeagents-master <<<"$names" || { echo "::error::Laufende Container nicht lesbar"; exit 1; }
+    if grep -Ex 'lifeagents-(n8n|gateway)' <<<"$names"; then echo "::error::n8n oder Gateway laeuft, obwohl der Dienst kern die Uebersicht ausliefert"; exit 1; fi
+  else
+    want="$(jq -r '(.doubleForm // error("Liste doubleForm fehlt in scripts/build/layout_lint_allowlist.json"))[].name' scripts/build/layout_lint_allowlist.json | LC_ALL=C sort)"
+    have="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT name FROM public.workflow_entity'" | tr -d '\r' | LC_ALL=C sort)"
+    [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::Ablaeufe in n8n anders als doubleForm"; diff <(echo "$want") <(echo "$have") || true; exit 1; }
+    [ "$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL' | tr -d '[:space:]'")" = 0 ] \
+      || { echo "::error::Unveroeffentlichte Workflows"; exit 1; }
+  fi
   vm 'sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --format "{{.Names}} {{.ID}}" | sort' > "$RUNNER_TEMP/ids.1"
   vm 'sha256sum /usr/local/bin/lifeagents /etc/systemd/system/lifeagents-stack.service' > "$RUNNER_TEMP/files.1"
   cat "$RUNNER_TEMP/ids.1"
@@ -381,8 +403,8 @@ step_setup_answers() {
 }
 
 # Nach der Installation mit Tunnel: Tunnel steht, Adresse *.ts.net, der Dienst kern holt beim echten Telegram ab (letzter Abruf
-# gelungen, nichts gesperrt), oeffentlicher Pfad ueber Funnel antwortet von n8n (404 von n8n, nicht von Tailscale; DNS neuer Funnel-Namen braucht bis 10 Min),
-# Kosten 0 (usage.jsonl leer). Ohne Tailnet im Lauf (kein REACH_MODE in der Antwort-Datei): nur der Hinweis.
+# gelungen, nichts gesperrt), die Uebersicht laedt ueber Funnel (DNS neuer Funnel-Namen braucht bis 10 Min),
+# Kosten 0 (nichts mitgeschrieben). Ohne Tailnet im Lauf (kein REACH_MODE in der Antwort-Datei): nur der Hinweis.
 step_reach() {
   mask_secrets
   if ! grep -q "^REACH_MODE='tunnel'" "$RUNNER_TEMP/answers.env"; then
@@ -408,20 +430,27 @@ step_reach() {
   done
   [ "$ok" = true ] || { echo "::error::Der Dienst kern holt bei Telegram nichts ab: ${ein:-keine Antwort}"; exit 1; }
   echo "Eingang: der Dienst kern holt bei Telegram ab"
-  local body="$RUNNER_TEMP/probe.body"
+  local body path n
+  path="$(vm "sudo docker exec lifeagents-master sed -n 's/^KERN_APP_PATH=//p' /kern/kern.env" | tr -d '[:space:]')"
+  [ -n "$path" ] || { echo "::error::Der Dienst kern kennt die Adresse der Uebersicht nicht"; exit 1; }
+  echo "::add-mask::$path"
   for _ in $(seq 1 60); do
-    code="$(curl -s -o "$body" -w '%{http_code}' --max-time 10 "https://$dom/webhook/lifeagents-probe-ci" || true)"
-    # 404 von n8n nennt den Webhook; ein 404 von Tailscale oder einem Proxy davor tut das nicht.
-    [ "$code" = 404 ] && grep -qi 'webhook' "$body" && break
+    # Die Seite selbst: Eine 404 koennte auch von Tailscale oder einem Proxy davor kommen.
+    body="$(curl -sS --max-time 10 -w '%{http_code}' "https://$dom/webhook/$path" 2>/dev/null || true)"; code="${body: -3}"
+    [ "$code" = 200 ] && [[ "${body,,}" == *'<html'* ]] && break
     code=''
     sleep 10
   done
-  [ -n "$code" ] || { echo "::error::Oeffentlicher Pfad ueber $dom antwortet nicht von n8n (kein 404 mit n8n-Meldung)"; head -c 300 "$body" 2>/dev/null || true; exit 1; }
-  echo "Oeffentlicher Pfad ueber den Funnel: n8n antwortet (404 fuer unbekannten Webhook)"
-  vm 'sudo docker exec lifeagents-gateway true' || { echo "::error::Gateway-Container nicht erreichbar, Kosten nicht pruefbar"; exit 1; }
-  local n
-  n="$(vm "sudo docker exec lifeagents-gateway sh -c 'wc -l < /var/lib/lifeagents-llm-gateway/usage.jsonl 2>/dev/null || echo 0'" | tr -d '[:space:]')"
-  [ "${n:-0}" = 0 ] || { echo "::error::Das Gateway hat $n Anfragen mitgeschrieben (erwartet 0)"; exit 1; }
+  [ -n "$code" ] || { echo "::error::Die Uebersicht laedt nicht ueber $dom"; head -c 300 <<<"$body"; exit 1; }
+  echo "Oeffentlicher Pfad ueber den Funnel: die Uebersicht laedt"
+  # Der Dienst kern schreibt jeden Aufruf in die Datenbank, das Gateway in seine eigene Datei.
+  n="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM core.llm_usage'" | tr -d '[:space:]')"
+  [ "$n" = 0 ] || { echo "::error::Der Dienst kern hat '$n' Anfragen mitgeschrieben (erwartet 0)"; exit 1; }
+  if ! app_on; then
+    vm 'sudo docker exec lifeagents-gateway true' || { echo "::error::Gateway-Container nicht erreichbar, Kosten nicht pruefbar"; exit 1; }
+    n="$(vm "sudo docker exec lifeagents-gateway sh -c 'wc -l < /var/lib/lifeagents-llm-gateway/usage.jsonl 2>/dev/null || echo 0'" | tr -d '[:space:]')"
+    [ "${n:-0}" = 0 ] || { echo "::error::Das Gateway hat $n Anfragen mitgeschrieben (erwartet 0)"; exit 1; }
+  fi
   echo "Kosten: 0 Anfragen an Anthropic"
   mark reach_ok
 }

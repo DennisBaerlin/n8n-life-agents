@@ -9,8 +9,8 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const { REPO } = require('./helpers');
 
-const LIBS = ['common', 'release_inputs', 'apply_schema', 'seed_data', 'inject_credentials', 'deploy_workflows', 'pkg_teardown',
-  'pkg_lifecycle', 'install_kern', 'bootstrap_owner', 'owner_connect', 'household_cli'];
+const LIBS = ['common', 'release_inputs', 'apply_schema', 'seed_data', 'telegram_cli', 'pkg_lifecycle',
+  'install_kern', 'bootstrap_owner', 'owner_connect', 'household_cli'];
 function machine(verb, env, stubs) {
   const P = path.join(REPO, 'provisioning', 'lib');
   const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');
@@ -54,38 +54,33 @@ test('reach: empfängt er noch nicht = wait:true; holt ein anderer den Bot ab = 
   assert.ok(fs.existsSync(marke), 'deleteWebhook ohne drop_pending_updates');
 });
 
-// Die chat_id wird einmal gelesen und gilt für den ganzen Abschluss: ein späterer Lesefehler der DB darf keinen Deploy mit 0 erzeugen.
-test('_oc_finalize: Lesefehler der DB mitten im Lauf ergibt keine chat_id 0', () => {
+// Die chat_id wird einmal gelesen und gilt für den ganzen Abschluss: Ein späterer Lesefehler der DB darf die Prüfung nicht mit leerer Nummer bestehen lassen.
+test('_oc_finalize: Lesefehler der DB mitten im Lauf ändert die Nummer nicht', () => {
   const P = path.join(REPO, 'provisioning', 'lib');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fin-'));
   const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');
-  const stubs = `_kern_leave_alone() { return 0; }; _owner_chat_id_db() { if [ -e '${dir}/read' ]; then return 0; fi; : > '${dir}/read'; echo 4711; }
-    deploy_workflows() { echo "deploy $1 chat=$(_resolve_owner_chat_id)"; }
-    _owner_psql() { echo finance; }; _set_bot_command_menus() { :; }`;
+  const stubs = `_kern_leave_alone() { return 1; }; _owner_chat_id_db() { if [ -e '${dir}/read' ]; then return 0; fi; : > '${dir}/read'; echo 4711; }
+    install_kern() { echo "einrichten chat=$(_resolve_owner_chat_id)"; }; kern_ingress_on() { return 0; }; _oc_kern_ready() { echo "geprueft chat=$1"; }
+    _set_bot_command_menus() { :; }`;
   const out = execFileSync('bash', ['-c', `set -euo pipefail; export REPO_ROOT='${REPO}'; UNATTENDED=1; ${src}; ${stubs}; unset OWNER_CHAT_ID; ( _oc_finalize )`],
     { env: Object.assign({}, process.env, { TELEGRAM_BOT_TOKEN: '' }), stdio: ['ignore', 'pipe', 'ignore'] }).toString();
-  assert.match(out, /deploy core chat=4711/);
-  assert.match(out, /deploy finance chat=4711/);
+  assert.match(out, /einrichten chat=4711/);
+  assert.match(out, /geprueft chat=4711/);
 });
 
-test('_oc_finalize: ohne lesbare chat_id gar nicht erst einspielen', () => {
+test('_oc_finalize: ohne lesbare chat_id gar nicht erst einrichten', () => {
   const P = path.join(REPO, 'provisioning', 'lib');
   const src = LIBS.map((l) => `. '${P}/${l}.sh'`).join('; ');
-  const stubs = '_owner_chat_id_db() { return 0; }; deploy_workflows() { echo DEPLOY; }; _set_bot_command_menus() { :; }';
+  const stubs = '_owner_chat_id_db() { return 0; }; _kern_leave_alone() { return 1; }; install_kern() { echo EINRICHTEN; }; _set_bot_command_menus() { echo EINRICHTEN; }';
   const out = execFileSync('bash', ['-c', `set -euo pipefail; export REPO_ROOT='${REPO}'; UNATTENDED=1; ${src}; ${stubs}; if ( _oc_finalize ); then echo OK; else echo FAIL; fi`],
     { env: Object.assign({}, process.env, { TELEGRAM_BOT_TOKEN: '' }), stdio: ['ignore', 'pipe', 'ignore'] }).toString();
-  assert.doesNotMatch(out, /DEPLOY/);
+  assert.doesNotMatch(out, /EINRICHTEN/);
   assert.match(out, /FAIL/);
 });
 
-// Abschluss: Erfolg heißt nachgeprüft, dass kein Telegram-Schritt mehr die Platzhalter-chat_id trägt.
+// Abschluss: Erfolg heißt nachgeprüft, dass der Dienst kern Nachrichten abholt und die Nummer des Owners kennt.
 const PAIRED = '_owner_chat_id_db() { echo 4711; }; _oc_send_welcome() { return 0; }';
 const NOLOCK = 'update_lock_acquire() { return 0; }';
-const wfPage = (nodes, extra) => JSON.stringify({ data: [Object.assign({ id: 'w1', active: true, nodes }, extra || {})] });
-const tg = (chatId) => ({ name: 'Send', type: 'n8n-nodes-base.telegram', parameters: { chatId } });
-const api = (p) => `n8n_api_curl() { cat <<'JSON'\n${p}\nJSON\n}`;
-const GOOD = api(wfPage([tg('4711')]));
-
 function logged(stubs, lock) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fin-'));
   const log = path.join(dir, 'f.log');
@@ -94,65 +89,51 @@ function logged(stubs, lock) {
 }
 
 test('finalize: echter Stand = ok, Protokoll geschrieben', () => {
-  const { r, log } = logged(`_oc_finalize() { echo eingespielt; }; ${GOOD}`);
+  const { r, log } = logged('_oc_finalize() { echo eingerichtet; }');
   assert.deepEqual(r, { ok: true, welcome_sent: true });
-  assert.match(log, /eingespielt/);
+  assert.match(log, /eingerichtet/);
 });
 
-test('finalize: Abbruch im Einspielen = finalize_failed, Grund steht im Protokoll', () => {
-  const { r, log } = logged(`_oc_finalize() { echo 'n8n import:workflow fehlgeschlagen.'; exit 1; }; ${GOOD}`);
+test('finalize: Abbruch im Einrichten = finalize_failed, Grund steht im Protokoll', () => {
+  const { r, log } = logged(`_oc_finalize() { echo 'Einstellungen nicht geschrieben.'; exit 1; }`);
   assert.deepEqual(r, { ok: false, reason: 'finalize_failed' });
-  assert.match(log, /import:workflow fehlgeschlagen/);
+  assert.match(log, /Einstellungen nicht geschrieben/);
 });
 
-test('finalize: Scheinerfolg mit chatId 0 wird erkannt, auch nur in der aktiven Fassung', () => {
-  assert.deepEqual(logged(`_oc_finalize() { :; }; ${api(wfPage([tg('0'), Object.assign(tg(0), { name: 'Zwei' })]))}`).r, { ok: false, reason: 'placeholders_left', placeholders: 2 });
-  assert.deepEqual(logged(`_oc_finalize() { :; }; ${api(wfPage([tg('4711')], { activeVersion: { nodes: [tg('0')] } }))}`).r, { ok: false, reason: 'placeholders_left', placeholders: 1 });
+// Das echte _oc_finalize, nur das Einrichten selbst ist ersetzt: Es meldet Erfolg, geprüft wird der laufende Dienst.
+function finalizeWith(kernEnv, stubs) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kern-')).replace(/\\/g, '/');
+  fs.writeFileSync(path.join(dir, 'kern.env'), kernEnv);
+  return logged(`_kern_leave_alone() { return 1; }; install_kern() { :; }; _set_bot_command_menus() { :; }; kern_ingress_on() { return 0; }; LA_KERN_DIR='${dir}'; ${stubs}`).r;
+}
+test('finalize: Der Dienst kennt keine oder die alte Nummer = kein Erfolg', () => {
+  assert.deepEqual(finalizeWith('OWNER_CHAT_ID=4711\n', health({})), { ok: true, welcome_sent: true });
+  for (const nummer of ['', '990']) assert.deepEqual(finalizeWith(`OWNER_CHAT_ID=${nummer}\n`, health({})), { ok: false, reason: 'finalize_failed' }, nummer);
 });
 
-test('finalize: Prüfung nicht möglich gilt nicht als Erfolg', () => {
-  assert.deepEqual(logged('_oc_finalize() { :; }; n8n_api_curl() { return 22; }').r, { ok: false, reason: 'check_failed' });
-});
-
-test('finalize: Ausdrücke und andere Knoten zählen nicht als Platzhalter', () => {
-  const nodes = [tg('={{ $json.chat_id }}'), { name: 'x', type: 'n8n-nodes-base.set', parameters: { value: '0' } }];
-  assert.equal(logged(`_oc_finalize() { :; }; ${api(wfPage(nodes))}`).r.ok, true);
+test('finalize: Dienst antwortet nicht oder holt nichts ab gilt nicht als Erfolg', () => {
+  for (const k of ['curl() { return 7; }', health({ last_ok_at: null })]) assert.deepEqual(finalizeWith('OWNER_CHAT_ID=4711\n', k), { ok: false, reason: 'finalize_failed' });
 });
 
 test('finalize: zweiter gleichzeitiger Lauf startet nicht', () => {
-  const { r, log } = logged(`_oc_finalize() { echo LIEF; }; ${GOOD}`, 'update_lock_acquire() { return 1; }');
+  const { r, log } = logged('_oc_finalize() { echo LIEF; }', 'update_lock_acquire() { return 1; }');
   assert.deepEqual(r, { ok: false, reason: 'busy' });
   assert.doesNotMatch(log, /LIEF/);
 });
 
 test('finalize: Protokoll enthält keine Token, Codes oder chat_ids', () => {
-  const { log } = logged(`_oc_finalize() { echo 'bot12345:test-fake-telegram-0000000000 start=0123456789abcdef X-N8N-API-KEY: geheim123 chat 987654321 sk-ant-abc123def456'; }; ${GOOD}`);
+  const { log } = logged(`_oc_finalize() { echo 'bot12345:test-fake-telegram-0000000000 start=0123456789abcdef X-N8N-API-KEY: geheim123 chat 987654321 sk-ant-abc123def456'; }`);
   assert.doesNotMatch(log, /test-fake-telegram|0123456789abcdef|geheim123|987654321|sk-ant-abc/);
 });
 
 test('finalize: Filter lässt Fehlermeldungen lesbar, schwärzt aber Schlüssel=Werte', () => {
-  const { log } = logged(`_oc_finalize() { echo 'line 9: TELEGRAM_BOT_TOKEN: unbound variable'; echo 'N8N_API_KEY=geheimXYZ'; }; ${GOOD}`);
+  const { log } = logged(`_oc_finalize() { echo 'line 9: TELEGRAM_BOT_TOKEN: unbound variable'; echo 'N8N_API_KEY=geheimXYZ'; }`);
   assert.match(log, /TELEGRAM_BOT_TOKEN: unbound variable/);
   assert.doesNotMatch(log, /geheimXYZ/);
 });
 
-// Nach einem Kontowechsel tragen Workflows die alte Nummer. Eigene Workflows des Nutzers in n8n (anderer Name) zählen nie.
-test('finalize: eine alte feste Nummer in unseren Workflows zählt, fremde Workflows nicht', () => {
-  const ours = api(wfPage([tg('4711'), Object.assign(tg('990'), { name: 'Alt' }), Object.assign(tg("={{ '990' }}"), { name: 'Ausdruck' })], { name: 'agent.finance.cron_beispiel' }));
-  assert.deepEqual(logged(`_oc_finalize() { :; }; ${ours}`).r, { ok: false, reason: 'placeholders_left', placeholders: 1 });
-  assert.equal(logged(`_oc_finalize() { :; }; ${api(wfPage([tg('-100990'), tg('990')], { name: 'Meine Gruppe' }))}`).r.ok, true);
-});
-
-test('_oc_finalize: auch ausgeschaltete Pakete bekommen die neue Nummer', () => {
-  const { log } = logged(`deploy_workflows() { echo "deploy $1"; }; _set_bot_command_menus() { :; }
-    _kern_leave_alone() { return 0; }
-    _owner_psql() { case "$*" in *inactive*) printf 'estate\nfinance\n';; *) echo finance;; esac; }; ${GOOD}`);
-  assert.match(log, /deploy estate/); assert.match(log, /deploy finance/);
-});
-
 // Zwei Hauptpersonen: Erika (erika) ist verbunden, Otto (otto) nach dem Entknüpfen nicht. `pair-owner otto` gilt nur ihm.
 const TWO = `_pkg_resolve_env() { :; }; load_install_env() { :; }; ensure_gum() { :; }; ui_interactive() { return 0; }
-  owner_chat_placeholder_count() { echo 0; }
   pg_su_psql() { case "$*" in *"= 'otto'"*) [ ! -e "$OTTO" ] || echo 222;; *"= 'erika'"*) echo 111;; *"= 'lena'"*) : ;;
     *"LIMIT 1"*) echo 111;; *) [ -e "$OTTO" ] || printf 'Otto Muster (otto)\\totto\\n';; esac; }
   need_su_tools() { return 0; }; N8N_DB_NAME=test`;
@@ -178,22 +159,16 @@ test('pair-owner <person_id>: nur eine unverbundene Hauptperson, die andere darf
   assert.notEqual(bare.rc, 0); assert.doesNotMatch(bare.out, /guided/); assert.match(bare.out, /pair-owner otto/);
 });
 
-test('pair-owner: verbunden, aber noch die alte Nummer = einstellen, mit und ohne person_id', () => {
-  const repair = 'owner_chat_placeholder_count() { echo 3; }; _oc_finalize_verified() { echo EINGESTELLT; }';
-  for (const call of ['household_cmd_pair_owner', 'household_cmd_pair_owner erika']) {
-    const r = household(call, repair);
-    assert.equal(r.rc, 0, r.out); assert.match(r.out, /EINGESTELLT/); assert.doesNotMatch(r.out, /unlink/);
-    // n8n antwortet nicht: das Trennen wäre der falsche Rat.
-    const down = household(call, 'owner_chat_placeholder_count() { return 1; }; _oc_finalize_verified() { echo EINGESTELLT; }');
-    assert.notEqual(down.rc, 0); assert.doesNotMatch(down.out, /unlink|EINGESTELLT/); assert.match(down.out, /n8n antwortet/);
-  }
-});
-
 // Der Bot kennt den Owner nur über den Dienst: Ohne ihn hieße „bereits verbunden“, dass niemand antwortet.
 test('pair-owner: verbunden, aber der Dienst empfängt nicht oder kennt die Nummer nicht = einstellen', () => {
   const kern = (an, bereit) => `kern_ingress_on() { return ${an ? 0 : 1}; }; _oc_kern_ready() { return ${bereit ? 0 : 1}; }; _oc_finalize_verified() { echo EINGESTELLT; }`;
-  const r = household('household_cmd_pair_owner', kern(true, false));
-  assert.equal(r.rc, 0, r.out); assert.match(r.out, /EINGESTELLT/);
+  for (const call of ['household_cmd_pair_owner', 'household_cmd_pair_owner erika']) {
+    const r = household(call, kern(true, false));
+    assert.equal(r.rc, 0, r.out); assert.match(r.out, /EINGESTELLT/); assert.doesNotMatch(r.out, /unlink/);
+    // Gelingt es nicht, wäre das Trennen der falsche Rat.
+    const aus = household(call, `${kern(true, false)}; _oc_finalize_verified() { OC_FINALIZE_REASON=finalize_failed; return 1; }`);
+    assert.notEqual(aus.rc, 0); assert.doesNotMatch(aus.out, /unlink|EINGESTELLT/); assert.match(aus.out, /hat nicht geklappt/);
+  }
   for (const k of [kern(true, true), kern(false, false)]) assert.doesNotMatch(household('household_cmd_pair_owner', k).out, /EINGESTELLT/);
 });
 

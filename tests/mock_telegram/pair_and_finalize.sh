@@ -27,16 +27,27 @@ ok=''
 for _ in $(seq 1 30); do [ "$(pair status | jq -r .connected)" = true ] && { ok=1; break; }; sleep 3; done
 [ -n "$ok" ] || { echo "FAIL Kopplung ueber den Eingang kam nicht an"; docker exec "$m" curl -s http://127.0.0.1:8095/health || true; tail -n 30 "$TG_LOG"; exit 1; }
 
-# Der Abschluss nach dem Koppeln: Workflows mit der echten chat_id neu einspielen, Menues, Begruessung.
+# Der Abschluss nach dem Koppeln: Einstellungen mit der echten chat_id, Menues, Begruessung.
 fin="$(pair finalize)"; echo "$fin"
 [ "$(jq -r .ok <<<"$fin")" = true ] || { echo "FAIL Abschluss"; exit 1; }
 [ "$(jq -r .welcome_sent <<<"$fin")" = true ] || { echo "FAIL Begruessung nicht gesendet"; exit 1; }
 grep -q "\"chat_id\":$CHAT" <<<"$(grep -h '"method":"sendMessage"' "$TG_LOG")" \
   || { echo "FAIL Begruessung kam nicht im Mock an"; exit 1; }
-# Zweite Meinung der Datenbank: kein Telegram-Knoten traegt mehr die Platzhalter-chat_id 0, die echte steht drin, alles veroeffentlicht.
-tg() { q "SELECT count(*) FROM public.workflow_entity w, jsonb_array_elements(w.nodes::jsonb) n WHERE n->>'type'='n8n-nodes-base.telegram' AND n->'parameters'->>'chatId'='$1'"; }
-[ "$(tg 0)" = 0 ] || { echo "FAIL Telegram-Knoten mit chat_id 0"; exit 1; }
-[ "$(tg "$CHAT")" -gt 0 ] || { echo "FAIL keine Telegram-Knoten mit der echten chat_id"; exit 1; }
 docker exec "$m" grep -qx "OWNER_CHAT_ID=$CHAT" /kern/kern.env || { echo "FAIL der Dienst kern kennt den Owner nicht"; exit 1; }
-[ "$(q "SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL")" = 0 ] || { echo "FAIL unveroeffentlichte Workflows"; exit 1; }
+# Zweite Meinung: Mit KERN_APP "on" (compose.yml dieses Verbunds) steht n8n, dann muss der Dienst selbst laufen und Zeitplaene freigegeben haben, das
+# tut er erst mit Owner. Sonst die Datenbank: kein Telegram-Knoten traegt mehr die Platzhalter-chat_id 0, die echte steht drin, alles veroeffentlicht.
+if docker exec "$m" sh -c 'grep -q "^      KERN_APP: \"on\"$" "$LA_COMPOSE_FILE"'; then
+  h=''; ok=''
+  for _ in $(seq 1 30); do
+    h="$(docker exec "$m" curl -fsS --max-time 3 http://127.0.0.1:8095/health 2>/dev/null || true)"
+    [ "$(jq -r '.ok and .problems == 0 and (.cron_keys | length) > 0' <<<"$h" 2>/dev/null || true)" = true ] && { ok=1; break; }
+    sleep 2
+  done
+  [ -n "$ok" ] || { echo "FAIL der Dienst kern laeuft nach dem Koppeln nicht mit seinen Zeitplaenen: ${h:-keine Antwort}"; exit 1; }
+else
+  tg() { q "SELECT count(*) FROM public.workflow_entity w, jsonb_array_elements(w.nodes::jsonb) n WHERE n->>'type'='n8n-nodes-base.telegram' AND n->'parameters'->>'chatId'='$1'"; }
+  [ "$(tg 0)" = 0 ] || { echo "FAIL Telegram-Knoten mit chat_id 0"; exit 1; }
+  [ "$(tg "$CHAT")" -gt 0 ] || { echo "FAIL keine Telegram-Knoten mit der echten chat_id"; exit 1; }
+  [ "$(q "SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL")" = 0 ] || { echo "FAIL unveroeffentlichte Workflows"; exit 1; }
+fi
 docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh

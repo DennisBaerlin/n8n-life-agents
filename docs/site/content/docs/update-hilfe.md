@@ -25,14 +25,28 @@ Das Update ist abgebrochen, **bevor** es etwas am System geändert hat. Dein Sys
 | GitHub war nicht erreichbar | Internet-Verbindung des Servers prüfen, dann **Erneut versuchen** tippen. |
 | Telegram war nicht erreichbar | Internet-Verbindung des Servers prüfen. Ist sie in Ordnung, hat vielleicht Telegram selbst eine Störung: später **Erneut versuchen** tippen. |
 | GitHub hat zu viele Anfragen gemeldet | Etwa eine Stunde warten, dann **Erneut versuchen**. |
-| Nicht genug Speicherplatz | Platz schaffen (`df -h` zeigt, wie voll der Server ist; alte Dateien in `/tmp` oder Container-Abbilder sind typische Platzfresser), dann **Erneut versuchen**. Das Update braucht mindestens 2 GB frei, bei einer neuen n8n-Version deutlich mehr (rund 5 GB). |
+| Nicht genug Speicherplatz | Platz schaffen (`df -h` zeigt, wie voll der Server ist; alte Dateien in `/tmp` oder Container-Abbilder sind typische Platzfresser), dann **Erneut versuchen**. Das Update braucht mindestens 2 GB frei. |
 | Diese Version gibt es bei GitHub nicht (mehr) | Kam die Version über die Karte im Chat, wurde sie zurückgezogen. Du musst nichts tun, für die nächste Version kommt eine neue Karte. Hast du sie selbst eingetippt, prüfe den Namen. |
 | Das wäre eine ältere Version als die installierte | Ein Update spielt nie von selbst eine ältere Version ein. Brauchst du die ältere bewusst, geht das nur im Terminal mit `lifeagents update --version <Version> --allow-downgrade`. |
+| Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht | Meist ist deine Version zu alt für den direkten Weg, und es fehlt ein [Zwischenschritt](#zwischenschritt). |
 | Ein anderes Update läuft schon | Warten, bis es fertig ist, dann **Erneut versuchen**. |
 | Die Datenbank war nicht erreichbar | `lifeagents doctor` zeigt, was mit der Datenbank los ist. |
 | Die Sicherung ist fehlgeschlagen | Meist fehlt Speicherplatz. Platz schaffen (wie bei „Nicht genug Speicherplatz“), dann **Erneut versuchen**. Ohne Sicherung wird bewusst nicht aktualisiert. |
 
 Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit `lifeagents update` (siehe [So gibst du einen Befehl ein](#befehle)).
+
+### Erst ein Zwischenschritt {#zwischenschritt}
+
+Von einer Version vor v0.66.0 kommst du nicht direkt auf die neueste. Du installierst erst v0.66.0 und danach die neueste.
+
+**Daran erkennst du es:** In der Nachricht steht, dass deine Version zu alt ist. Oder dort steht „Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht“ und weiter unten bei „Technische Details“ das Wort „Zwischenschritt“. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt.
+
+1. Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.
+2. Gib diesen Befehl ein: `docker exec -it lifeagents-master lifeagents update --version v0.66.0`. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.
+3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.
+4. Aktualisiere jetzt wie gewohnt: `docker exec -it lifeagents-master lifeagents update`. Hält das Update noch einmal an, wiederhole die Schritte mit dem Befehl aus der neuen Nachricht.
+
+Zwischen dem angehaltenen Update und dem letzten Schritt kann `lifeagents doctor` Rotes zeigen, obwohl der Bot läuft. Das ist in dieser Zeit normal. Prüfe erst wieder, wenn die neueste Version installiert ist.
 
 ## Sicherheitswarnung: nicht installiert {#security}
 
@@ -63,7 +77,7 @@ Steht in der Nachricht, dass außerdem ein früheres Update noch nicht fertig is
 
 ## Mittendrin abgebrochen {#midway}
 
-Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.
+Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil ein Teil nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.
 
 Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit `lifeagents update`. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback).
 
@@ -129,6 +143,18 @@ Der Teil, der dir antwortet und dich an Termine erinnert, reagiert seit mindeste
 3. Antwortet er weiter nicht, gib `lifeagents doctor` ein (siehe [So gibst du einen Befehl ein](#befehle)). Es zeigt, was noch nicht läuft.
 
 Die Meldung kommt je Ausfall nur einmal und nur an dich als Besitzer. Ein „Läuft wieder“ schickt der Bot hier nicht. Normalerweise meldet er sich nur in der Zeit für [Erinnerungen](so-funktionierts.html); steht auch die Datenbank still, kommt die Meldung zu jeder Uhrzeit.
+
+## Der Bot meldet: Die Übersicht lässt sich nicht öffnen {#uebersicht-ausgefallen}
+
+Der Chat und die Erinnerungen laufen, aber die [Übersicht](uebersicht-app.html) lädt seit mindestens 10 Minuten nicht. Deine Daten sind nicht weg.
+
+1. Starte den Rechner, auf dem der Bot läuft, einmal ganz neu. Auf einem Mac oder Windows-PC mit der Start-App meldest du dich danach an, erst dann startet der Bot.
+2. Warte ein paar Minuten und öffne die Übersicht im Chat.
+3. Lädt sie weiter nicht, gib `lifeagents doctor` ein (siehe [So gibst du einen Befehl ein](#befehle)). In der Zeile mit „Übersicht“ steht, was fehlt und was hilft.
+
+Die Meldung kommt je Ausfall nur einmal, nur an dich als Besitzer und nur in der Zeit für [Erinnerungen](so-funktionierts.html). Ein „Läuft wieder“ schickt der Bot hier nicht.
+
+Der Bot prüft das nur auf deinem eigenen Rechner. Lädt die Übersicht nur unterwegs nicht, kommt keine Meldung: Dann liegt es am Weg von außen. Auch das zeigt `lifeagents doctor`.
 
 ## Zurück zur vorherigen Version {#rollback}
 

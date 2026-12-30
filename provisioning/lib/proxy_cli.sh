@@ -18,7 +18,6 @@ Stand:            $(_proxy_reach_state_text "$state")${url:+
 Link:             ${url}}
 Internet-Adresse: ${dns:-—}${days:+
 Tailscale-Anmeldung läuft ab in: ${days} Tag(en) — abschalten im Tailscale-Konto: Machines → Gerät → „Disable key expiry“}
-n8n-Editor:       nur auf diesem Rechner, http://127.0.0.1:${LA_EDGE_PORT:-<port>}
 EOF
 }
 

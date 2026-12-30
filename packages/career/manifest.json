@@ -154,7 +154,7 @@
     "system_tables": ["onboarding_state"]
   },
   "catalog": {
-    "_comment": "Per-Fragment-Katalog (WS-B7, docs/package-contract.md §3.5): dieses Paket besitzt die STRUKTUR seiner /help-Kategorien + Tail-Sektionen; die Texte stehen im Textkatalog (career.help.<id>.*, §3.11). build.ps1 (-CatalogOnly/voll) rendert je Sprache das Fragment (seed/capabilities_catalog/<lang>.fragment.md, GENERATED) und composet es nach `ord` (200 = nach finance[100], vor dem Core-Host-Chrome[900]). Bei runtime kern rendert jede hier deklarierte Kategorie; die Tail-Sektion trägt die Berater-Capability (agent-derived, kein Tool).",
+    "_comment": "Per-Fragment-Katalog (WS-B7, docs/package-contract.md §3.5): dieses Paket besitzt die STRUKTUR seiner /help-Kategorien + Tail-Sektionen; die Texte stehen im Textkatalog (career.help.<id>.*, §3.11). gen_help_catalog.ps1 rendert je Sprache das Fragment (seed/capabilities_catalog/<lang>.fragment.md, GENERATED) und composet es nach `ord` (200 = nach finance[100], vor dem Core-Host-Chrome[900]). Bei runtime kern rendert jede hier deklarierte Kategorie; die Tail-Sektion trägt die Berater-Capability (agent-derived, kein Tool).",
     "ord": 200,
     "categories": [
       { "id": "job_search", "ord": 10 }

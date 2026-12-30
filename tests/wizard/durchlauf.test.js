@@ -629,15 +629,14 @@ test('Verbinden: ein Fehler, den Warten nicht heilt, erscheint sofort', async ()
   } finally { await w.stop(); }
 });
 
-// Abschluss nach dem Pairing: Erst eine bestätigte Antwort der CLI (Workflows tragen die echte chat_id) schließt die Seite ab.
+// Abschluss nach dem Pairing: Erst eine bestätigte Antwort der CLI (der Dienst empfängt und kennt den Owner) schließt die Seite ab.
 const FIN = { WIZARD_FINALIZE_RETRY_MS: '20' };
 const finCalls = (w) => { try { return fs.readFileSync(path.join(w.fake, 'pair_calls'), 'utf8').split('\n').filter((l) => l === 'finalize').length; } catch (_) { return 0; } };
 const failedPage = (w) => waitFor(async () => { const x = await page(w); return x.action === 'finalize_retry' ? x : null; });
 const pairNow = (w) => fs.writeFileSync(path.join(w.fake, 'paired'), '');
 const plan = (w, text) => fs.writeFileSync(path.join(w.fake, 'finalize_plan'), text);
 
-for (const [name, line] of [['ok:false', '{"ok":false,"reason":"finalize_failed"}'], ['keine Antwort', 'empty'],
-  ['Platzhalter übrig', '{"ok":false,"reason":"placeholders_left","placeholders":35}']]) {
+for (const [name, line] of [['ok:false', '{"ok":false,"reason":"finalize_failed"}'], ['keine Antwort', 'empty']]) {
   test(`Abschluss: ${name} schließt nicht ab, wiederholt von selbst, dann Knopf „Erneut versuchen“`, async () => {
     const w = await toConnect(FIN, 'paired_later');
     try {
@@ -768,13 +767,13 @@ test('Abschluss: ein hängender Lauf endet samt Kindprozessen und zählt als Feh
 test('Abschluss: Fehlerbericht zeigt Grund und Protokoll, aber keine Geheimnisse', async () => {
   const w = await toConnect(FIN, 'paired_later');
   try {
-    plan(w, '{"ok":false,"reason":"placeholders_left","placeholders":35}\n'.repeat(3));
+    plan(w, '{"ok":false,"reason":"finalize_failed"}\n'.repeat(3));
     pairNow(w);
     await failedPage(w);
     fs.appendFileSync(path.join(w.dir, 'state', 'finalize.log'),
       'curl https://api.telegram.org/bot12345:test-fake-telegram-0000000000/getMe start=0123456789abcdef chat 987654321\n');
     const t = (await req(w, 'GET', '/api/report', { headers: { Cookie: w.cookie } })).json.text;
-    assert.match(t, /finalize_reason: placeholders_left/);
+    assert.match(t, /finalize_reason: finalize_failed/);
     assert.match(t, /finalize_attempts: 3/);
     assert.match(t, /Beispiel-Zeile aus dem Einspielen/);
     assert.doesNotMatch(t, /test-fake-telegram|0123456789abcdef|987654321/);

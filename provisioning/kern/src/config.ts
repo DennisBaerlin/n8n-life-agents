@@ -8,6 +8,8 @@ export interface KernConfig {
   timeZone: string; secret: string; host: string; port: number; packagesDir: string; agents: '*' | readonly string[]; crons: readonly string[];
   // Nachrichten selbst bei Telegram abholen. Nur dann darf ownerChatId leer sein: Gekoppelt wird über diesen Eingang.
   ingress: boolean;
+  // Die Übersicht ausliefern (app.ts); null = aus. path null = an, aber kern.env nennt keinen brauchbaren Pfad: Der Bot läuft trotzdem.
+  app: { path: string | null; port: number } | null;
   // Abschrift von Sprachnachrichten; fehlt er, gibt es keine.
   googleApiKey: string | undefined;
   // Zugangsdaten eines Pakets nach Namen. Welcher Name wem gehört, prüft secretsFor (secrets.ts).
@@ -15,6 +17,9 @@ export interface KernConfig {
 }
 
 const MIN_SECRET = 32;
+// Rand, Heimnetz-Weg und fremde Reverse Proxys zeigen fest hierher.
+const APP_PORT = 5678;
+const APP_PATH = /^app-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const PACKAGES = fileURLToPath(new URL('../../../packages', import.meta.url));
 
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): KernConfig {
@@ -49,12 +54,17 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
   const ready = env.KERN_CRONS_READY === undefined ? null : list('KERN_CRONS_READY');
   if (ready === '*') throw invalid('KERN_CRONS_READY');
 
-  const ingress = text('KERN_INGRESS') ?? 'off';
-  if (ingress !== 'on' && ingress !== 'off') throw invalid('KERN_INGRESS');
+  const isOn = (name: string): boolean => {
+    const value = text(name) ?? 'off';
+    if (value !== 'on' && value !== 'off') throw invalid(name);
+    return value === 'on';
+  };
+  const ingress = isOn('KERN_INGRESS');
+  const appPath = text('KERN_APP_PATH') ?? '';
 
   const timeZone = text('HOUSEHOLD_TIMEZONE') ?? 'Europe/Berlin';
   try { new Intl.DateTimeFormat('en-US', { timeZone }); } catch { throw invalid('HOUSEHOLD_TIMEZONE'); }
-  const ownerChatId = ingress === 'on' ? text('OWNER_CHAT_ID') ?? '' : need('OWNER_CHAT_ID');
+  const ownerChatId = ingress ? text('OWNER_CHAT_ID') ?? '' : need('OWNER_CHAT_ID');
   if (ownerChatId && !/^[0-9]{1,18}$/.test(ownerChatId)) throw invalid('OWNER_CHAT_ID');
   const secret = need('KERN_SECRET');
   if (secret.length < MIN_SECRET) throw invalid('KERN_SECRET');
@@ -71,6 +81,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
     cardUrl: url('CARD_RENDERER_URL', 'http://127.0.0.1:8085'),
     timeZone, secret, host: text('KERN_HOST') ?? '127.0.0.1', port: number('KERN_PORT', 8095, 1, 65535),
     packagesDir: env.KERN_PACKAGES_DIR?.trim() || PACKAGES, agents: list('KERN_AGENTS'), crons: ready ? crons.filter((key) => ready.includes(key)) : crons, packageSecret: text,
-    ingress: ingress === 'on', googleApiKey: text('GOOGLE_API_KEY'),
+    ingress, app: isOn('KERN_APP') ? { path: APP_PATH.test(appPath) ? appPath : null, port: APP_PORT } : null, googleApiKey: text('GOOGLE_API_KEY'),
   };
 }

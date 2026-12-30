@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # app_intro_cases.sh — Fall-Runner von scripts/dev/bot_profile_photo_test.ps1, laeuft IM Container (bash/curl/jq/node).
 #
-# Faehrt _app_intro_announce (provisioning/lib/deploy_workflows.sh) gegen den Mock: einmal je Chat, Datei in der Sprache der
+# Faehrt _app_intro_announce (provisioning/lib/telegram_cli.sh) gegen den Mock: einmal je Chat, Datei in der Sprache der
 # Person, Bestandsnutzer ohne Nachricht, Fehlversand wird nicht gemerkt. Die Datenbank ist ein Stub; die Regeln der fn prueft
 # tests/db/core/test_fn_app_button_state.sql.
 #
@@ -10,24 +10,16 @@
 set -uo pipefail
 ROOT="$1"; PORT="$2"
 W=/tmp/app_intro_test
-export LANG=C.UTF-8 LC_ALL=C.UTF-8 GUM_DISABLE=1
 fails=0
-pass() { printf 'PASS %s\n' "$1"; }
-fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
-eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekommen '$3'"; fi; }
-
+# shellcheck source=/dev/null
+. "$ROOT/mock_telegram/case_lib.sh"
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/common.sh"
 # shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/deploy_workflows.sh"
+. "$ROOT/provisioning/lib/telegram_cli.sh"
 
-rm -rf "$W"; mkdir -p "$W/mock" "$W/core/locales" "$W/core/build/stickers"; cp "$ROOT/mock_telegram/server.js" "$W/mock/server.js"
-LOG="$W/requests.jsonl"
-N8NTEST_MOCK_TG_PORT="$PORT" N8NTEST_MOCK_TG_LOG="$LOG" node "$W/mock/server.js" >/dev/null 2>&1 &
-MOCK_PID=$!
-trap 'kill "$MOCK_PID" 2>/dev/null || true' EXIT
-for _ in $(seq 1 25); do curl -sf "http://127.0.0.1:$PORT/__health" >/dev/null 2>&1 && break; sleep 0.2; done
-curl -sf "http://127.0.0.1:$PORT/__health" >/dev/null 2>&1 || { fail setup 'Mock antwortet nicht'; exit 1; }
+start_mock
+mkdir -p "$W/core/locales" "$W/core/build/stickers"
 
 printf 'mp4-de' > "$W/core/build/stickers/app_intro_de.mp4"
 printf 'mp4-en' > "$W/core/build/stickers/app_intro_en.mp4"
@@ -35,7 +27,7 @@ printf '{"core.app.intro_caption":"Bereit"}\n' > "$W/core/locales/de.json"
 printf '{"core.app.intro_caption":"Ready"}\n' > "$W/core/locales/en.json"
 TOKEN='1000001:MARKERTOKENzz9'
 SQL="$W/sql.log"; PEND="$W/pending"
-# hand-injected: N8N_DB_NAME kommt im echten Weg aus der n8n-Env-Datei, die DB ist hier ein Stub.
+# hand-injected: N8N_DB_NAME kommt im echten Weg aus db_env_value (common.sh), die DB ist hier ein Stub.
 export LIFEAGENTS_TELEGRAM_API="http://127.0.0.1:$PORT" N8N_DB_NAME=testdb
 pg_su_psql() { printf '%s\n' "$*" >> "$SQL"; case "$*" in *fn_app_intro_pending*) cat "$PEND" ;; esac; }
 
@@ -72,7 +64,8 @@ esac
 R="$W/r"; ETC="$W/etc"; L="$W/latch"
 mkdir -p "$R/packages/core/locales" "$R/packages/core/build/stickers" "$ETC" "$L"
 cp "$W/core/locales/"* "$R/packages/core/locales/"; cp "$W/core/build/stickers/"* "$R/packages/core/build/stickers/"
-printf 'WEBHOOK_URL=https://example.com/\n' > "$W/n8n.env"
+# In n8n.env steht eine andere Adresse: Der Knopf rechnet aus DOMAIN.
+printf 'WEBHOOK_URL=https://alt.example.org/\n' > "$W/n8n.env"; echo DOMAIN=bot.example.org > "$ETC/core.env"
 export REPO_ROOT="$R" LIFEAGENTS_DIR="$ETC" N8N_ENV_FILE="$W/n8n.env" LIFEAGENTS_MENU_LOCK="$W/menu.lock"
 LIST="$ETC/app-menu-chats"; READY="$W/ready"
 _app_path() { echo app-1; }
@@ -99,6 +92,7 @@ set_button() { curl -sf -H 'content-type: application/json' -d "{\"chat_id\":111
 full_reset; run_menu
 eq 'einrichtung-offen: Rueckgabe 0' 0 "$RC"; eq 'einrichtung-offen: kein Knopf' 0 "$(webapp_calls)"; eq 'einrichtung-offen: nicht auf der Merkliste' nein "$(on_list)"
 echo true > "$READY"; : > "$LOG"; run_menu
+eq 'fertig: Adresse aus DOMAIN' 1 "$(grep -c 'https://bot.example.org/webhook/app-1' "$LOG")"
 eq 'fertig: Knopf' 1 "$(webapp_calls)"; eq 'fertig: genau eine Animation' 1 "$(calls)"; eq 'fertig: auf der Merkliste' ja "$(on_list)"
 : > "$LOG"; run_menu
 eq 'zweitlauf: keine zweite Animation' 0 "$(calls)"

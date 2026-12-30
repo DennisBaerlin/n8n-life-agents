@@ -28,7 +28,15 @@ warn() {
 err()  { printf '%s[x]%s %s\n' "$_C_RED"    "$_C_RST" "$*" >&2; }
 # die: nur in der Haupt-Shell zaehlt ein Abbruch als gescheitertes Update (Ergebnis-Datei, s. result_set) — ein `die` in
 # einer Subshell (Paket-Install `( pkg_install_one )`, $(...)) beendet nur diesen Teil, der Lauf geht weiter.
-die()  { err "$*"; [ "${BASH_SUBSHELL:-0}" -eq 0 ] && result_set status failed; exit 1; }
+# Hat der Lauf es dem Owner schon selbst gesagt (_tell_unchanged, upgrade_guard.sh), endet er mit 0.
+die() {
+  err "$*"
+  if [ "${BASH_SUBSHELL:-0}" -eq 0 ]; then
+    result_set status failed
+    if declare -F _tell_unchanged >/dev/null && _tell_unchanged "$*"; then exit 0; fi
+  fi
+  exit 1
+}
 # die_because <reason_code> <text> — wie die, merkt aber den festen Grund fuer die Fehler-Hilfe im Chat
 # (Codes und ihre Texte: core.fn_update_report; neue Abbruchstelle = neuer Code dort).
 die_because() { [ "${BASH_SUBSHELL:-0}" -eq 0 ] && result_set reason_code "$1"; shift; die "$@"; }
@@ -241,17 +249,22 @@ PROVISION_GH_API="${PROVISION_GH_API:-https://api.github.com}"   # Override nur 
 # scheiterte — „Core konvergiert") -> fehlt er, ist die Maschine frisch (_is_first_install). Eine Adresse fuer
 # install_cli, _is_first_install, run_installed_release und den Uninstall.
 lifeagents_runtime_dir()    { printf '%s' "${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}"; }
-# lifeagents_db_name — N8N_DB_NAME fuer Runtime-Verben ausserhalb provision.sh setzen (n8n.env, Standard n8n) und auf
+# db_env_value <DB_POSTGRESDB_DATABASE|_USER|_PASSWORD> -> der Zugang zur Datenbank; rc 1 = nirgends hinterlegt. Die eine Lese-Stelle: erst
+#   core.env, dann n8n.env (Geraete vor der Uebernahme, prepare_n8n_env). Nie wegen einer leeren core.env neu erzeugen.
+db_env_value() {
+  local f v
+  for f in "$(lifeagents_env_file core)" "${N8N_ENV_FILE:-/etc/n8n/n8n.env}"; do
+    v="$(read_env_value "$f" "$1" || true)"
+    if [ -n "$v" ]; then printf '%s' "$v"; return 0; fi
+  done
+  return 1
+}
+# lifeagents_db_name — N8N_DB_NAME fuer Runtime-Verben ausserhalb provision.sh setzen (db_env_value, Standard n8n) und auf
 #   stdout geben. Setzt die Variable global (nie in $(...) aufrufen, sonst bleibt sie im Subshell; Aufruf
 #   `lifeagents_db_name >/dev/null`).
 lifeagents_db_name() {
   if [ -z "${N8N_DB_NAME:-}" ]; then
-    local envf="${N8N_ENV_FILE:-/etc/n8n/n8n.env}" val=""
-    if [ -r "$envf" ]; then
-      val="$(grep -E '^DB_POSTGRESDB_DATABASE=' "$envf" 2>/dev/null | tail -n1 || true)"
-      val="${val#*=}"
-    fi
-    N8N_DB_NAME="${val:-n8n}"
+    N8N_DB_NAME="$(db_env_value DB_POSTGRESDB_DATABASE || printf n8n)"
   fi
   printf '%s' "$N8N_DB_NAME"
 }
@@ -287,10 +300,10 @@ release_cmp() {
 }
 _install_profile() { read_env_value "$(lifeagents_env_file core)" INSTALL_PROFILE 2>/dev/null || true; }
 
-# lifeagents_help_url -> die Hilfeseite "Wenn ein Update fehlschlaegt" (GitHub Pages des Repos; eine Adresse: der Slug).
+# lifeagents_help_url [abschnitt] -> die Hilfeseite "Wenn ein Update fehlschlaegt" (GitHub Pages des Repos; eine Adresse: der Slug).
 lifeagents_help_url() {
   local owner="${PROVISION_REPO_SLUG%%/*}" repo="${PROVISION_REPO_SLUG#*/}"
-  printf 'https://%s.github.io/%s/docs/update-hilfe.html' "$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')" "$repo"
+  printf 'https://%s.github.io/%s/docs/update-hilfe.html%s' "$(printf '%s' "$owner" | tr '[:upper:]' '[:lower:]')" "$repo" "${1:+#$1}"
 }
 
 # heartbeat_record <signal> <status> [busy_s] [extra-json] — Lebenszeichen des Hintergrund-Teils (core.fn_heartbeat_record,
@@ -302,7 +315,7 @@ heartbeat_record() {
   [ -n "$extra" ] || extra='{}'
   lifeagents_db_name >/dev/null 2>&1 || return 0
   p="$(jq -nc --arg s "$sig" --arg st "$status" --arg b "$busy" \
-         --arg h "$(lifeagents_help_url)" --argjson x "$extra" \
+         --arg h "$(lifeagents_help_url '')" --argjson x "$extra" \
          '{signal:$s, status:$st, help_url:$h, runtime:"compose"} + (if $b == "" then {} else {busy_s:($b|tonumber)} end) + $x' \
          2>/dev/null)" || { log "Lebenszeichen ${sig}/${status}: Eingabe nicht lesbar."; return 0; }
   # connect_timeout in der Verbindungs-Zeichenkette: PGCONNECT_TIMEOUT erreicht psql im Docker-Verbund nicht (docker exec
@@ -1212,18 +1225,6 @@ _wf_live_pages() {
   done
 }
 
-# owner_chat_placeholder_count -> Anzahl der Telegram-Knoten mit Platzhalter-chat_id 0 oder, in unseren Workflows (agent.*, core.*), einer festen
-#   Nummer, die nicht die des verbundenen Owners ist (Kontowechsel); Entwurf und veroeffentlichte Fassung (gescheiterter Publish).
-#   rc1 = n8n-API oder Owner nicht lesbar. Die eine Pruefung fuer Pairing-Abschluss und doctor. Braucht N8N_API_KEY + N8N_URL.
-owner_chat_placeholder_count() {
-  local rows chat; chat="$(_owner_chat_id_db)"; [ -n "$chat" ] || return 1
-  # shellcheck disable=SC2016  # $w/$own/$c sind jq-Variablen
-  rows="$(_wf_live_pages 'excludePinnedData=true' '.data[] | .id as $w | ((.name // "") | test("^(agent|core)[.]")) as $own | ((.nodes // []) + (.activeVersion.nodes // []))[]
-    | select(.type == "n8n-nodes-base.telegram") | ((.parameters.chatId // "") | tostring) as $c
-    | select($c == "0" or ($own and $c != "'"$chat"'" and ($c | test("^[0-9]+$")))) | "\($w)\t\(.name)"')" || return 1
-  if [ -z "$rows" ]; then echo 0; else printf '%s\n' "$rows" | sort -u | wc -l; fi
-}
-
 # n8n_set_published <publish|unpublish> <id> [curl-args...] — der Veroeffentlichen-/Abmelden-Aufruf (Public API seit
 #   n8n 2.33; /activate + /deactivate sind veraltet und fallen mit n8n 3 weg). Body {} + Content-Type sind Pflicht
 #   (sonst 415). Fehler-/Ausgabe-Modus (-fsS -o … -w …) waehlt der Aufrufer.
@@ -1284,6 +1285,16 @@ tg_api_curl() {
   curl_cfg url "${LIFEAGENTS_TELEGRAM_API:-https://api.telegram.org}/bot${token}/${method}" | curl_secret "$@"
 }
 
+# loopback_url <wert> -> die Adresse einer Attrappe ohne fuehrende Nullen im Port; rc 1 = nicht http://127.0.0.1:<port>. Mit einem anderen Ziel
+#   verliessen Inhalte den Rechner.
+loopback_url() {
+  [[ "$1" =~ ^http://127\.0\.0\.1:([0-9]{1,5})$ ]] || return 1
+  local p=$((10#${BASH_REMATCH[1]}))
+  [ "$p" -ge 1 ] && [ "$p" -le 65535 ] && printf 'http://127.0.0.1:%s' "$p"
+}
+# keepalive_hours_ok <wert> — LLM_GATEWAY_KEEPALIVE_HOURS: 0 (aus) bis 48. Mit einem anderen Wert startete der Dienst kern nicht (kern/src/config.ts).
+keepalive_hours_ok() { [[ "$1" =~ ^[0-9]{1,2}$ ]] && [ "$1" -le 48 ]; }
+
 # _ingress_uuid <key> <seed> -> UUID (Version-4-Form), deterministisch je Instanz aus sha256(key:seed). Fuer die
 #   telegramTrigger-ids (s. deploy_workflows): stabil ueber Deploys (Fingerprint/Only-changed), aber ohne den
 #   Instanz-Schluessel nicht aus dem oeffentlichen Repo ableitbar. printf ist ein Builtin -> der Schluessel steht in
@@ -1315,12 +1326,6 @@ _pkg_dir() {
     printf '%s' "${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}/packages"
   fi
 }
-# thinking_workflow_id -> Workflow-ID der frueheren "Bot denkt nach"-Schleife in n8n (core.sub_show_thinking, retired_workflows), leer ohne
-#   Baum. Beim Update laeuft sie dort noch und zaehlt beim Abwarten nie mit: Sie laeuft rein kosmetisch Minuten lang, auch waehrend einer
-#   offenen Karte, ein Abbruch schadet nicht (upgrade_guard.sh _upg_drain).
-thinking_workflow_id() {
-  jq -r '.retired_workflows.list[]? | select(.name == "core.sub_show_thinking") | .id' "$(_pkg_dir)/core/manifest.json" 2>/dev/null || true
-}
 # --- Owner per Telegram erreichen (best-effort; Backup-Off-Site + "Update wartet") -----------------
 # owner_tg_token -> Bot-Token auf stdout (Prozess-Env, sonst core.env), leer = keins. Immer rc 0 (set -e-sicher in $(…)).
 owner_tg_token() {
@@ -1329,11 +1334,33 @@ owner_tg_token() {
   printf '%s' "$t"
   return 0
 }
-# owner_tg_chat_id -> die gepairte Owner-chat_id auf stdout, leer = unbekannt/ungepairt. Braucht _resolve_owner_chat_id
-#   (deploy_workflows.sh) + N8N_DB_NAME. Immer rc 0.
+# _resolve_owner_chat_id  — reale Owner-chat_id (DB nach dem Pairing, sonst OWNER_CHAT_ID-env, sonst '0').
+_resolve_owner_chat_id() {
+  local v
+  v="$(_owner_chat_id_db)"
+  [ -n "$v" ] || v="${OWNER_CHAT_ID:-}"
+  printf '%s' "$v" | grep -qE '^[0-9]+$' || v='0'
+  printf '%s' "$v"
+}
+
+# owner_tg_silent -> true|false fuer disable_notification: ausserhalb des Erinnerungs-Fensters kommt jede ungefragte Meldung ohne Ton
+#   (docs/reference/ui.md Regel 23). Quelle core.fn_in_reminder_window; antwortet die DB nicht (Ausfall, mitten im Rueckweg), zaehlt
+#   die Uhr des Haushalts mit dem Standard-Fenster 10-20, damit ein Ausfall am Tag hoerbar bleibt. Immer rc 0.
+owner_tg_silent() {
+  local in='' tz h
+  if declare -F pg_su_psql >/dev/null; then
+    in="$(pg_su_psql -X -tA -d "${N8N_DB_NAME:-}" -c 'SELECT core.fn_in_reminder_window();' 2>/dev/null </dev/null || true)"
+  fi
+  case "$in" in t) printf false; return 0 ;; f) printf true; return 0 ;; esac
+  tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"
+  h="$(TZ="${tz:-Europe/Berlin}" date +%H)"
+  if [ "$((10#$h))" -ge 10 ] && [ "$((10#$h))" -lt 20 ]; then printf false; else printf true; fi
+  return 0
+}
+
+# owner_tg_chat_id -> die gepairte Owner-chat_id auf stdout, leer = unbekannt/ungepairt. Braucht N8N_DB_NAME. Immer rc 0.
 owner_tg_chat_id() {
-  local c=''
-  if declare -F _resolve_owner_chat_id >/dev/null; then c="$(_resolve_owner_chat_id 2>/dev/null || true)"; fi
+  local c; c="$(_resolve_owner_chat_id 2>/dev/null || true)"
   case "$c" in '' | 0 | *[!0-9]*) c='' ;; esac
   printf '%s' "$c"
   return 0
@@ -1396,6 +1423,34 @@ normalize_domain() {
   printf '%s' "$d"
 }
 
+# public_url -> die Internet-Adresse mit Schluss-Slash aus DOMAIN (Umgebung vor core.env); leer = keine. Nie als WEBHOOK_URL in core.env: Der
+#   n8n-Container liest core.env nach n8n.env, nach Rueckweg und Domain-Wechsel gaelte dort sonst die alte Adresse.
+public_url() {
+  local d; d="$(normalize_domain "${DOMAIN:-$(read_env_value "$(lifeagents_env_file core)" DOMAIN || true)}")"
+  if [ -n "$d" ]; then printf 'https://%s/' "$d"
+  # Entwicklung ohne echte Adresse: Der Uebersicht-Knopf verlangt https, sonst bliebe er ungeprueft. RFC-2606-Platzhalter, nie echte Zustellung.
+  elif [ "${PROFILE:-$(_install_profile)}" != release ]; then printf 'https://example.com/'; fi
+}
+# public_url_applied -> die zuletzt eingespielte Adresse: der Merker, oder WEBHOOK_URL aus n8n.env, wenn die juenger ist. Das ist sie auf Geraeten
+#   ohne Merker und nach einem Rueckweg, bei dem eine Version ohne Merker die Domain gewechselt hat.
+_public_url_marker() { printf '%s/public-url' "$LIFEAGENTS_DIR"; }
+public_url_applied() {
+  local m n="${N8N_ENV_FILE:-/etc/n8n/n8n.env}"; m="$(_public_url_marker)"
+  if [ "$n" -nt "$m" ]; then read_env_value "$n" WEBHOOK_URL || true
+  elif [ -r "$m" ]; then head -n1 "$m"; fi
+}
+# public_url_changed -> 0, wenn dieser Lauf eine andere Adresse einspielt als der letzte. Vor prepare_n8n_env, danach public_url_mark.
+public_url_changed() {
+  local a b; a="$(public_url_applied)"; b="$(public_url)"
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ]
+}
+public_url_mark() {
+  local c; c="$(lifeagents_env_file core)"
+  # In der Entwicklung speichert niemand --domain; Knopf und doctor laufen spaeter ohne diese Umgebung.
+  [ -z "${DOMAIN:-}" ] || [ "$(read_env_value "$c" DOMAIN || true)" = "$DOMAIN" ] || env_upsert "$c" DOMAIN "$DOMAIN"
+  public_url | write_if_changed "$(_public_url_marker)" 0640 "root:${N8N_USER:-n8n}" || true
+}
+
 # domain_problem <domain> -> leer = gueltig, sonst der Grund im Klartext (eine Quelle fuer _validate_domain, die Meldung
 #   im Prompt und den Abbruch bei vorgegebener DOMAIN). Erwartet einen normalisierten Wert. Immer rc 0.
 domain_problem() {
@@ -1416,7 +1471,7 @@ is_router_myfritz_name() { printf '%s' "$1" | grep -qiE '^[^.]+\.myfritz\.net$';
 # Telegram stellt nur ueber IPv4 zu; Handy und Laptop oeffnen Seiten unter der Domain direkt und nehmen oft IPv6. Ein
 # falscher AAAA-Eintrag (MyFRITZ!-Adresse der Box = die Box selbst) faellt deshalb im Chat nie auf. Gemessen wird das
 # Ergebnis, nicht die IP (der Proxy kann auf einem anderen Rechner laufen): je Adressfamilie dieselbe Anfrage ueber
-# die Domain (--resolve auf die DNS-Adresse) und direkt an dieses n8n, Status + Body muessen gleich sein. Nie
+# die Domain (--resolve auf die DNS-Adresse) und direkt an diesen Rechner, Status + Body muessen gleich sein. Nie
 # blockierend (keine harte Sperre).
 
 # dns_first_addr <host> <4|6> -> erste Adresse der Familie aus dem DNS, an /etc/hosts VORBEI (node/c-ares): Ein Eintrag
@@ -1436,8 +1491,8 @@ url_port() {
 }
 
 # http_fp <url> [curl-args...] -> "<status>|<sha256 des Body>|<1 = FRITZ!Box-Seite, sonst 0>|<curl-rc>" — der eine
-#   Fingerabdruck fuer „ist die Anfrage bei diesem n8n gelandet?“ (Geraete-Check, Bestaetigungs-Route): dieselbe Anfrage
-#   direkt an n8n und ueber die Domain, die ersten beiden Felder muessen gleich sein. Die URL geht nur ueber die
+#   Fingerabdruck fuer „ist die Anfrage bei diesem Rechner gelandet?“ (Geraete-Check, Bestaetigungs-Route): dieselbe Anfrage
+#   direkt an 127.0.0.1 und ueber die Domain, die ersten beiden Felder muessen gleich sein. Die URL geht nur ueber die
 #   curl-Config auf stdin, nie ins argv (der App-Pfad ist je Instanz geheim, provisioning/CLAUDE.md).
 http_fp() {
   local url="$1" out rc=0 code body; shift
@@ -1448,9 +1503,9 @@ http_fp() {
 }
 
 # reach_probe_ip <base> <path> <ip> -> ok | fritz | cert | down | other:<status> | nolocal. <base> = http(s)://host[:port]
-#   (Port aus dem Schema, sonst der angegebene), <path> beginnt mit /. Vergleich mit derselben Anfrage an dieses n8n
+#   (Port aus dem Schema, sonst der angegebene), <path> beginnt mit /. Vergleich mit derselben Anfrage an diesen Rechner
 #   (${N8N_URL}, sonst 127.0.0.1:N8N_PORT). cert nur bei curl-rc 60 (falscher Name, abgelaufen und selbstsigniert enden
-#   alle so; 51 gibt es seit curl 7.62 nicht mehr). nolocal = das lokale n8n antwortet selbst nicht (kein Befund).
+#   alle so; 51 gibt es seit curl 7.62 nicht mehr). nolocal = der Rechner antwortet selbst nicht (kein Befund).
 reach_probe_ip() {
   local base="${1%/}" path="$2" ip="$3" host port ref res
   host="$(url_host "$base")"; port="$(url_port "$base")"

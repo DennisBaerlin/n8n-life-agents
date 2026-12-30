@@ -340,6 +340,10 @@ BEGIN
   r := finance.fn_delete_real_estate('{"real_estate_name":"__mr_wohnung__"}'::jsonb);
   IF (r->>'ok')::boolean IS DISTINCT FROM false OR (r->>'reserve_count')::int IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'FAIL [F1 geschlossen blockiert]: %', r; END IF;
+  -- eine abgebrochene Ruecklage zaehlt nicht als vorhanden: die Karte sagt wieder, dass eine fehlt
+  IF NOT finance.fn_maintenance_card_lines((SELECT id FROM finance.real_estate WHERE name = '__mr_wohnung__'))
+         @? '$[*] ? (@.value == "finance.note.maintenance_reserve_missing")' THEN
+    RAISE EXCEPTION 'FAIL [F1 Karte nach Abbruch]'; END IF;
   -- Verkauf: Hinweis auf die laufende Ruecklage
   r := finance.fn_sell_real_estate(jsonb_build_object('real_estate_name','__mr_haus__','proceeds_account_id',v_giro,
          'sale_date',core.fn_today()::text,'sale_price',300000));
@@ -349,6 +353,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM finance.maintenance_reserve_status
                  WHERE real_estate_name = '__mr_haus__' AND property_status = 'sold' AND running_monthly_eur = 180) THEN
     RAISE EXCEPTION 'FAIL [F2 verkauft in Status-View]'; END IF;
+  -- fuer ein verkauftes Haus empfiehlt die Karte keine Ruecklage mehr
+  IF finance.fn_maintenance_card_lines((SELECT id FROM finance.real_estate WHERE name = '__mr_haus__')) IS DISTINCT FROM '[]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [F2 Karte nach Verkauf]'; END IF;
   -- ohne Ruecklage: Loeschen geht wie bisher
   r := finance.fn_delete_real_estate('{"real_estate_name":"__mr_grund__"}'::jsonb);
   IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [F3 Loeschen ohne Ruecklage]: %', r; END IF;

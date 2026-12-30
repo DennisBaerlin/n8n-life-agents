@@ -210,7 +210,7 @@ _doctor_compose_backup_tick() {
 _doctor_compose_tunnel() {
   [ "$(reach_mode)" = tunnel ] || return 0
   local hint tries="${DOCTOR_TS_TRIES:-8}" txt
-  hint="$(rt_master_cli_hint)"
+  hint="$(rt_master_cli_hint tty)"
   if ! rt_edge_active tailscale; then
     _red "Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; $(rt_edge_logs_hint tailscale))"
     return 0

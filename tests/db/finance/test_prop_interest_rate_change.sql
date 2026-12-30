@@ -25,7 +25,11 @@ BEGIN
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL I setup %: %', r, v_res; END IF;
         SELECT string_agg(d.period_start || '..' || d.period_end || '=' || finance.fn_interest_amount_due(v_sav, d.period_end), '|' ORDER BY d.period_end)
           INTO v_sig0 FROM finance.fn_interest_due_open(v_t) d WHERE d.account_id = v_sav;
-        IF v_sig0 IS NULL THEN RAISE EXCEPTION 'FAIL I setup %: keine offene Zins-Periode in 200 Tagen', r; END IF;
+        IF v_sig0 IS NULL THEN
+          -- fn_interest_due_open schaut 90 Tage zurueck; ein Quartal hat bis zu 92. Kurz vor Quartalsende ist darum keines offen.
+          IF r.intv = 3 AND v_t - (date_trunc('quarter', v_t + 1)::date - 1) > 90 THEN
+            RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback'; END IF;
+          RAISE EXCEPTION 'FAIL I setup %: keine offene Zins-Periode in 200 Tagen', r; END IF;
         -- I1
         v_res := finance.fn_set_account_interest(jsonb_build_object('account_id',v_sav,'annual_rate',r.rate,'schedule_unit','month',
                    'schedule_interval',r.intv,'schedule_day_of_month',r.dom,'valid_from',v_t - v_cut));

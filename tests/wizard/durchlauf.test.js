@@ -504,6 +504,10 @@ test('Sprache: Antippen stellt die Einrichtung sofort um, die Auswahl bleibt in 
     // Bildtexte (t.art) ausgenommen: sie nennen die FritzBox-Beschriftung „HTTP-Server“ wörtlich
     assert.ok(!JSON.stringify(Object.assign({}, p, { t: Object.assign({}, p.t, { art: null }) })).includes('Server'), 'App-Weg: Rechner/computer, nie Server');
     assert.equal((await answer(w, 'h:OWNER_FIRST_NAME', '')).json.error, 'Something is still missing here.');
+    // Zurück von einer späteren Seite: Auch eine schon beantwortete Sprache lässt sich noch wechseln.
+    await expectOk(await post(w, '/api/back', {}));
+    r = await post(w, '/api/lang', { lang: 'de' });
+    assert.deepEqual([r.json.page.lang, r.json.page.value], ['de', 'de'], 'die angetippte Sprache ist markiert, nicht die alte Antwort');
   } finally { await w.stop(); }
 });
 

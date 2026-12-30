@@ -50,7 +50,7 @@ test('Anfrage: ein Aufruf mit Anweisung und Datei, Schlüssel nur in der Kopfzei
     assert.deepEqual(s.loaded, ['v1']);
     assert.deepEqual(s.calls, [{
       url: `https://${HOST}/v1beta/models/gemini-3.5-flash-lite:generateContent`, headers: { 'x-goog-api-key': KEY }, timeoutMs: 60_000, signal: never,
-      json: { contents: [{ role: 'user', parts: [{ text: 'Generate a transcript of the speech.' }, { inlineData: { mimeType: sent, data: AUDIO.toString('base64') } }] }] },
+      json: { contents: [{ role: 'user', parts: [{ text: 'Generate a transcript of the speech, in the language spoken. If the recording contains no intelligible speech, answer with exactly <noise> and nothing else. Never invent words.' }, { inlineData: { mimeType: sent, data: AUDIO.toString('base64') } }] }] },
     }]);
   }
 });
@@ -63,6 +63,8 @@ test('Antwort: Text zusammengesetzt, ohne Gedanken und gekürzt; leer ist kein A
     [says(' \n'), EMPTY], [parts({ text: 'nur gedacht', thought: true }), EMPTY], [parts(), EMPTY], [{ body: { candidates: [{ content: { role: 'model' } }] } }, EMPTY],
     [{ body: { candidates: [{ finishReason: 'STOP' }] } }, EMPTY], [{ body: { candidates: [] } }, EMPTY], [{ body: {} }, EMPTY],
     [{ body: { promptFeedback: { blockReason: 'SAFETY' }, candidates: [{ content: { parts: [{ text: 'halb' }] } }] } }, EMPTY],
+    // Aufnahmen ohne Sprache gibt Google nur als Kennzeichen zurück (gemessen); neben Worten bleibt es stehen.
+    [says('<noise>'), EMPTY], [says('<noise>\n[noise]'), EMPTY], [says('<noise> Hallo'), { ok: true, text: '<noise> Hallo' }],
     // ic36
     [{ status: 404, body: { error: { message: 'geheim' } } }, unavailable('provider_error')], [{ ...says('x'), status: 500 } as Answer, unavailable('provider_error')],
     [new KernError('http', 'http_timeout'), unavailable('provider_error')], [new KernError('http', 'http_invalid_json'), unavailable('provider_error')],

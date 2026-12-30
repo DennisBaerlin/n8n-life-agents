@@ -2127,8 +2127,8 @@ lifeagents backup <verb> — Backup/Restore der Nutzerdaten (verschluesselt, pak
                            Verschluesseltes Backup der Nutzerdaten schreiben (Default:
                            ./lifeagents-backup-<ts>-k<schlüssel-id>-v<version>.nla.enc; ist [pfad] ein
                            Ordner, kommt die Datei mit diesem Namen hinein).
-                           Sichert NUR echte Nutzerdaten (Finanzen/Profil/Trigger/Plaene/Onboarding) via pg_dump —
-                           NICHT Code/Geheimnisse (die stellt der Installer wieder her).
+                           Sichert die Nutzerdaten (Finanzen/Profil/Trigger/Pläne/Onboarding) und die Zugänge der Module,
+                           NICHT das Programm (bringt der Installer mit) und NICHT Bot- und Anthropic-Schlüssel (neu eingeben).
                            --notify-telegram legt die fertige .nla.enc zusätzlich in die angeheftete Kopie-Nachricht
                            im Owner-Telegram-Chat (tauscht die Datei darin aus, keine neue Nachricht; gilt auch bei
                            ausgeschalteter Kopie, dann ohne Knopf und nicht angeheftet; best-effort: schlaegt der Versand fehl, bleibt das

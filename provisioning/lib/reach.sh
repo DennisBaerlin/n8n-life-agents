@@ -685,7 +685,7 @@ reach_lan_doctor() {
     if [ -e "$REACH_CONF_DIR/ports-busy" ]; then
       printf 'warn\tFritzBox-Weg: Port 80/443 ist auf diesem Rechner belegt, wan wurde nicht gestartet — Empfehlung: der Tunnel\n'
     else
-      printf 'red\tFritzBox-Weg: der Container wan läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; %s)\n' "$(rt_edge_logs_hint wan)"
+      printf 'red\tFritzBox-Weg: der Container wan läuft nicht — die Übersicht lädt nicht (den Rechner neu starten; %s)\n' "$(rt_edge_logs_hint wan)"
     fi
     return 0
   fi

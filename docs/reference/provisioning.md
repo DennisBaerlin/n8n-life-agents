@@ -4,12 +4,12 @@ On-demand lesen; **keine Regeln** (die stehen in `provisioning/CLAUDE.md`). Hier
 
 ## Umgebung und Zeitzone
 
-- **Eigene Overrides gehören nach `/etc/lifeagents/core.env`**, nie nach `n8n.env`: die rendert jeder Lauf neu. Der n8n-Container liest `core.env` danach, ihr Eintrag gewinnt (`compose.yml`), und `env_upsert` lässt fremde Zeilen stehen.
-- **Datenbank-Zugang** (`DB_POSTGRESDB_DATABASE`, `_USER`, `_PASSWORD`) steht gleich in `core.env` und `n8n.env`. Gelesen wird er nur über `db_env_value` (erst `core.env`); fehlt eine Datei, füllt sie der nächste Lauf aus der anderen. Von Hand geändert wird er nie: `install_postgres` setzt das Passwort der Rolle bei jedem Lauf auf den Wert aus `core.env`.
+- **Eigene Overrides gehören nach `/etc/lifeagents/core.env`:** `env_upsert` lässt fremde Zeilen dort stehen. `kern.env` schreibt der Installer daraus neu und übernimmt nur Namen, die er kennt (`_kern_env_build`). Eine `n8n.env` haben nur Geräte aus der Zeit mit n8n; sie wird nur noch gelesen und bleibt für den Rückweg unverändert.
+- **Datenbank-Zugang** (`DB_POSTGRESDB_DATABASE`, `_USER`, `_PASSWORD`) steht in `core.env`. Gelesen wird er nur über `db_env_value` (erst `core.env`, dann eine alte `n8n.env`); steht er nur dort, übernimmt ihn der nächste Lauf nach `core.env` (`prepare_db_access`). Von Hand geändert wird er nie: `install_postgres` setzt das Passwort der Rolle bei jedem Lauf auf den Wert aus `core.env`.
 - **Internet-Adresse:** `public_url` rechnet sie aus `DOMAIN`. Was zuletzt eingespielt wurde, steht in `/etc/lifeagents/public-url` (`public_url_applied`); daran erkennt ein Lauf den Wechsel und die Vorprüfung die eigene, noch alte Adresse bei Telegram.
 - **`core.env` wird gelesen, nie gesourct:** Zeilen sind roh `KEY=wert`. Ein Wert wie `OWNER_LAST_NAME=Mustermann Test` bricht ein `. core.env` mit „Test: not found“. Ad hoc: `read_env_value /etc/lifeagents/core.env <KEY>`.
 - **`_owner_psql` braucht `N8N_DB_NAME`** (`lifeagents_db_name`): Sonst verbindet es mit der Standard-Datenbank und findet kein `agent`-Schema.
-- **Haushalts-Zeitzone:** `HOUSEHOLD_TIMEZONE` speist den Dienst kern (Zeitpläne), n8n (`GENERIC_TIMEZONE`) und die Sitzungs-Zeitzone der App-DB (`apply_db_timezone`: `CURRENT_DATE`, `::date`, `core.fn_today()`). `ALTER DATABASE` statt `ALTER ROLE`, weil die Werkzeug-Credential dieselbe Rolle nutzt wie n8n; n8n verträgt es, seine Zeitspalten sind `timestamptz`. Ein Bestand ohne Eintrag stellt beim Update auf Berlin um (Owner-Entscheid).
+- **Haushalts-Zeitzone:** `HOUSEHOLD_TIMEZONE` speist den Dienst kern (Zeitpläne) und die Sitzungs-Zeitzone der App-DB (`apply_db_timezone`: `CURRENT_DATE`, `::date`, `core.fn_today()`). `ALTER DATABASE` statt `ALTER ROLE`, weil die Werkzeug-Credential dieselbe Rolle nutzt wie n8n; n8n verträgt es, seine Zeitspalten sind `timestamptz`. Ein Bestand ohne Eintrag stellt beim Update auf Berlin um (Owner-Entscheid).
 
 ## Workflows, Zugänge, Seed
 
@@ -33,6 +33,7 @@ Muster: debconf (erst alle Fragen, dann ruhig installieren), Coolify-Installer u
 ## Release-Ingress
 
 - Von außen offen ist nur die Liste `LA_PUBLIC_PATHS` (`lib/common.sh`), nie `/webhook-test/*`. Gebraucht wird davon nur noch die Übersicht unter `/webhook/*`: Tipps auf Karten kommen mit dem Abruf bei Telegram herein. Die beiden `/webhook-waiting`-Pfade bleiben für den Rückweg auf eine Version, die in n8n bestätigt.
+- **Speicher der Caddy-Container** (`edge`, `wan`, `lan`, je 128 MB): Voll werden sie durch ungelesene Daten im Kernel, nicht durch Caddy. Darum ein kleines Empfangsfenster (`net.ipv4.tcp_rmem`, höchstens 128 KB je Leitung). Zusätzlich nimmt :8088 höchstens 66 KiB je Anfrage an; ohne Längenangabe hilft diese Grenze kaum, bei falschem Pfad dann gar nicht. Gemessen mit 20 Leitungen zu 20 MB ohne Längenangabe: vorher Abbruch bei 128 MB, nachher 25 MB; mit 200 Leitungen bis 86 MB. Unbegrenzt viele Leitungen hält auch das nicht aus.
 - **Geräte-Erreichbarkeit** (`reach_family`/`reach_assess`) vergleicht Antworten statt IPs. Bei uns anders: keine harte Sperre wie Nextcloud AIO, weil der Chat auch ohne Weg nach außen läuft; kein Vergleich „AAAA = eigene IPv6“ wie Mailcow, weil der Proxy auf einem anderen Rechner laufen kann. Ein IPv4-Fehlschlag kann Hairpin-NAT sein; das lässt sich vom Rechner aus nicht unterscheiden, darum nennt der Hinweis die Probe am Handy ohne WLAN.
 - **Domain:** Jeder Eingabeweg geht durch `normalize_domain`; `domain_problem` ist die eine Regel samt Klartext-Grund.
 
@@ -207,7 +208,7 @@ Jeder Einstieg (Start-App, `setup.sh`, CI, Test-Substrat) startet, prüft und en
 
 - **Update = Wechsel des master-Images** (`lib/master_swap.sh`): Der master kann sich nicht selbst ersetzen, darum übernimmt ein kurzlebiger Helfer aus dem alten Image. Ein Abbruch während der Einrichtung wird nie still wiederholt.
 - **Entfernen** nur über den Kern (`stack uninstall [--delete-data]`), im master wäre es Selbst-Abbau. Alle Compose-Profile müssen aktiv sein: Container wie `tailscale` oder `wan` sind für Compose keine Waisen und blieben sonst stehen. Abbilder, die beim allerersten `up` schon auf dem Rechner lagen (`core-foreign-images`), bleiben; ohne diese Liste bleibt jedes Abbild.
-- **Pod-Dienste laufen, erreichen sich aber nicht:** Der `anchor` wurde einzeln mit `docker restart` neu gestartet, die übrigen Container hängen am alten Namensraum. Abhilfe: `docker compose -p <projekt> restart anchor`, das zieht sie nach.
+- **Pod-Dienste laufen, erreichen sich aber nicht:** Der `anchor` wurde einzeln mit `docker restart` neu gestartet, die übrigen Container hängen am alten Namensraum. Abhilfe: den Rechner neu starten oder den Befehl aus `doctor` nehmen (`docker restart` mit genau diesen Containern). Nicht `docker compose restart anchor`: Das startet auch angehaltene Container wie ein altes n8n. `stack start` hilft nicht, es fasst laufende Container nicht an.
 - **FritzBox-Weg, Messung über die Adresse des Rechners** (`reach_lan_doctor`): Nach einem Docker-Neustart kann 127.0.0.1 antworten, während Heimnetz und Internet nicht durchkommen. Auf Docker Desktop kennt der Container die Adresse im Heimnetz nur aus den Hinweisen der Start-App; ohne sie misst er die Port-Weiterleitung von Docker statt der Netzkarte.
 
 ### Dienst kern

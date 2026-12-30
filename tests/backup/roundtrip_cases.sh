@@ -32,7 +32,7 @@ case "${1:-}" in
   seed)
     "$CLI" config set cron_enable learn_context true >/dev/null 2>&1 && pass seed.einstellung || fail seed.einstellung "config set"
     "$CLI" config set general reminders_from 9 >/dev/null 2>&1 || true
-    owner="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER 2>/dev/null || true)"
+    owner="$(db_env_value DB_POSTGRESDB_USER || true)"
     sql "DROP TABLE IF EXISTS ${MEM}; SET ROLE ${owner};
          CREATE TABLE ${MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); RESET ROLE;
          INSERT INTO ${MEM} (session_id, message) SELECT 'rt-' || g, jsonb_build_object('type', 'human', 'data', jsonb_build_object('content', 'Erfundene Frage ' || g)) FROM generate_series(1, 4) g;

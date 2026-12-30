@@ -97,7 +97,7 @@ $Gates = [ordered]@{
     backup_7      = @{ Min = 3.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '7' } }
     backup_8      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }   # Min geschaetzt (eine volle Wiederherstellung), nach dem ersten Lauf messen
     backup_10     = @{ Min = 4.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '10' } }   # Min geschaetzt (zwei volle Wiederherstellungen), nach dem ersten Lauf messen
-    n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das installierte n8n (nur Container)
+    n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das n8n aus compose.yml (eigener Container)
     bot_menu      = @{ Min = 0.8; Script = 'scripts\dev\bot_menu_test.ps1' }
     bot_profile_photo = @{ Min = 0.2; Script = 'scripts\dev\bot_profile_photo_test.ps1' }   # Bot-Profilbild gegen Mock-Telegram (nur Container)
     app_endpoint  = @{ Min = 0.1; Script = 'scripts\dev\app_endpoint_test.ps1' }   # Mini-App-Eingang (HTTP, initData, CORS)

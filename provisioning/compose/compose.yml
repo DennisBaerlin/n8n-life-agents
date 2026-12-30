@@ -46,6 +46,11 @@ x-images:
 x-labels: &labels
   io.lifeagents.install: ${LA_PROJECT:-lifeagents}
 
+# Empfangsfenster der Caddy-Container (edge, wan, lan). Ungelesene Daten einer Leitung zaehlen zu deren mem_limit, und Linux waechst bis 32 MB je
+# Leitung: Zwanzig grosse Anfragen beendeten den Rand, auch auf falschem Pfad. Die Groessengrenze an :8088 allein hilft nur bei Anfragen mit Laengenangabe.
+x-small-window: &small_window
+  net.ipv4.tcp_rmem: "4096 65536 131072"
+
 x-pod: &pod
   network_mode: "service:anchor"
   restart: unless-stopped
@@ -53,7 +58,7 @@ x-pod: &pod
   depends_on:
     anchor:
       condition: service_started
-      restart: true   # wirkt nur bei `docker compose restart anchor`, nicht bei `docker restart` (doctor prueft den Namensraum: _doctor_compose_pod)
+      restart: true   # nur bei Aufrufen ueber Compose, nicht bei `docker restart` (_doctor_compose_pod). Nie `compose restart anchor`: Das startet auch angehaltene Reste (n8n)
 
 services:
   anchor:
@@ -199,7 +204,7 @@ services:
         restart: true
       postgres:
         condition: service_healthy
-    # Ohne kern.env warten statt enden: sonst liefe er in einer Neustart-Schleife, und „Neu starten“ meldete start_failed fuer alle.
+    # Ohne kern.env warten statt enden: sonst liefe er in einer Neustart-Schleife, und `stack start` meldete start_failed fuer alle.
     entrypoint:
       - sh
       - -c
@@ -304,6 +309,7 @@ services:
     restart: unless-stopped
     labels: *labels
     mem_limit: 128m
+    sysctls: *small_window
     depends_on: [anchor]
     networks: [internal, edge_public]
     ports:
@@ -323,7 +329,7 @@ services:
     #         uebernimmt eine geaenderte Fassung binnen 5 s per `caddy run --watch` (geht auch mit `admin off`, Probe) —
     #         ohne Neustart, denn ein Neustart von edge risse den Namensraum von tailscale ab. Vor der Installation ist der
     #         Baustein leer: :8088 antwortet dann ueberall 404. trusted_proxies: Funnel und wan setzen X-Forwarded-For
-    #         selbst, der Dienst dahinter sieht so den echten Absender.
+    #         selbst, der Dienst dahinter sieht so den echten Absender. request_body: knapp ueber den 64 KiB des Dienstes (kern/src/app.ts).
     volumes:
       - reach_conf:/reach:ro
     environment:
@@ -346,6 +352,9 @@ services:
           reverse_proxy anchor:8091
         }
         :8088 {
+          request_body {
+            max_size 66KiB
+          }
           import /tmp/public.caddy
           handle {
             respond "Not Found" 404
@@ -404,6 +413,7 @@ services:
     restart: unless-stopped
     labels: *labels
     mem_limit: 128m
+    sysctls: *small_window
     depends_on: [edge]
     networks: [edge_public]
     ports:
@@ -444,6 +454,7 @@ services:
     restart: unless-stopped
     labels: *labels
     mem_limit: 128m
+    sysctls: *small_window
     depends_on: [edge]
     networks: [edge_public]
     ports:

@@ -69,8 +69,8 @@ $lib = '/usr/local/lib/lifeagents'
 $sh = @"
 set -e
 export LIFEAGENTS_LIB=$lib REPO_ROOT=$lib DB_SUPERUSER=postgres LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:$MockPort
-N8N_DB_NAME=`$(grep -E '^DB_POSTGRESDB_DATABASE=' /etc/n8n/n8n.env | tail -n1 | cut -d= -f2); export N8N_DB_NAME
 . $lib/provisioning/lib/common.sh
+lifeagents_db_name >/dev/null; export N8N_DB_NAME
 . $lib/provisioning/lib/telegram_cli.sh
 _set_bot_command_menus mock-token
 "@

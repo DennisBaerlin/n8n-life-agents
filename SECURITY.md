@@ -21,7 +21,7 @@ The supported version is the current `main` branch. PostgreSQL is pinned to
 started; its stopped container and its tables, including the encrypted credential store, may remain on updated
 installations.
 
-Highest-value areas: anything touching credentials, the Telegram ingress (reverse proxy / webhook routes),
+Highest-value areas: anything touching credentials, the ways in (Telegram messages, edge proxy and its public paths),
 the HITL approval gate, the PostgreSQL roles and `fn_*` write path, the service `kern` (model calls, overview app), and the
 provisioning / multi-user bootstrap.
 

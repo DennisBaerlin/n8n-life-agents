@@ -3,7 +3,8 @@
 # Zustandsdatei (scripts/lib/n8ntest_state_file.ps1).
 # Ablauf: master-Abbild aus dem Arbeitsstand bauen -> `stack up` ueber den Kern -> Antwort-Datei mit dem Code des Fragebogens
 # (tests/wizard/render_ci_answers.js --profile dev + TEST_*-Werte aus .env) -> `stack install -- --profile dev --packages …`
-# -> Bruecke -> Bereitschaft (Datenbank, master, Dienst kern, n8n nur ohne KERN_APP "on" in compose.yml) -> Zustandsdatei
+# -> Bruecke -> Dienst kern gegen die Attrappen -> Bereitschaft (Datenbank, master, Dienst kern samt Uebersicht; ohne KERN_APP "on" in
+# compose.yml stattdessen n8n) -> Zustandsdatei
 # (runtime=compose). Nach einer kalten Installation ein Schnappschuss der Daten-Volumes; -Reset spielt ihn zurueck (rund 30 s statt einer Installation), wenn sein Schluessel noch passt (Abbild,
 # Antwort-Datei, compose.yml), sonst kalt neu. Bausteine, Etiketten-Vertrag und Abbau-Regeln: scripts/lib/test_stack.ps1.
 #
@@ -266,10 +267,12 @@ if ($mode -eq 'cold') {
 
 Start-TestStackBridge -Names $Names -Ports $Ports -RepoRoot $RepoRoot
 $needsN8n = Test-TestStackNeedsN8n $composeText
-Wait-TestStackReady $Names $(if ($needsN8n) { $N8nUrl })
-if (-not $needsN8n -and (Invoke-Native docker @('exec', $Names.Master, 'test', '-s', '/kern/kern.env')).Code -ne 0) {
-    Write-Warning 'Dienst kern ist nicht eingerichtet (kern.env fehlt): keine Uebersicht, kein Bot, bis Start-TestKern oder die Installation ihn einrichtet.'
+if (-not $needsN8n) {
+    # Mit echtem Modell nur Start-TestKern: Ein Dienst im Leerlauf mit echtem Schluessel koennte Geld ausgeben.
+    if ($llm.Real) { Write-Warning 'Echte KI: Der Dienst kern bleibt aus (keine Uebersicht, kein Bot), bis Start-TestKern ihn einrichtet.' }
+    else { Write-Step 'Dienst kern einrichten (Uebersicht, Bot gegen die Attrappen) ...'; Enable-ShippedKern -Container $Names.Master -RepoRoot $RepoRoot }
 }
+Wait-TestStackReady $Names $(if ($needsN8n) { $N8nUrl })
 $apiKey = Get-TestStackApiKey $Names
 if (-not $apiKey -and $needsN8n) { Write-Warning "Kein N8N_API_KEY in /etc/lifeagents/core.env von $($Names.Master) - die Treiber koennen die REST-API nicht nutzen." }
 $cid = ((Invoke-Native docker @('inspect', '-f', '{{.Id}}', $Names.Master)).Output -join '').Trim()

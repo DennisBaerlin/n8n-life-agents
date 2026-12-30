@@ -402,6 +402,16 @@ grep -q 'auto_https off' <<<"$CYL" && pass C_lan_no_tls || fail C_lan_no_tls "la
 grep -q 'reverse_proxy edge:8088' "$CY" && ! grep -qE 'reverse_proxy edge:(8080|8081)' "$CY" && pass C_wan_only_public || fail C_wan_only_public "wan muss nur an edge:8088"
 grep -q "REACH_PUBLIC_TARGET='http://127.0.0.1:8088'" "$ROOT/provisioning/lib/reach.sh" && pass C_funnel_target || fail C_funnel_target "Funnel-Ziel nicht :8088"
 
+# Speicher (128 MB je Caddy): Ohne kleines Empfangsfenster hält der Kernel je Leitung bis 32 MB ungelesene Daten vor, zwanzig große Anfragen beendeten
+# den Rand. Die Größengrenze allein reicht nicht: Ohne Längenangabe hilft sie kaum, bei falschem Pfad dann gar nicht.
+eq C_window_every_caddy "$(grep -c '^    image: \*img_caddy$' "$CY")" "$(grep -c '^    sysctls: \*small_window$' "$CY")"
+win="$(sed -n 's/^  net\.ipv4\.tcp_rmem: "[0-9]* [0-9]* \([0-9]*\)"$/\1/p' "$CY")"
+[ -n "$win" ] && [ "$win" -ge 65536 ] && [ "$win" -le 131072 ] && pass C_window_small || fail C_window_small "groesstes Empfangsfenster '${win}', erwartet 65536 bis 131072"
+# Eine Grenze für den ganzen öffentlichen Eingang, knapp über der des Dienstes: Der sagt selbst, dass etwas zu groß ist.
+pub="$(sed -n '/^        :8088 {$/,/^        }$/p' "$CY")"; lim="$(sed -n '/^          request_body {$/,/^          }$/s/^            max_size \([0-9]*\)KiB$/\1/p' <<<"$pub")"
+kern="$(sed -n 's/^  bodyBytes: \([0-9]*\) \* 1024,$/\1/p' "$ROOT/provisioning/kern/src/app.ts")"
+[ -n "$lim" ] && [ -n "$kern" ] && [ "$lim" -gt "$kern" ] && [ "$lim" -le $((kern + 8)) ] && pass C_body_limit || fail C_body_limit "Rand '${lim}' KiB, Dienst '${kern}' KiB"
+
 # Nur lib/ ohne templates/ (Basis-Image des Test-Substrats) unter set -euo pipefail: das Einlesen darf nicht abbrechen.
 mkdir -p "$W/libonly/lib" && cp "$ROOT/provisioning/lib/"*.sh "$W/libonly/lib/"
 [ "$(bash -c "set -euo pipefail; . '$W/libonly/lib/common.sh'; echo geladen" 2>/dev/null)" = geladen ] \
@@ -628,7 +638,7 @@ out="$(dr E)";     grep -q '^  \[WARN\] FritzBox-Weg.*nicht gemessen' <<<"$out" 
 dt() {   # dt <versuche> <messfolge tailscale: Kennung oder - fuer leer> -> Zeilen zu tailscale + "fail=<n>"
   printf '%s\n' "$2" | tr ' ' '\n' > "$L_SEQ"
   ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
-    LA_PROJECT=t; N8N_PORT=5678; _fail=0; DOCTOR_TS_TRIES="$1"; sleep() { :; }
+    LA_PROJECT=t; LA_COMPOSE_FILE=/c/compose.yml; N8N_PORT=5678; _fail=0; DOCTOR_TS_TRIES="$1"; sleep() { :; }
     rt_container_running() { return 0; }; rt_probe_internal() { [ "$1" = 5678 ]; }
     rt_host_gateway() { printf '172.30.0.1'; }; rt_probe_host() { return 0; }
     rt_edge_active() { [ "$1" = wan ]; }; rt_edge_restart() { :; }; rt_edge_settle() { :; }; rt_edge_logs_hint() { printf 'logs'; }
@@ -645,6 +655,8 @@ dt() {   # dt <versuche> <messfolge tailscale: Kennung oder - fuer leer> -> Zeil
 }
 out="$(dt 1 net:9)";     grep -q '^  \[ OK \] tailscale teilt' <<<"$out" && eq T_ns_same_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_same "$out"
 out="$(dt 1 net:7)";     grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' <<<"$out" && eq T_ns_detached_fail 'fail=1' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_detached "$out"
+# Ein Neustart haelt an der Kennung des alten Rands fest: Nur neu anlegen hilft. Der Befehl laeuft im master, auf dem Rechner fehlen die Werte fuer compose.yml.
+eq T_ns_detached_rat 'docker exec t-master docker compose -p t -f /c/compose.yml up -d --no-deps --force-recreate tailscale' "$(sed -n 's/.*tailscale hängt nicht mehr am Rand.* im Terminal: \(docker .*\)$/\1/p' <<<"$out")"
 out="$(dt 1 -)";         grep -q '^  \[WARN\] tailscale.*nicht gemessen' <<<"$out" && eq T_ns_restarting_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_restarting "$out"
 out="$(dt 3 '- net:9')"; grep -q '^  \[ OK \] tailscale teilt' <<<"$out" && eq T_ns_recovers_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail T_ns_recovers "$out"
 out="$(dt 3 '- net:7')"; grep -q '^  \[FAIL\] tailscale hängt nicht mehr am Rand' <<<"$out" && pass T_ns_detached_after_restart || fail T_ns_detached_after_restart "$out"

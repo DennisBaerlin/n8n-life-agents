@@ -71,14 +71,16 @@ if ($hasMockTg) { Clear-MockTelegramRequests -Container $Container }
 
 # (1) Seite
 $r = Invoke-App GET ''
-if ($null -eq $r -or [int]$r.StatusCode -ne 200) { Fail "GET: Status $([int]$r.StatusCode) (erwartet 200)" }
-else {
-    $html = $Utf8NoBom.GetString($r.RawContentStream.ToArray())
-    if ("$($r.Headers['Content-Type'])" -notmatch '^text/html') { Fail "GET: Content-Type '$($r.Headers['Content-Type'])'" }
-    if ("$($r.Headers['Content-Security-Policy'])" -notmatch 'sandbox') { Fail "GET: kein CSP-sandbox-Header (Sollwert: provisioning/kern/src/app.ts)" }
-    if ($html -notmatch 'function uiRender\(' -or $html.Contains('/*__UI_RENDER_LIB__*/')) { Fail 'GET: Renderer nicht eingesetzt' }
-    if ($failed -eq 0) { Pass 'GET liefert die Seite (text/html, Sandkasten-CSP, Renderer eingesetzt)' }
+if ($null -eq $r -or [int]$r.StatusCode -ne 200) {
+    # Jeder weitere Fall scheiterte nur an derselben Ursache.
+    Fail "GET: $(if ($r) { "Status $([int]$r.StatusCode) statt 200" } else { 'keine Antwort' }) - die Uebersicht laeuft nicht, die uebrigen Faelle entfallen. Dienst ansehen: docker logs $($Container -creplace '-master$')-kern; neu aufsetzen (noetig nach conversation_test, der ihn ausschaltet): .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
+    exit $failed
 }
+$html = $Utf8NoBom.GetString($r.RawContentStream.ToArray())
+if ("$($r.Headers['Content-Type'])" -notmatch '^text/html') { Fail "GET: Content-Type '$($r.Headers['Content-Type'])'" }
+if ("$($r.Headers['Content-Security-Policy'])" -notmatch 'sandbox') { Fail "GET: kein CSP-sandbox-Header (Sollwert: provisioning/kern/src/app.ts)" }
+if ($html -notmatch 'function uiRender\(' -or $html.Contains('/*__UI_RENDER_LIB__*/')) { Fail 'GET: Renderer nicht eingesetzt' }
+if ($failed -eq 0) { Pass 'GET liefert die Seite (text/html, Sandkasten-CSP, Renderer eingesetzt)' }
 
 # (2) Muell
 $r = Invoke-App POST 'das ist kein JSON'
@@ -132,9 +134,10 @@ else {
     #     nicht freigegebener Prefix und ein fremdes Formular ohne gueltige initData aendern nichts. Testkonto wird
     #     danach geloescht, das Pairing auf den Owner allein zurueckgesetzt.
     $partnerUid = [long](@($script:TestSenderUids.Keys | Where-Object { $script:TestSenderUids[$_] -eq 'lena' })[0])
-    $qa = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__app_endpoint_acem__', 'cash', 'EUR', 'active') RETURNING id;")
+    $accounts = 'finance.accounts'
+    $qa = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "INSERT INTO $accounts (name, account_type, currency, status) VALUES ('__app_endpoint_acem__', 'cash', 'EUR', 'active') RETURNING id;")
     $accId = (@($qa.Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '^\d+$' }) | Select-Object -First 1)
-    $emojiOf = { (@((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT COALESCE(emoji, '-') FROM finance.accounts WHERE id = $accId;")).Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1) }
+    $emojiOf = { (@((Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "SELECT COALESCE(emoji, '-') FROM $accounts WHERE id = $accId;")).Output | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1) }
     $act = { param($uid, $emoji, $age = 0) Get-Json (Invoke-App POST (@{ init_data = (New-InitData $uid -AgeSec $age); action = "acem:${accId}:$emoji" } | ConvertTo-Json -Compress)) }
     try {
         if (-not $accId) { Fail 'Aktion: Testkonto nicht angelegt' }
@@ -166,7 +169,10 @@ else {
             else { Pass "Aktion: fremdes Formular ohne gueltige initData abgelehnt ($($j.code))" }
         }
     } finally {
-        if ($accId) { $null = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', "DELETE FROM finance.accounts WHERE id = $accId;") }
+        # Nach Namen, damit auch ein Rest eines abgebrochenen Laufs verschwindet; die Zeile in account_balances legt der Trigger beim Anlegen an.
+        $mine = "(SELECT id FROM $accounts WHERE name = '__app_endpoint_acem__')"
+        $del = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-v', 'ON_ERROR_STOP=1', '-c', "DELETE FROM finance.account_balances WHERE account_id IN $mine; DELETE FROM $accounts WHERE id IN $mine;")
+        if ($del.Code -ne 0) { Fail "Testkonto liess sich nicht loeschen: $($del.Output -join ' | ')" }
         Set-TestSenderPairing -Container $Container -ChatId $owner
     }
 }

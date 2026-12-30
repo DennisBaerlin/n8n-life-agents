@@ -670,6 +670,24 @@ jobs:
           . "$RUNNER_TEMP/core.sh"
           kern_healthy
 
+      - name: doctor's advice re-attaches tailscale after the edge was recreated
+        if: (matrix.reach == 'tunnel') && (matrix.leg != 'noop')
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/core.sh"
+          m="$LA_PROJECT-master"
+          doc() { docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh || true; }
+          # Neu angelegt, nicht nur neu gestartet: Daran scheitert ein blosses `restart tailscale`.
+          docker exec "$m" sh -c 'docker compose -p "$LA_PROJECT" -f "$LA_COMPOSE_FILE" up -d --no-deps --force-recreate edge'
+          front_ready 180
+          out="$(doc)"
+          printf '%s\n' "$out" | grep 'tailscale hängt nicht mehr am Rand'
+          # Genau der Befehl, den doctor nennt, muss reparieren, und er darf nur tailscale anfassen.
+          fix="$(printf '%s\n' "$out" | sed -n 's/.*tailscale hängt nicht mehr am Rand.* im Terminal: \(docker .*\)$/\1/p')"
+          [[ "$fix" =~ ^docker\ exec\ $m\ docker\ compose\ -p\ $LA_PROJECT\ -f\ [^\ ]+\ up\ -d\ --no-deps\ --force-recreate\ tailscale$ ]] || { echo "FAIL doctor nennt keinen brauchbaren Befehl: $fix"; exit 1; }
+          $fix
+          doc | grep 'tailscale teilt den Netz-Namensraum des Rands'
+
       - name: Uninstall with data through the core — only the images it loaded itself go (first run on an empty Docker)
         if: matrix.leg != 'noop'
         run: |
@@ -947,7 +965,7 @@ jobs:
           # Ohne Merkliste (die App hatte keine) bleibt beim Abbau jedes Abbild; genau das prueft der letzte Schritt.
           if vol_cat var_la core-foreign-images 2>/dev/null; then echo "FAIL Merkliste ohne ersten Lauf des Kerns"; exit 1; fi
           if grep -qF "$APP_PW" "$RUNNER_TEMP"/core-*; then echo "FAIL Passwort in der Ausgabe des Kerns"; exit 1; fi
-          # Nur fuer die Rechner-seitigen compose-Aufrufe der folgenden Schritte (restart anchor, Teardown).
+          # Nur fuer die Rechner-seitigen compose-Aufrufe der folgenden Schritte (Teardown).
           echo "LA_PG_SUPERPW=$APP_PW" >> "$GITHUB_ENV"
 
       - name: stack install hands the answers to provision.sh in the master and reports its exit (broken file -> nothing changes)
@@ -1214,7 +1232,7 @@ jobs:
           test "$(pq "SELECT status FROM core.package_registry WHERE package='career'")" = active
           test "$(pq "SELECT content FROM agent.core_contexts WHERE name = 'ci_restore_probe'")" = vorher
           docker exec "$m" bash /opt/lifeagents/provisioning/doctor.sh
-          # Nur nach einem Update kann ein angehaltenes n8n daliegen; „Neu starten“ nähme sonst jeden vorhandenen Container mit.
+          # Nur nach einem Update kann ein angehaltenes n8n daliegen; `stack start` nähme sonst jeden vorhandenen Container mit.
           CORE_IMAGE="$B_REF" core_run prevstart start
           core_res prevstart | jq -e '.ok'
           kern_ok
@@ -1549,7 +1567,10 @@ jobs:
           docker restart "$LA_PROJECT-anchor" >/dev/null
           out="$(docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh || true)"
           printf '%s\n' "$out" | grep 'Netz-Namensraum getrennt'
-          docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml restart anchor >/dev/null   # restart: true im Pod zieht die Mitglieder nach
+          # Genau der Befehl, den doctor nennt, muss reparieren, und er darf nur die Container des Pods anfassen.
+          fix="$(printf '%s\n' "$out" | sed -n 's/.*Netz-Namensraum getrennt.* im Terminal: \(docker restart .*\)$/\1/p')"
+          [[ "$fix" =~ ^docker\ restart(\ $LA_PROJECT-(postgres|cards|kern|master))+$ ]] || { echo "FAIL doctor nennt keinen brauchbaren Befehl: $fix"; exit 1; }
+          $fix >/dev/null
           front_ready 180
           bash tests/mock_pod/start_mocks.sh "$LA_PROJECT" "$RUNNER_TEMP/tgmock" tg llm
           kern_on

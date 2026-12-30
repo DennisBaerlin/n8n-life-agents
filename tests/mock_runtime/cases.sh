@@ -1919,7 +1919,7 @@ dd_ts() {   # dd_ts <REACH_MODE> <laeuft:0|1> <status-json> [funnel-json] -> Aus
 }
 dd_ok='{"BackendState":"Running","Self":{"DNSName":"bot.tail-fantasy.ts.net.","Expired":false,"CapMap":{"https":[],"funnel":[]}}}'
 eq D.tunnel-anderer-weg-still 'fail=0' "$(dd_ts fritzbox 0 "$dd_ok")"
-eq D.tunnel-container-aus-rot '  [FAIL] Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; docker logs --tail 100 t-tailscale)
+eq D.tunnel-container-aus-rot '  [FAIL] Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (den Rechner neu starten; docker logs --tail 100 t-tailscale)
 fail=1' "$(dd_ts tunnel 1 "$dd_ok")"
 eq D.tunnel-steht-gruen '  [ OK ] Tunnel steht (Tailscale angemeldet, bot.tail-fantasy.ts.net)
 fail=0' "$(dd_ts tunnel 0 "$dd_ok")"
@@ -1966,7 +1966,7 @@ dn_neu() {   # frischer Stand: Dienst kern läuft und liefert die Übersicht, n8
   echo 'postgres cards kern master' > "$DN/an"; : > "$DN/unklar"; echo 200 | tee "$DN/anthropic" > "$DN/google"; : > "$DN/gefragt"
 }
 dn_run() {   # dn_run [eval-text] -> ganze Ausgabe von doctor + fail=<n>
-  ( export LIFEAGENTS_DIR="$DN/etc" N8N_ENV_FILE="$DN/n8n.env" N8N_OWNER_ENV_FILE="$DN/etc/core.env" LA_KERN_DIR="$DN/kern" LA_PROJECT=t DOMAIN=''
+  ( export LIFEAGENTS_DIR="$DN/etc" N8N_ENV_FILE="$DN/n8n.env" N8N_OWNER_ENV_FILE="$DN/etc/core.env" LA_KERN_DIR="$DN/kern" LA_PROJECT=t DOMAIN='' LA_COMPOSE_FILE="$ROOT/provisioning/compose/compose.yml"
     . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; set +e; LA_KERN_CONTAINER='t-kern'
     id() { echo 0; }; reach_mode() { printf proxy; }; reach_lan_doctor() { :; }; need_su_tools() { return 1; }; pg_ready() { :; }; pg_db_encoding() { echo UTF8; }
     kern_doctor() { printf 'pass\tDienst kern Health OK\n'; }; https_code() { printf 200; }; _doctor_last_update() { :; }; upgrade_open_backup() { return 1; }; bot_wait_tag() { return 1; }; rollback_open() { return 1; }
@@ -1987,7 +1987,7 @@ dn_doc() { dn_run "${1:-}" > "$DN/out"; }
 dn_rot() { grep '^  \[FAIL\]' "$DN/out" | sed 's/^  \[FAIL\] //'; }
 dn_neu; dn_doc; eq DN.gruen-ohne-n8n 'fail=0' "$(tail -n1 "$DN/out")"
 eq DN.gruen-keine-rote-zeile '' "$(dn_rot)"
-dn_hat n8n-steht '[ OK ] n8n und das KI-Gateway stehen still'
+dn_hat n8n-steht '[ OK ] Keine alten Programme aus früheren Versionen laufen (n8n, KI-Gateway)'
 dn_hat uebersicht-antwortet '[ OK ] Die Übersicht wird auf diesem Rechner ausgeliefert'
 dn_hat uebersicht-ueber-die-domain '[ OK ] Übersicht (Mini-App) lädt über https://bot.example.org/webhook/…'
 dn_hat rand-erreicht-uebersicht '[ OK ] Rand erreicht die Übersicht'
@@ -1998,7 +1998,7 @@ for f in n8n gateway; do
   dn_neu; echo "postgres cards kern master $f" > "$DN/an"; dn_doc
   eq "DN.rest-laeuft-rot ($f)" "fail=1|t-$f" "$(tail -n1 "$DN/out")|$(dn_rot | grep -oE 't-(n8n|gateway)' | paste -sd,)"
   dn_hat "rest-laeuft-sagt-was-hilft ($f)" "'lifeagents update' erneut starten"
-  dn_neu; echo "$f" > "$DN/unklar"; dn_doc; dn_ohne "docker-stumm-nie-gruen ($f)" 'OK.*stehen still'; dn_hat "docker-stumm-hinweis ($f)" '[WARN] Nicht geprüft, ob n8n und das KI-Gateway still stehen'
+  dn_neu; echo "$f" > "$DN/unklar"; dn_doc; dn_ohne "docker-stumm-nie-gruen ($f)" 'OK.*alten Programme'; dn_hat "docker-stumm-hinweis ($f)" '[WARN] Nicht geprüft, ob noch alte Programme aus früheren Versionen laufen (n8n, KI-Gateway)'
 done
 # Der Eingang lauscht nicht (Port belegt), auch wenn ein anderer dort eine Seite liefert; oder kern meldet ihn gar nicht (alter Stand).
 for f in '{"ok":true,"app":{"listening":false}}' '{"ok":true}'; do
@@ -2016,6 +2016,21 @@ for f in bot.example.org ''; do
   dn_neu; echo "DOMAIN=$f" > "$DN/etc/core.env"; echo '{"ok":true,"app":{"listening":false}}' > "$DN/health"; dn_doc
   eq "DN.ohne-adresse-ein-hinweis ($f)" 1 "$(grep -c '^  \[WARN\] Adresse der Übersicht fehlt' "$DN/out")"; dn_ohne "ohne-adresse-nie-uebersprungen ($f)" 'SKIP.*Übersicht nicht geprüft: Der Dienst'
 done
+# Halber Rückweg auf eine Version mit n8n: Dieses doctor kommt noch aus dem neuen Baum, eingespielt ist die alte. n8n liefert die Übersicht, der
+# Dienst kern kennt das Feld app nicht oder ist noch gar nicht eingerichtet.
+dn_mit_n8n='lifeagents_version_marker() { echo "$DN/VERSION"; }; lifeagents_runtime_dir() { echo "$DN/lib"; }; UPGRADE_STATE_DIR="$DN/state"'
+dn_alt() { dn_neu; mkdir -p "$DN"/{state,lib/provisioning/compose}; echo v0.66.0 > "$DN/VERSION"; nn_alt > "$DN/lib/provisioning/compose/compose.yml"; echo 'postgres cards kern master n8n gateway' > "$DN/an"; echo '{"ok":true}' > "$DN/health"; }
+for f in : 'rm "$DN/kern/kern.env"; echo > "$DN/health"'; do
+  dn_alt; eval "$f"; dn_doc "$dn_mit_n8n"; eq "DN.version-mit-n8n-nie-falsch-rot ($f)" 'fail=0|' "$(tail -n1 "$DN/out")|$(dn_rot)"
+  dn_ohne "version-mit-n8n-nicht-gebraucht ($f)" 'alte[sn]? Programm'; dn_hat "version-mit-n8n-uebersicht ($f)" '[ OK ] Die Übersicht wird auf diesem Rechner ausgeliefert'; dn_hat "version-mit-n8n-rand ($f)" '[ OK ] Rand erreicht die Übersicht'
+done
+dn_alt; echo 000 > "$DN/seite"; dn_doc "$dn_mit_n8n"; eq DN.version-mit-n8n-ausfall-rot 'fail=1|Die Übersicht antwortet unter ihrer Adresse nicht (HTTP 000)' "$(tail -n1 "$DN/out")|$(dn_rot | sed 's/ — .*//')"
+# Abgehängte Container: Der Rat nennt genau sie. `docker compose restart anchor` startete auch angehaltene Reste (n8n) wieder, `stack start` ließe
+# laufende Container am toten Namensraum hängen.
+dn_neu; dn_doc 'rt_netns() { case "$1" in t-postgres|t-kern) echo alt ;; *) echo net ;; esac; }'
+eq DN.netz-getrennt-rat 'docker restart t-postgres t-kern' "$(dn_rot | grep 'Netz-Namensraum getrennt (postgres, kern)' | grep -oE 'docker .*$')"
+dn_neu; dn_doc 'rt_netns() { [ "$1" != t-anchor ] || return 1; echo net; }'; dn_hat anchor-steht '[FAIL] anchor-Container läuft nicht'
+dn_ohne kein-knopf-den-es-nicht-gibt 'Start-App: Neu starten|in der Start-App Neu starten'
 # Netz-Grenze: von außen nur der App-Eingang.
 for f in 5432 8085 8095; do dn_neu; echo "$f" >> "$DN/offen"; dn_doc; eq "DN.innerer-port-offen-rot ($f)" "fail=1|Port $f" "$(tail -n1 "$DN/out")|$(dn_rot | grep -oE 'Port [0-9]+')"; done
 dn_neu; : > "$DN/offen"; dn_doc; eq DN.rand-erreicht-nichts-rot 'Rand erreicht die Übersicht nicht' "$(dn_rot | sed 's/ — .*//')"

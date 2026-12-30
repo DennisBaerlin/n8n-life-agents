@@ -268,7 +268,7 @@ $mk = @(Get-TestStackNodeUnitCreateArgs -Project 's4t3b' -Unit 'n8ntest-gwt-mock
 Assert-That ($mk[0] -eq 'create' -and $mk[($mk.IndexOf('--network') + 1)] -eq 'container:s4t3b-anchor' -and $mk -contains 'MOCK_LLM_PORT=8096') 'Attrappen-Einheit: docker create im Namensraum des anchor (danach docker cp, docker start)'
 Assert-That ($mk[-1] -eq '/tmp/gwtest_mock.js' -and $mk[-2] -eq 's4t3b-master:wt') 'Attrappen-Einheit: node + Skript im master-Abbild'
 
-foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test')) {
+foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test', 'llm_gateway_test')) {
     $p = Join-Path $repo "scripts\dev\$s.ps1"
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
     $sus = @(Get-SuiteCommands $p 'Suspend-TestTimers')
@@ -308,6 +308,31 @@ if ($bkBlock.Length -gt 0) {
     $mm = Invoke-BackupNameBlock $mutated '[+] Backup geschrieben: irgendwo'
     Assert-That ($mutated -ne $bkBlock -and $mm.Code -eq 0 -and ($mm.Output -join "`n") -match 'FA=\s*$') 'backup/cases.sh: Gegenprobe - ohne den Guard laeuft der Block still mit leerem Namen weiter (der Test sieht den Unterschied)'
 }
+
+# Zugang zur Datenbank in den Suiten: Eine neue Installation hat keine n8n.env. Die Zeilen kommen aus den Dateien und laufen in bash, einmal nur
+# mit core.env und einmal nur mit einer alten n8n.env.
+$envRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("dbzugang_" + [guid]::NewGuid().ToString('N')); $rootFwd = $repo -replace '\\', '/'
+function Read-SuiteDbAccess([string]$Lines, [string]$Print, [string]$Where) {
+    $la = "$envRoot/$Where" -replace '\\', '/'; [void](New-Item -ItemType Directory -Force "$la/la"); $f = $Where -eq 'neu' ? 'la/core.env' : 'n8n.env'
+    [System.IO.File]::WriteAllText("$la/$f", "DB_POSTGRESDB_DATABASE=meine_db`nDB_POSTGRESDB_USER=meine_rolle`n")
+    $sh = "unset N8N_DB_NAME`nexport LIFEAGENTS_DIR='$la/la' N8N_ENV_FILE='$la/n8n.env' LIB='$rootFwd'`n$Lines`nprintf 'WERT=%s\n' `"$Print`"`n"
+    [System.IO.File]::WriteAllText("$la/lauf.sh", ($sh -replace "`r", ''))
+    return ((Invoke-Native (Get-TestStackBash) @("$la/lauf.sh")).Output -join '|')
+}
+$readFile = { param($rel) [System.IO.File]::ReadAllText((Join-Path $repo $rel)) }
+$menuBlock = [regex]::Match((& $readFile 'scripts/dev/bot_menu_test.ps1'), '(?s)\$sh = @"\n(.*?)\n"@').Groups[1].Value -replace '\$lib', '$LIB' -replace '\$MockPort', '1' -replace '`\$', '$' -replace '(?m)^.*(telegram_cli\.sh|_set_bot_command_menus).*$', ''
+$common = '. "$LIB/provisioning/lib/common.sh"' + "`n"
+foreach ($s in @(
+        @('bot_menu_test.ps1', $menuBlock, '$N8N_DB_NAME', 'meine_db'),
+        @('backup/roundtrip_cases.sh', ($common + [regex]::Match((& $readFile 'tests/backup/roundtrip_cases.sh'), '(?m)^\s*owner=.*$').Value), '$owner', 'meine_rolle'),
+        @('backup/cases.sh', ($common + [regex]::Match((& $readFile 'tests/backup/cases.sh'), '(?m)^sw_owner=.*$').Value), '$sw_owner', 'meine_rolle'),
+        @('mock_github/update_cases.sh', [regex]::Match((& $readFile 'tests/mock_github/update_cases.sh'), '(?m)^DB=.*$').Value, '$DB', 'meine_db'))) {
+    foreach ($where in 'neu', 'alt') {
+        $got = Read-SuiteDbAccess $s[1] $s[2] $where
+        Assert-That ($got -ceq "WERT=$($s[3])") "$($s[0]) : findet den Zugang zur Datenbank auf einem Gerät ($where) ($got)"
+    }
+}
+Remove-Item -Recurse -Force $envRoot -ErrorAction SilentlyContinue
 
 # --- Treiber-Bibliothek (scripts/dev/test_n8n_state.ps1): .env-Lesart, Ziel je Rolle, psql, Gateway, Attrappen-Logs, HITL -------
 . (Join-Path $repo 'scripts\dev\test_n8n_state.ps1')
@@ -473,13 +498,13 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
 & {
     $native = ${function:Invoke-Native}; $bash = Get-TestStackBash
     $box = Join-Path ([System.IO.Path]::GetTempPath()) ('kernenv_' + [guid]::NewGuid().ToString('N')); $b = $box -replace '\\', '/'
-    $script:curl = 0
+    $script:curl = 0; $script:said = ''
     function Invoke-Native([string]$Exe, [string[]]$Arguments) {
         $a = $Arguments -join ' '
         if ($a -cmatch '^exec s4t0-(postgres pg_isready|master test) ') { return [pscustomobject]@{ Code = 0; Output = @() } }
         if ("$Exe $a" -cnotmatch '^docker exec s4t0-master (ba)?sh -c ' -or $Arguments.Count -ne 5) { throw "unerwartet: $Exe $a" }
         $sh = "unset LIFEAGENTS_LLM_UPSTREAM LLM_GATEWAY_UPSTREAM; export LIFEAGENTS_DIR='$b/etc' LLM_GATEWAY_DIR='$b/gw'`n" +
-            "curl() { case `"`$*`" in *' http://127.0.0.1:8095/health') return $script:curl ;; *) return 99 ;; esac; }`n" +
+            "curl() { case `"`$*`" in *' http://127.0.0.1:8095/health') printf '%s' '$script:said'; return $script:curl ;; *) return 99 ;; esac; }`n" +
             $Arguments[4].Replace('/kern/kern.env', "$b/kern/kern.env").Replace('/opt/lifeagents/', "$repo/")
         [System.IO.File]::WriteAllText("$box/run.sh", $sh, $utf8)
         & $native $bash @("$b/run.sh")
@@ -504,12 +529,44 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
             Assert-That ($got -ceq $c.Want) "Modell-Ziel des Dienstes ($($c.N)): '$($c.Want)' ($got)"
         }
         $names = Get-TestStackNames 's4t0'
-        foreach ($c in @(@{ F = @{}; Curl = 7; Gap = 0; N = 'ohne kern.env zaehlt er nicht' }, @{ F = @{ 'kern/kern.env' = '' }; Curl = 0; Gap = 0; N = 'antwortet' }, @{ F = @{ 'kern/kern.env' = '' }; Curl = 7; Gap = 1; N = 'stumm = nicht bereit' })) {
-            Set-Box $c.F; $script:curl = $c.Curl
+        $env = @{ 'kern/kern.env' = '' }; $on = '{"ok":true,"app":{"listening":true}}'; $off = $on.Replace('true}', 'false}'); $none = '{"ok":true}'
+        foreach ($c in @(@{ F = @{}; Curl = 7; Said = ''; Gap = 0; Old = 0; N = 'ohne kern.env zaehlt er nicht' }, @{ F = $env; Curl = 0; Said = $on; Gap = 0; Old = 0; N = 'antwortet mit Uebersicht' }
+                @{ F = $env; Curl = 0; Said = $off; Gap = 1; Old = 0; N = 'Uebersicht lauscht nicht = nur mit n8n bereit' }, @{ F = $env; Curl = 0; Said = $none; Gap = 1; Old = 0; N = 'keine Uebersicht = nur mit n8n bereit' }
+                @{ F = $env; Curl = 7; Said = ''; Gap = 1; Old = 1; N = 'stumm = nicht bereit' })) {
+            Set-Box $c.F; $script:curl = $c.Curl; $script:said = $c.Said
             Assert-That (@(Get-TestStackGap $names).Count -eq $c.Gap) "Bereitschaft: Dienst kern ueber /health, $($c.N)"
+            $old = & { function Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }; @(Get-TestStackGap $names 'http://127.0.0.1:1').Count }
+            Assert-That ($old -eq $c.Old) "Bereitschaft: Dienst kern neben n8n, $($c.N)"
         }
     } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# --- Ausgelieferter Dienst im Verbund: der Bootstrap laesst ihn laufen, eine Suite mit Pause haelt ihn an -------------------------------
+& {
+    $log = [System.Collections.Generic.List[string]]::new(); $sim = @{ Url = 'http://127.0.0.1:8088'; Kern = $true; Env = $true }
+    function Invoke-Native([string]$Exe, [string[]]$Arguments) {
+        $a = $Arguments -join ' '; $code = 0; $out = @()
+        if ($a -match 'package activate (\S+)') { $log.Add('activate') }
+        elseif ($a -match '^exec \S+ grep \^(\w+)=') { $out = @("$($Matches[1])=$(@{ KERN_MODEL_URL = $sim.Url; TELEGRAM_API_URL = 'http://127.0.0.1:8089' }[$Matches[1]])") }
+        elseif ($a -match '^ps ') { if ($a -notmatch 'name=\^zz-kern\$') { throw "unerwartet: $a" }; if ($sim.Kern) { $out = @('abc') } }
+        elseif ($a -match '^(stop|start) .*?(\S+)$') { $log.Add("$($Matches[1])=$($Matches[2])") }
+        elseif ($a -match 'tick\.pause') { $log.Add($(if ($a -match 'rm -f') { 'tick an' } else { 'tick aus' })) }
+        elseif ($a -match 'test -s /kern/kern\.env') { $code = [int](-not $sim.Env) }
+        elseif ($a -match '/health') { $out = @('{"ok":true,"app":{"listening":true}}') }
+        [pscustomobject]@{ Code = $code; Output = $out }
+    }
+    Enable-ShippedKern -Container 'zz-master' -RepoRoot $repo
+    Assert-That (($log -join ', ') -ceq 'activate') "Ausgelieferter Dienst: eingerichtet und nicht angehalten ($($log -join ', '))"
+    $sim.Url = 'https://api.anthropic.com'
+    Assert-That (Test-Throws { Enable-ShippedKern -Container 'zz-master' -RepoRoot $repo }) 'Ausgelieferter Dienst: ein anderes Modell-Ziel als die Attrappe = Abbruch'
+    $log.Clear(); Suspend-TestTimers -Container 'zz-master'; Resume-TestTimers -Container 'zz-master'
+    Assert-That (($log -join ', ') -ceq 'tick aus, stop=zz-kern, start=zz-kern, tick an') "Pause: Tick und Dienst aus, danach beide an ($($log -join ', '))"
+    $log.Clear(); $sim.Kern = $false; $sim.Env = $false; Suspend-TestTimers -Container 'zz-master'; Resume-TestTimers -Container 'zz-master'
+    Assert-That (($log -join ', ') -ceq 'tick aus, tick an') "Pause: ein Dienst ohne kern.env bleibt aus ($($log -join ', '))"
+}
+$bs = Join-Path $repo 'scripts\dev\bootstrap_test_stack.ps1'
+$en = @(Get-SuiteCommands $bs 'Enable-ShippedKern'); $wt = @(Get-SuiteCommands $bs 'Wait-TestStackReady')
+Assert-That ($en.Count -eq 1 -and $wt.Count -eq 1 -and $en[0].Extent.StartOffset -lt $wt[0].Extent.StartOffset) 'Bootstrap: richtet den Dienst auf jedem Weg ein und wartet danach auf ihn'
 
 # --- Attrappen scharf schalten (enable_mock_*.ps1): ohne n8n reicht der Dienst kern, mit n8n bleiben Schluessel und Gateway Pflicht -------
 # Die Skripte laufen echt in einem Wegwerf-Ordner; ersetzt sind Docker, die REST-API und der Zustand des Verbunds.

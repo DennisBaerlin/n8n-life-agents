@@ -1,8 +1,8 @@
 ﻿#Requires -Version 7.6
-# n8n_patch_test.ps1 — gratis Test der n8n-Korrekturen (hitl-chat-no-link-fallback, memory-revive-ai-message) gegen das installierte n8n
+# n8n_patch_test.ps1 — gratis Test der n8n-Korrekturen (hitl-chat-no-link-fallback, memory-revive-ai-message) gegen das n8n aus compose.yml
 # (tests/mock_n8n_patch/): Fingerabdruck und Status bei fremder Fassung, Wiederholung, Stopp statt Link-Knopf, chatApproval=false.
 # Ein n8n-Pin-Wechsel ohne angepassten Patch wird hier rot. Laeuft im master des Verbunds (bootstrap_test_stack.ps1)
-# mit tests/mock_n8n_patch/compose_cases.sh (Original aus dem n8n-Image, Anwendung gegen einen Temp-Ordner, Status im laufenden n8n-Container).
+# mit tests/mock_n8n_patch/compose_cases.sh (Original aus dem n8n-Image, Status und Verhalten in einem eigenen, wartenden n8n-Container).
 # Usage:  .\scripts\dev\n8n_patch_test.ps1 [-Verbose]
 # Exit-Code = Anzahl Fehler.
 param([switch]$Verbose)

@@ -2,7 +2,8 @@
 # Korrekturen hitl-chat-no-link-fallback und memory-revive-ai-message im Docker-Verbund: das Original kommt aus dem unveraenderten n8n-Image, die gepatchte Datei liegt
 # im Volume n8n_patches und ist ueber compose.yml in den n8n-Container eingehaengt (n8n_patches.sh _apply_n8n_patches_compose).
 # Aufruf: bash compose_cases.sh <wurzel mit provisioning/ und mock_n8n_patch/>, im master des laufenden Verbunds (scripts/dev/n8n_patch_test.ps1 ruft es dort
-# auf). Ausgabe PASS/FAIL je Fall. Das Volume des Verbunds bleibt unberuehrt: die Anwendung laeuft gegen einen Temp-Ordner.
+# auf). Ausgabe PASS/FAIL je Fall. Der Verbund startet n8n nicht mehr, fuer den Rueckweg beschreibt compose.yml es weiter. Darum legt der Lauf
+# selbst einen Container mit diesem Abbild und diesen Einhaengungen an, der nur wartet, und raeumt ihn samt neu gefuelltem Volume wieder weg.
 set -uo pipefail
 ROOT="$1"
 ID=hitl-chat-no-link-fallback
@@ -21,7 +22,21 @@ sha() { sha256sum < "$1" | cut -d' ' -f1; }
 
 FILE="$(n8n_patch_file "$ID")"; NAME="$(basename "$FILE")"
 STAGE="$(mktemp -d)"; OUT="$(mktemp -d)"
-trap 'rm -rf "$STAGE" "$OUT"' EXIT
+LA_N8N_CONTAINER="${LA_PROJECT}-n8npatch"
+PATCH_VOL="${N8N_PATCH_DIR:?nur im master des Verbunds}"; vol_empty=''; [ -n "$(ls -A "$PATCH_VOL")" ] || vol_empty=1
+# shellcheck disable=SC2329  # aufgerufen ueber trap EXIT
+cleanup() {
+  rm -rf "$STAGE" "$OUT"
+  docker rm -fv "$LA_N8N_CONTAINER" >/dev/null 2>&1 || true
+  [ -z "$vol_empty" ] || find "$PATCH_VOL" -mindepth 1 -delete
+}
+trap cleanup EXIT
+docker rm -fv "$LA_N8N_CONTAINER" >/dev/null 2>&1 || true
+# Erst fuellen, dann anlegen: Docker haengt einen fehlenden Unterordner des Volumes nicht ein.
+apply_n8n_patches >/dev/null 2>&1
+if ! up_out="$(_rt_compose run -d --no-deps --name "$LA_N8N_CONTAINER" --entrypoint sleep n8n 1800 2>&1)"; then
+  printf 'FAIL setup: n8n-Container nicht angelegt: %s\n' "$(tail -c 300 <<<"$up_out" | tr '\n' ' ')"; exit 1
+fi
 
 # Was n8n gerade sieht: die gepatchte Datei aus dem Volume (Mount ueber das Image-Verzeichnis).
 check status_im_laufenden_n8n "$(n8n_patch_status "$ID")" patched

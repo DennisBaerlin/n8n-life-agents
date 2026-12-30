@@ -58,16 +58,17 @@ svc_active() {
 }
 
 # _doctor_n8n_still — n8n und das KI-Gateway gehoeren nicht mehr zu dieser Version. Ein laufender Rest (abgebrochenes Update) kann dem Dienst kern
-#   den Port der Uebersicht wegnehmen.
+#   den Port der Uebersicht wegnehmen. Nach einem halben Rueckweg kommt doctor noch aus diesem Baum, eingespielt ist aber eine Version, die beide braucht.
 _doctor_n8n_still() {
   local c k run='' unk=''
+  if installed_needs_n8n; then _skip "n8n und KI-Gateway nicht geprüft (die eingespielte Version braucht sie noch)"; return 0; fi
   for c in n8n gateway; do
     k=0; rt_container_running_known "${LA_PROJECT}-$c" || k=$?
     case "$k" in 0) run="${run:+$run, }${LA_PROJECT}-$c" ;; 1) ;; *) unk=1 ;; esac
   done
   if [ -n "$run" ]; then _red "Ein altes Programm läuft noch, das nicht mehr gebraucht wird (${run}) — es kann die Übersicht blockieren. Abhilfe: 'lifeagents update' erneut starten"
-  elif [ -n "$unk" ]; then _warn "Nicht geprüft, ob n8n und das KI-Gateway still stehen (Docker antwortet nicht)"
-  else _pass "n8n und das KI-Gateway stehen still (werden nicht mehr gebraucht)"; fi
+  elif [ -n "$unk" ]; then _warn "Nicht geprüft, ob noch alte Programme aus früheren Versionen laufen (n8n, KI-Gateway): Docker antwortet nicht"
+  else _pass "Keine alten Programme aus früheren Versionen laufen (n8n, KI-Gateway)"; fi
 }
 
 # _doctor_keys <core.env> — nimmt der Anbieter die gespeicherten API-Schluessel noch an? Ein unbeaufsichtigter Lauf, eine von Hand geaenderte
@@ -99,7 +100,7 @@ _doctor_app_no_path() { _warn "Adresse der Übersicht fehlt (INGRESS_ID_KEY in c
 
 # _doctor_app — liefert der Dienst kern die Uebersicht auf diesem Rechner aus? Sonst _app_down=1: Dann sagen die Pruefungen vom Rand und ueber
 #   die Domain nichts Eigenes. Erst /health, dann die Seite: Belegt ein anderes Programm den Port, antwortet dort vielleicht dessen Seite. Gefragt wird
-#   die Adresse des Knopfs im Chat; kennt der Dienst eine andere, ist das hier 404.
+#   die Adresse des Knopfs im Chat; kennt der Dienst eine andere, ist das hier 404. Liefert noch n8n sie aus (installed_needs_n8n), zaehlt nur die Seite.
 _app_down=''
 _doctor_app() {
   local app health ref
@@ -107,10 +108,12 @@ _doctor_app() {
   if [ "$(id -u)" -ne 0 ]; then _skip "Übersicht nicht geprüft (braucht root)"; return 0; fi
   app="$(_app_path)"
   if [ -z "$app" ]; then [ -n "$DOMAIN" ] || _doctor_app_no_path; return 0; fi   # mit Domain sagt es _doctor_ingress
-  health="$(curl -fsS --max-time 5 "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null || true)"
-  if [ ! -s "$LA_KERN_DIR/kern.env" ] || [ -z "$health" ]; then _skip "Übersicht nicht geprüft: Der Dienst kern, der sie ausliefert, läuft nicht (siehe seine Zeile)"; return 0; fi
-  if [ "$(jq -r '.app.listening' <<<"$health" 2>/dev/null || true)" != true ]; then
-    _red "Die Übersicht wird nicht ausgeliefert (Port ${APP_PORT} im Dienst kern ist zu) — 'lifeagents update' erneut starten; der Chat ist davon nicht betroffen. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0
+  if ! installed_needs_n8n; then
+    health="$(curl -fsS --max-time 5 "http://127.0.0.1:${KERN_PORT}/health" 2>/dev/null || true)"
+    if [ ! -s "$LA_KERN_DIR/kern.env" ] || [ -z "$health" ]; then _skip "Übersicht nicht geprüft: Der Dienst kern, der sie ausliefert, läuft nicht (siehe seine Zeile)"; return 0; fi
+    if [ "$(jq -r '.app.listening' <<<"$health" 2>/dev/null || true)" != true ]; then
+      _red "Die Übersicht wird nicht ausgeliefert (Port ${APP_PORT} im Dienst kern ist zu) — 'lifeagents update' erneut starten; der Chat ist davon nicht betroffen. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return 0
+    fi
   fi
   ref="$(http_fp "http://127.0.0.1:${APP_PORT}/webhook/${app}")"
   case "$ref" in
@@ -266,7 +269,7 @@ _doctor_compose_tunnel() {
   local hint tries="${DOCTOR_TS_TRIES:-8}" txt
   hint="$(rt_master_cli_hint tty)"
   if ! rt_edge_active tailscale; then
-    _red "Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (Start-App: Neu starten; $(rt_edge_logs_hint tailscale))"
+    _red "Tunnel: der Container tailscale läuft nicht — die Übersicht lädt nicht (den Rechner neu starten; $(rt_edge_logs_hint tailscale))"
     return 0
   fi
   reach_ts_eval "$(_reach_ts_status)"
@@ -378,18 +381,19 @@ _doctor_backup() {
 # _doctor_compose_pod — Docker-Verbund: (1) alle Pod-Container im Netz-Namensraum des anchor (nach einem
 #   `docker restart` des anchor haengen sie sonst an einem toten Namensraum), (2) Netz-Grenze von aussen.
 _doctor_compose_pod() {
-  local anchor ns c n bad='' seen='' p
+  local anchor ns c n bad='' cmd='' seen='' p
   anchor="$(rt_netns "${LA_PROJECT}-anchor" || true)"
   if [ -z "$anchor" ]; then
-    _red "anchor-Container läuft nicht — der ganze Verbund ist ohne Netz (Start-App: Neu starten)"
+    _red "anchor-Container läuft nicht — der ganze Verbund ist ohne Netz. Abhilfe: den Rechner neu starten"
   else
     for c in postgres cards kern master; do
       rt_container_running "${LA_PROJECT}-${c}" || continue   # laeuft nicht: melden die Dienst-Pruefungen
       ns="$(rt_netns "${LA_PROJECT}-${c}" || true)"; seen="${seen}, ${c}"
-      [ "$ns" = "$anchor" ] || bad="${bad:+${bad}, }${c}"
+      [ "$ns" = "$anchor" ] || { bad="${bad:+${bad}, }${c}"; cmd="${cmd} ${LA_PROJECT}-${c}"; }
     done
+    # Nur die genannten Container: `docker compose restart anchor` startet auch angehaltene Reste wie n8n, `stack start` laesst laufende Container haengen.
     if [ -n "$bad" ]; then
-      _red "Netz-Namensraum getrennt (${bad}) — der anchor wurde einzeln neu gestartet. Abhilfe: in der Start-App Neu starten (docker compose -p ${LA_PROJECT} restart anchor — startet die Pod-Container danach mit)"
+      _red "Netz-Namensraum getrennt (${bad}) — der anchor wurde einzeln neu gestartet. Abhilfe: den Rechner neu starten, oder im Terminal: docker restart${cmd}"
     else
       _pass "Pod teilt einen Netz-Namensraum (anchor${seen})"
     fi
@@ -409,7 +413,7 @@ _doctor_compose_pod() {
     elif [ "$ts_ns" = "$(rt_netns "${LA_PROJECT}-edge" || echo x)" ]; then
       _pass "tailscale teilt den Netz-Namensraum des Rands"
     else
-      _red "tailscale hängt nicht mehr am Rand (edge wurde neu angelegt) — Abhilfe: docker compose -p ${LA_PROJECT} restart tailscale (hängt sich beim Start an den aktuellen Rand)"
+      _red "tailscale hängt nicht mehr am Rand (edge wurde neu gestartet oder neu angelegt) — Abhilfe im Terminal: docker exec ${LA_PROJECT}-master docker compose -p ${LA_PROJECT} -f ${LA_COMPOSE_FILE} up -d --no-deps --force-recreate tailscale"
     fi
   fi
   if [ -z "$_app_down" ]; then

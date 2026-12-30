@@ -6,7 +6,7 @@ Deine Finanz-, Karriere- und Vorsorgedaten sind sensibel. Diese Seite erklärt, 
 
 ## Alles läuft bei dir zuhause
 
-Der ganze Assistent läuft auf einer eigenen, selbst betriebenen kleinen Servermaschine (in Docker auf einem Linux-Server im eigenen Netzwerk) oder, mit der Start-App, auf deinem eigenen Mac oder PC, jeweils mit einer eigenen Datenbank (PostgreSQL). Außer Telegram, über das der Chat läuft, gibt es keinen fremden Cloud-Dienst, der deine Daten dauerhaft speichert. Nach außen ist dein Rechner bewusst eng abgeriegelt: Ein Türsteher, ein kleines Programm darauf, lässt nur durch, was die Übersicht braucht — jeder andere Zugriffsversuch, etwa auf die Verwaltungsoberfläche, wird abgewiesen. (Mehr unter [So funktioniert’s](so-funktionierts.html).)
+Der ganze Assistent läuft auf einer eigenen, selbst betriebenen kleinen Servermaschine (in Docker auf einem Linux-Server im eigenen Netzwerk) oder, mit der Start-App, auf deinem eigenen Mac oder PC, jeweils mit einer eigenen Datenbank (PostgreSQL). Außer Telegram, über das der Chat läuft, gibt es keinen fremden Cloud-Dienst, der deine Daten dauerhaft speichert. Nach außen ist dein Rechner bewusst eng abgeriegelt: Ein Türsteher, ein kleines Programm darauf, lässt nur durch, was die Übersicht braucht — jeder andere Zugriffsversuch, etwa auf die Datenbank, wird abgewiesen. (Mehr unter [So funktioniert’s](so-funktionierts.html).)
 
 ## Nach draußen geht nur, was für eine Antwort nötig ist
 

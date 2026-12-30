@@ -9,7 +9,7 @@
       "reason": "doc -- Beschreibung der geteilten advisor-Config price_stale_days nennt die Tabelle, die der finance-Leser prueft." },
     { "file": "scripts/conversation_test.ps1", "literal": "finance", "count": 4,
       "reason": "fixture: der Startzustand no_cash_account schliesst die aktiven Fixture-Geldkonten (finance.accounts) und oeffnet sie danach wieder; die Berater-Domain ist die einzige, deren Einstieg ein fehlendes Geldkonto abfragt." },
-    { "file": "scripts/dev/app_endpoint_test.ps1", "literal": "finance", "count": 3,
+    { "file": "scripts/dev/app_endpoint_test.ps1", "literal": "finance", "count": 2,
   "reason": "fixture: der Aktions-Fall (7) prueft den einzigen freigegebenen Mini-App-Schreibweg, das Konto-Zeichen (Prefix acem, finance.fn_handle_account_emoji_cb), an einem Testkonto in finance.accounts (anlegen, Zeichen lesen, loeschen)." },
     { "file": "scripts/n8n_test.ps1", "literal": "finance", "count": 3,
       "reason": "fixture: Default-Ziel des Treibers (-TargetWorkflow agent.finance / -WebhookPath finance-test / -CasesFile tests\\agent\\finance\\…); jedes andere Ziel per Parameter, Paket-Eigenschaften aus Get-TestRouteAgent." },

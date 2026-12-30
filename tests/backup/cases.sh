@@ -293,7 +293,7 @@ ok_if E.export-mit-zweitem-schluessel '[ -s "$B" ]'
 # eine Kopie der CLI laedt nach den Bibliotheken sw_writer.sh, das vor und nach jedem pg_dump je eine erfundene Zeile in eine
 # Bulk-Tabelle (finance.accounts), eine gefilterte (core.notification_state) und eine Gedaechtnis-Tabelle schreibt. Soll: Zaehlung
 # (verify_counts, memory.counts) = Zeilen im Buendel, gezaehlt hier unabhaengig vom Produkt-Code; das Buendel laesst sich einspielen.
-sw_owner="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER 2>/dev/null || true)"
+sw_owner="$(db_env_value DB_POSTGRESDB_USER || true)"
 q "DROP TABLE IF EXISTS ${SW_MEM}; SET ROLE ${sw_owner}; CREATE TABLE ${SW_MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); RESET ROLE;
    INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{\"type\": \"human\", \"data\": {\"content\": \"Erfundene Frage\"}}')"; qa=$?
 cat > "$W/sw_writer.sh" <<EOF
@@ -742,8 +742,8 @@ ok_if N.probelauf '[ "$(js .ok)" = true ] && [ "$(js ".packages[] | select(.name
 n=$((n + 1)); BACKUP_RESTORE_LOCK="$BACKUP_RESTORE_LOCK_T" LIFEAGENTS_LOG_DIR="$W/log" "$CLI" backup restore "$NB" --yes --detach --json > "$W/out.$n" 2>/dev/null < /dev/null
 for _ in $(seq 1 600); do case "$(rs_state)" in running:|idle:|"") sleep 0.5 ;; *) break ;; esac; done
 ok_if N.eingespielt '[ "$(rs_state)" = ok: ] && [ "$(reg)" = career:active,paperless:active ] && grep -q "package reconfigure career" "$W/log/restore.log"' "$(rs_state) / $(reg) / $(tail -c 300 "$W/out.$n") / $(tail -n3 "$W/log/restore.log" 2>/dev/null)"
-ok_if Z.zugang-zurueck '[ "$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null)" = "$ZK" ] && grep -q "JSearch RapidAPI" "$W/log/restore.log" && ! grep -qF "$ZK" "$W/log/restore.log"' \
-  "career.env JSEARCH=$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null | head -c 4)… / $(grep -c "JSearch" "$W/log/restore.log" 2>/dev/null)"
+ok_if Z.zugang-zurueck '[ "$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null)" = "$ZK" ] && grep -qE "Zugänge aus der Sicherung übernommen: [1-9]" "$W/log/restore.log" && ! grep -qF "$ZK" "$W/log/restore.log"' \
+  "career.env JSEARCH=$(read_env_value "$(lifeagents_env_file career)" JSEARCH_API_KEY 2>/dev/null | head -c 4)… / $(grep "Zugänge aus der Sicherung" "$W/log/restore.log" 2>/dev/null)"
 if [ -n "$ZP" ]; then ok_if Z.paperless-zugang '[ "$(read_env_value "$(lifeagents_env_file paperless)" PAPERLESS_API_TOKEN 2>/dev/null)" = "$ZP" ]' "Paperless-Schluessel fehlt nach dem Einspielen"; fi
 # Erst eingerichtetes Paket mit abweichendem Aufbau: der Probelauf kann es nicht pruefen, der Hintergrund-Lauf prueft nach dem
 # Einrichten und bricht vor der Vorab-Sicherung ab; restore-status nennt die Release fuer den App-Text.

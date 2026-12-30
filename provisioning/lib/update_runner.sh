@@ -599,7 +599,7 @@ _ur_swap_tell() {
 #   fahren und den Auftrag abschliessen; nach einem Rueckweg des Helfers den Auftrag als gescheitert melden (nichts
 #   geaendert). Laeuft unter der Update-Sperre (update_run_requested).
 _ur_swap_continue() {
-  local what id tag mode allow log rf rc=0 drop note asked=1 whole
+  local what id tag mode allow log rf rc=0 drop note asked=1 whole failed
   what="$(master_swap_resolve)"
   id="$(_swap_get REQUEST_ID)"; tag="$(_swap_get TAG)"; mode="$(_swap_get MODE)"; allow="$(_swap_get ALLOW_DOWNGRADE)"
   # Vom Terminal gestartet hoert niemand auf die eine Antwort im Chat: Fehlt eine Angabe, sagt es provision.sh dann selbst.
@@ -629,9 +629,10 @@ _ur_swap_continue() {
       if [ "$rc" -ne 0 ] || { [ "$mode" = rollback ] && { [ "$whole" = 0 ] || [ -f "$RB_NOTE" ]; }; }; then rc="${rc/#0/1}"; assistant_start; fi   # der Lauf hielt alles an
       master_swap_close
       if [ "$whole" = 1 ] && [ -n "$note" ] && [ ! -f "$RB_NOTE" ]; then _ur_rollback_done "$tag" "$note"; fi
+      failed="$rc"; [ "$(_ur_result "$rf" status)" != failed ] || failed=1   # Exit 0, wenn der Lauf es dem Owner selbst sagte (_tell_unchanged)
       if [ -n "$id" ]; then _ur_conclude "$id" "$rc" "$rf" "$log"; else rm -f -- "$rf"; fi
       if [ "$rc" -ne 0 ] && [ -z "$id" ]; then _ur_swap_tell "$mode" "$tag"; fi
-      if [ "$rc" -eq 0 ]; then _ur_notice "Update auf ${tag} abgeschlossen."; else _ur_alert "Update auf ${tag} gescheitert (Exit ${rc}) — Protokoll ${log}"; fi
+      if [ "$failed" -eq 0 ]; then _ur_notice "Update auf ${tag} abgeschlossen."; else _ur_alert "Update auf ${tag} gescheitert (Exit ${rc}) — Protokoll ${log}"; fi
       heartbeat_record loop ok
       ;;
     rolled_back|interrupted)

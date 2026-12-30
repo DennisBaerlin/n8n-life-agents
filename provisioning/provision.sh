@@ -13,8 +13,9 @@
 # (lib/update_runner.sh, master-Wechsel), vom Rueckweg (lib/upgrade_guard.sh) und vom Test-Unterbau (bootstrap_test_stack.ps1).
 #
 # Exit: 0 bei Erfolg (auch bei roten doctor-Punkten am Ende, die nur angezeigt werden), bei `--help` und beim Halt
-# wegen fehlender Pflicht-Eingaben im Bestand (`_hold_update_for_missing_keys`);
-# 1 bei `die` und bei Abbruch in der Antworten-Uebersicht; 130 bei Strg-C in einer Frage; bei unerwartetem Abbruch der
+# wegen fehlender Pflicht-Eingaben im Bestand (`_hold_update_for_missing_keys`) und wenn ein im Terminal gestartetes Update
+# nichts geaendert und das dem Owner selbst gesagt hat (`_tell_unchanged`);
+# 1 bei jedem anderen `die` und bei Abbruch in der Antworten-Uebersicht; 130 bei Strg-C in einer Frage; bei unerwartetem Abbruch der
 # Code des gescheiterten Befehls (der ERR-Trap nennt Zeile und Code). Der Chat-Runner liest das Ergebnis aus der
 # Ergebnis-Datei (`result_set`), nicht aus dem Exit-Code.
 #

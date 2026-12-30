@@ -61,6 +61,32 @@ for f in zurueckgerollt vor-dem-umbau unterbrochen; do
   eq "RK.wiederanlauf ($f)" "$([ "$f" = unterbrochen ] && echo "$RK_NEU" || echo "$RK_ALT")" "$(rk_start)"
 done
 
+# Die Sicherung entstand mitten im Auftrag aus dem Chat. Offen zurueckgeholt, meldete ihn der naechste Minuten-Lauf als unterbrochen: Er ist zu,
+# bevor die Daten getauscht sind, also auch nach einem Abbruch direkt danach.
+# real-path-test: tests/db/core/test_fn_update_requests.sql (Abschnitt 20: dieselbe Anweisung gegen die echte Tabelle)
+rk_neu auftrag; : > "$RW/auftrag"; RW_ABBRUCH=0 ra_zurueck
+eq RU.auftrag-zu-vor-dem-tausch 'auftrag umbenennen zu' "$(sed -nE 's/^(auftrag|umbenennen).*/\1/p' "$RW/punkte" | tr '\n' ' ')$(cat "$RW/dbs/n8n/auftrag")"
+# Zeit der Sicherung in der Zeitzone des Haushalts, im Terminal und im Chat; ohne Angabe gilt die Vorgabe des Installers.
+for f in 'Asia/Tokyo 02.07.2026 07:30' ' 02.07.2026 00:30'; do
+  rk_neu zeit; [ -z "${f%% *}" ] || echo "HOUSEHOLD_TIMEZONE=${f%% *}" > "$RW/etc/core.env"
+  touch -d 2026-07-01T22:30:00Z "$RW/bk/pre-upgrade-1.dump.gpg"; ra_zurueck; ra_minute
+  eq "RU.zeit-der-sicherung (${f%% *})" "${f#* } ${f#* }" "$(grep -oP 'Stand der Sicherung vom \K[0-9.]+ [0-9:]+' "$RW/log") $(grep -oP 'mit deinen Daten vom \K[0-9.]+ [0-9:]+' "$RW/tg")"
+done
+# Im Terminal gestartet und angehalten, bevor etwas geaendert war: Die eine Nachricht sagt das und nennt den Befehl, der weiterhilft. Der Runner ist
+# dabei noch der der alten Version und meldet jeden Exit ungleich 0 als halb fertig, darum endet der Lauf mit 0.
+RU_KOPF="❌ Das Update auf $R2 hat nicht geklappt:" RU_HILFE="Anleitung zum Update: $(lifeagents_help_url)#unchanged"
+rw_neu u_schritt; rk_an; echo v0.65.0 > "$RW/VERSION"; ra_update schritt; ra_minute
+eq RU.sperre-sagt-zwischenschritt "$RU_KOPF Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht. An deinen Daten wurde nichts verändert, dein Assistent läuft weiter wie bisher (Version v0.65.0).  Technische Details: Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib "'„'"$RWC"' update --version v0.66.0“'" ein und starte das Update danach erneut. $RU_HILFE" "$(cat "$RW/tg")"
+eq RU.sperre-laesst-alles-laufen 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+rw_sagt RU.sperre-im-protokoll-gescheitert "Update auf $R2 gescheitert"
+rw_neu u_sich; rk_an; ra_update sicherung; ra_minute
+eq RU.sicherung-sagt-nichts-geaendert "$RU_KOPF Die Sicherung vor dem Update ist fehlgeschlagen. An deinen Daten wurde nichts verändert, dein Assistent läuft weiter wie bisher (Version $R1).  Versuche es später noch einmal. Das geht auch ohne mich, gib dazu im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein: ${RWC/-it/-i} update  Technische Details: Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht, dein Assistent läuft weiter wie bisher. Platz prüfen: df -h $RW/bk $RU_HILFE" "$(cat "$RW/tg")"
+eq RU.sicherung-laesst-alles-laufen 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
+# Aus dem Chat gestartet antwortet nur der Runner; mit offenem frueheren Update oder mitten im Umbau waere "wie bisher" falsch.
+for f in 'schritt 7' 'sicherung 7'; do rw_neu u_chat; rk_an; echo v0.65.0 > "$RW/VERSION"; ra_update "${f% *}" "${f#* }"; eq "RU.chat-eine-antwort (${f% *})" '' "$(cat "$RW/tg")"; done
+rw_neu u_offen; rk_an; echo v0.65.0 > "$RW/VERSION"; printf 'SWAPPING=1\n' > "$RW/state/upgrade.pending"; ra_update schritt
+eq RU.sperre-bei-offenem-update "1 1" "$(grep -c 'nicht fertig geworden' "$RW/tg") $(wc -l < "$RW/tg" | tr -d ' ')"
+
 # RN: R1 braucht n8n noch, R2 und R3 nicht mehr. Nach jedem Abbruch laeuft genau das, was die eingespielte Version (VERSION) braucht: bei R1 n8n,
 # Gateway und Dienst, ab R2 nur der Dienst. Die Datei des laufenden master sagt es nicht: Nach dem Wechsel ist sie schon die neue.
 # hand-injected: nur die Attrappe von docker liest es, sie schreibt damit den Schalter in die compose.yml dieser Abbilder

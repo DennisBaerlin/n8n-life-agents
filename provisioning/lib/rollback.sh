@@ -347,7 +347,7 @@ upgrade_rollback() {
   [ "$#" -le 1 ] || die "Zu viele Angaben für rollback — es wurde nichts geändert (lifeagents rollback --help)."
   require_root
   lifeagents_db_name >/dev/null
-  local mode src backup from_rel ktab from_img from_compose key choice when asked cli
+  local mode src backup from_rel ktab from_img from_compose key choice when tz asked cli
   cli="$(rt_master_cli_hint tty)"
   _rb_plan || die "Keine Sicherung von vor einem Update gefunden (${UPGRADE_BACKUP_DIR}) — ein Rückweg ist nicht möglich."
   if _release_is_gone "$from_rel"; then
@@ -366,7 +366,8 @@ upgrade_rollback() {
   if [ "$mode" = program ]; then
     printf '\n  Rückweg auf %s\n  Das letzte Update hat an deinen Daten nichts geändert. Zurück geht nur das Programm.\n  Deine Daten bleiben, wie sie sind.\n\n' "$from_rel" >&2
   else
-    when="$(date -r "$backup" '+%d.%m.%Y %H:%M' 2>/dev/null || printf '?')"
+    tz="$(read_env_value "$(lifeagents_env_file core)" HOUSEHOLD_TIMEZONE 2>/dev/null || true)"   # der master selbst laeuft in UTC
+    when="$(TZ="${tz:-Europe/Berlin}" date -r "$backup" '+%d.%m.%Y %H:%M' 2>/dev/null || printf '?')"
     printf '\n  Rückweg auf %s\n  Die Daten werden auf den Stand der Sicherung vom %s zurückgesetzt:\n    %s\n  Alles, was seitdem gespeichert wurde, geht dabei verloren.\n\n' \
     "$from_rel" "$when" "$backup" >&2
   fi
@@ -467,6 +468,10 @@ _rb_data() {
     && oid="$(_rb_oid "$new")" && [ -n "$oid" ] && _rb_set TRY_OID "$oid"; } \
     || die "Die neue Datenbank ließ sich nicht anlegen (Speicher voll?)."
   _rb_restore "$new" || die "Herstellen der Sicherung fehlgeschlagen. Diagnose: $(svc_logs_hint postgresql 50)"
+  # Die Sicherung eines Updates aus dem Chat entstand mitten in dessen Auftrag; offen meldete ihn der naechste Minuten-Lauf als unterbrochen. superseded
+  # bleibt still, auch in doctor. Die Tabelle ist die der alten Version. Dieselbe Anweisung: tests/db/core/test_fn_update_requests.sql, Abschnitt 20.
+  pg_su_psql -X -q -v ON_ERROR_STOP=1 -d "$new" -c "UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded' WHERE finished_at IS NULL" >/dev/null </dev/null \
+    || warn "Der alte Update-Auftrag ließ sich nicht schließen. Meldet dein Assistent gleich ein unterbrochenes Update, brauchst du nichts zu tun."
   log "Den Assistenten kurz anhalten und die Datenbank tauschen ..."
   svc_stop n8n 2>/dev/null || true
   ! svc_is_active n8n || die "n8n ließ sich nicht anhalten."

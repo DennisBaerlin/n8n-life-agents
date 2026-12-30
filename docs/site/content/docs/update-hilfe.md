@@ -28,12 +28,25 @@ Das Update ist abgebrochen, **bevor** es etwas am System geändert hat. Dein Sys
 | Nicht genug Speicherplatz | Platz schaffen (`df -h` zeigt, wie voll der Server ist; alte Dateien in `/tmp` oder Container-Abbilder sind typische Platzfresser), dann **Erneut versuchen**. Das Update braucht mindestens 2 GB frei. |
 | Diese Version gibt es bei GitHub nicht (mehr) | Kam die Version über die Karte im Chat, wurde sie zurückgezogen. Du musst nichts tun, für die nächste Version kommt eine neue Karte. Hast du sie selbst eingetippt, prüfe den Namen. |
 | Das wäre eine ältere Version als die installierte | Ein Update spielt nie von selbst eine ältere Version ein. Brauchst du die ältere bewusst, geht das nur im Terminal mit `lifeagents update --version <Version> --allow-downgrade`. |
-| Dieser Version fehlt ein Teil, den deine Installation braucht | Oft liegt deine Version zu weit zurück, und es fehlt ein Zwischenschritt. Gib `lifeagents update` ein (siehe [So gibst du einen Befehl ein](#befehle)). Braucht es einen, nennt dir die Meldung den fertigen Befehl dafür. Führe ihn aus und starte danach das Update noch einmal. |
+| Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht | Meist ist deine Version zu alt für den direkten Weg, und es fehlt ein [Zwischenschritt](#zwischenschritt). |
 | Ein anderes Update läuft schon | Warten, bis es fertig ist, dann **Erneut versuchen**. |
 | Die Datenbank war nicht erreichbar | `lifeagents doctor` zeigt, was mit der Datenbank los ist. |
 | Die Sicherung ist fehlgeschlagen | Meist fehlt Speicherplatz. Platz schaffen (wie bei „Nicht genug Speicherplatz“), dann **Erneut versuchen**. Ohne Sicherung wird bewusst nicht aktualisiert. |
 
 Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit `lifeagents update` (siehe [So gibst du einen Befehl ein](#befehle)).
+
+### Erst ein Zwischenschritt {#zwischenschritt}
+
+Von einer Version vor v0.66.0 kommst du nicht direkt auf die neueste. Du installierst erst v0.66.0 und danach die neueste.
+
+**Daran erkennst du es:** In der Nachricht steht „Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht“ und weiter unten bei „Technische Details“ das Wort „Zwischenschritt“. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt.
+
+1. Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.
+2. Gib diesen Befehl ein: `docker exec -it lifeagents-master lifeagents update --version v0.66.0`. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.
+3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort v0.66.0, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.
+4. Aktualisiere jetzt wie gewohnt: `docker exec -it lifeagents-master lifeagents update`.
+
+Zwischen dem angehaltenen Update und dem letzten Schritt kann `lifeagents doctor` Rotes zeigen, obwohl der Bot läuft. Das ist in dieser Zeit normal. Prüfe erst wieder, wenn die neueste Version installiert ist.
 
 ## Sicherheitswarnung: nicht installiert {#security}
 

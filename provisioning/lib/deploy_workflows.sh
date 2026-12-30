@@ -845,7 +845,7 @@ _tg_set_menu_button() {
 #   fuer berechtigte Personen (app.enabled, app.audience owner|household, mind. ein Bildschirm eines aktiven Pakets),
 #   nie als Standard-Knopf: der waere fuer jeden Fremden sichtbar. Alle anderen bekannten Chats und alle Chats aus der
 #   Merkliste $LIFEAGENTS_DIR/app-menu-chats, die nicht mehr im Haushalt sind, bekommen das Befehlsmenue zurueck; ein
-#   gescheitertes Zuruecksetzen bleibt auf der Merkliste. URL = WEBHOOK_URL + webhook/<_app_path>, nur https (Telegram
+#   gescheitertes Zuruecksetzen bleibt auf der Merkliste. URL = public_url + webhook/<_app_path>, nur https (Telegram
 #   verlangt es). Spalten mit '|' getrennt (Tab ist IFS-Leerraum: leere Felder wuerden verschmelzen). Best-effort, nie
 #   fatal (immer rc 0, sicher unter set -e in allen Aufrufern).
 #   Menue-Auftrag (core.menu_refresh, packages/core/db/core.menu_refresh_init.sql): jeder Lauf uebernimmt vorher die
@@ -914,7 +914,7 @@ _set_bot_menu_buttons_run() {
   # Generation vor dem Lesen uebernehmen: was danach markiert wird, bleibt fuer den naechsten Lauf offen.
   gen="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "SELECT core.fn_menu_refresh_claim()->>'gen'" 2>/dev/null || true)"
   case "$gen" in ''|*[!0-9]*) gen='' ;; esac
-  wh="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" WEBHOOK_URL 2>/dev/null || true)"
+  wh="$(public_url)"
   path="$(_app_path)"
   url=''
   case "$wh" in https://*) [ -n "$path" ] && url="${wh%/}/webhook/${path}" ;; esac
@@ -938,7 +938,7 @@ _set_bot_menu_buttons_run() {
     proven) ready=true ;;
     failed) fails=$((fails + 1)); warn "Übersicht-Knopf: Bestand bei Telegram nicht prüfbar — neuer Versuch in etwa 10 Minuten." ;;
   esac
-  [ -n "$url" ] || [ "$enabled" != true ] || [ "$screens" -eq 0 ] || note "Übersicht-Knopf: keine https-WEBHOOK_URL bzw. kein INGRESS_ID_KEY — nur Befehlsmenüs."
+  [ -n "$url" ] || [ "$enabled" != true ] || [ "$screens" -eq 0 ] || note "Übersicht-Knopf: keine Internet-Adresse bzw. kein INGRESS_ID_KEY — nur Befehlsmenüs."
   uj="$(printf '%s' "$url" | jq -Rs '.')"   # Adresse traegt den geheimen App-Pfad: ueber stdin, nie im argv
   core_loc="${REPO_ROOT:-${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}}/packages/core/locales"
   while IFS='|' read -r tid role lang _; do

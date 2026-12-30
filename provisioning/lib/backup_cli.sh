@@ -680,8 +680,8 @@ _bkp_memory_restore() {
   local dump="$1" counts="$2" t n owner agent rc=0 wd sql
   [ -r "$counts" ] || return 1
   _bkp_resolve_db
-  owner="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER 2>/dev/null || true)"
-  [[ $owner =~ ^[a-z_][a-z0-9_]*$ ]] || { err "n8n-Datenbank-Rolle unbekannt (DB_POSTGRESDB_USER in n8n.env)."; return 1; }
+  owner="$(db_env_value DB_POSTGRESDB_USER || true)"
+  [[ $owner =~ ^[a-z_][a-z0-9_]*$ ]] || { err "n8n-Datenbank-Rolle unbekannt (DB_POSTGRESDB_USER in core.env und n8n.env)."; return 1; }
   # Das SQL traegt Gespraechs-Inhalte -> in den 0700-Arbeitsordner (tmpfs), nie neben den Abzug.
   wd="$(_bkp_tmpdir)" || return 1; sql="$wd/memory.sql"
   {

@@ -14,6 +14,7 @@
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
+#   TE Datenbank-Zugang und Internet-Adresse: core.env vor n8n.env, nie neu erzeugt, Domain-Wechsel ohne n8n.env.
 #   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
 #   RA Rueckweg, an jeder Stelle einmal abgebrochen; eigene Datei rollback_abort_cases.sh.
 #   RK Dienst kern bei Rueckweg, Update, Koppeln und Purge; eigene Datei kern_rollback_cases.sh, laeuft mit RW und RA.
@@ -327,6 +328,61 @@ TG_WH='{"ok":true,"result":{"url":"","pending_update_count":0}}'; TG_UP=409
 eq T.json-polling '{"ok":true,"state":"foreign","webhook_host":"","pending":0,"polling_conflict":true}' "$(telegram_webhook_json)"
 TG_WH_CODE=401; eq T.json-token-abgelehnt '{"ok":false,"reason":"unauthorized"}' "$(telegram_webhook_json)"; unset TG_WH_CODE
 eq T.json-ohne-token '{"ok":false,"reason":"no_token"}' "$(TELEGRAM_BOT_TOKEN='' telegram_webhook_json)"
+
+# ---------------------------------------------------------------------------- TE: Datenbank-Zugang und Internet-Adresse ohne n8n.env
+# Fährt die Schritte von main in seiner Reihenfolge mit dem echten Lib-Code, je Lauf in einem eigenen bash.
+export TE="$W/te"; mkdir -p "$TE/provisioning" "$TE/ne"
+for f in lib templates compose; do ln -s "$ROOT/provisioning/$f" "$TE/provisioning/$f"; done
+sed -e '$d' -e "s|^N8N_ENV_FILE=.*|N8N_ENV_FILE=$TE/ne/n8n.env|" "$ROOT/provisioning/provision.sh" > "$TE/provisioning/main.sh"
+te_neu() { rm -rf "$TE/la" "$TE/ne"; mkdir -p "$TE/la" "$TE/ne"; [ -z "${1:-}" ] || printf '%s\n' "$1" > "$TE/ne/n8n.env"; : > "$TE/la/core.env"; [ -z "${2:-}" ] || printf '%s\n' "$2" > "$TE/la/core.env"; }
+te() {   # te <befehle> [NAME=wert…]
+  local c="$1"; shift
+  env -i PATH="$PATH" LANG=C.UTF-8 TE="$TE" LIFEAGENTS_DIR="$TE/la" "$@" bash -c '. "$TE/provisioning/main.sh"; eval "$1"' _ "$c" 2>"$TE/err"
+}
+te_lauf() { te 'load_install_env; OPT_DB_PASSWORD="${N8N_DB_PASSWORD:-}"; derive_network_config; if public_url_changed; then echo wechsel; fi; prepare_n8n_env; public_url_mark' "$@"; }
+te_db() { sed -n 's/^DB_POSTGRESDB_\(DATABASE\|USER\|PASSWORD\)=//p' "$1" 2>/dev/null | paste -sd' '; }
+te_stand() { (cd "$TE" && find la ne -type f -printf '%p %T@ %m %u:%g\n' | LC_ALL=C sort; cat la/* ne/*) | sha256sum; }
+eq TE.schritte-in-main 'derive_network_config telegram_webhook_preflight public_url_changed prepare_n8n_env public_url_mark' \
+  "$(te 'declare -f main' | grep -oE 'derive_network_config|telegram_webhook_preflight|public_url_changed|prepare_n8n_env|public_url_mark' | paste -sd' ')"
+TE_ALT=$'DB_POSTGRESDB_DATABASE=meine\nDB_POSTGRESDB_USER=rolle\nDB_POSTGRESDB_PASSWORD=test-fake-alt'
+te_neu "$TE_ALT"; te_lauf N8N_DB_PASSWORD=test-fake-anderes >/dev/null
+eq TE.zugang-uebernommen 'meine rolle test-fake-alt|meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")|$(te_db "$TE/ne/n8n.env")"
+eq TE.zugang-rechte '640 root:n8n' "$(stat -c '%a %U:%G' "$TE/la/core.env")"
+te_vor="$(te_stand)"; te_lauf >/dev/null; eq TE.zweiter-lauf-aendert-nichts "$te_vor" "$(te_stand)"
+# Geht eine der beiden Dateien verloren, gilt die andere: Ein neues Passwort sperrte jeden aus, der das alte noch hat.
+rm "$TE/ne/n8n.env"; te_lauf N8N_DB_PASSWORD=test-fake-anderes >/dev/null
+eq TE.zugang-ohne-n8n-env 'meine rolle test-fake-alt|meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")|$(te_db "$TE/ne/n8n.env")"
+: > "$TE/la/core.env"; te_lauf >/dev/null; eq TE.zugang-ohne-core-env 'meine rolle test-fake-alt' "$(te_db "$TE/la/core.env")"
+te_neu; te_lauf >/dev/null; te_pw="$(sed -n 's/^DB_POSTGRESDB_PASSWORD=//p' "$TE/la/core.env")"
+eq TE.zugang-erstinstallation "n8n n8n 48 zeichen|gleich" "$(te_db "$TE/la/core.env" | cut -d' ' -f1,2) ${#te_pw} zeichen|$([ "$(te_db "$TE/la/core.env")" = "$(te_db "$TE/ne/n8n.env")" ] && echo gleich)"
+# Erst core.env, dann n8n.env; eine leere Zeile zählt nicht.
+te_lies() { te 'for n in DATABASE USER PASSWORD; do db_env_value "DB_POSTGRESDB_$n" || printf fehlt; echo; done' | paste -sd' '; }
+te_neu "$TE_ALT" $'DB_POSTGRESDB_DATABASE=\nDB_POSTGRESDB_PASSWORD=test-fake-core'; eq TE.lesen-reihenfolge 'meine rolle test-fake-core' "$(te_lies)"
+te_neu; eq TE.lesen-nirgends 'fehlt fehlt fehlt' "$(te_lies)"
+
+eq TE.adresse-aus-domain https://bot.example.org/ "$(te_neu '' $'INSTALL_PROFILE=release\nDOMAIN=https://Bot.Example.org:443/'; te public_url)"
+eq TE.adresse-umgebung-gewinnt https://neu.example.org/ "$(te public_url DOMAIN=neu.example.org)"
+eq TE.adresse-ohne-domain '' "$(te_neu 'WEBHOOK_URL=https://alt.example.org/' INSTALL_PROFILE=release; te 'unset PROFILE; public_url')"
+eq TE.adresse-entwicklung https://example.com/ "$(te_neu; te 'unset PROFILE; public_url')"
+
+# Domain-Wechsel gegen die zuletzt angewandte Adresse. Ein Gerät ohne Merker kennt sie nur aus n8n.env.
+te_wechsel() { te_lauf "DOMAIN=$1" INSTALL_PROFILE=release; }
+te_neu 'WEBHOOK_URL=https://a.example.org/'; eq TE.bestand-ohne-merker-kein-wechsel '' "$(te_wechsel a.example.org)"
+te_neu 'WEBHOOK_URL=https://a.example.org/'; eq TE.bestand-ohne-merker-wechsel wechsel "$(te_wechsel b.example.org)"
+eq TE.wechsel-nur-einmal '' "$(te_wechsel b.example.org)"
+rm "$TE/ne/n8n.env"; eq TE.ohne-n8n-env-kein-wechsel '' "$(te_wechsel b.example.org)"
+rm "$TE/ne/n8n.env"; eq TE.ohne-n8n-env-wechsel wechsel "$(te_wechsel a.example.org)"
+te_neu; eq TE.erstinstallation-kein-wechsel '' "$(te_wechsel a.example.org)"
+eq TE.domain-gilt-auch-spaeter https://a.example.org/ "$(te public_url)"
+# Rückweg auf eine Version ohne Merker, dort die Domain gewechselt: Ihre n8n.env ist jünger als unser Merker.
+sed -i 's/a\.example\.org/c.example.org/' "$TE/ne/n8n.env"; touch -d '+1 minute' "$TE/ne/n8n.env"
+eq TE.nach-rueckweg-kein-wechsel '' "$(te_wechsel c.example.org)"
+te_neu; te_wechsel a.example.org >/dev/null; sed -i 's/a\.example\.org/c.example.org/' "$TE/ne/n8n.env"; touch -d '+1 minute' "$TE/ne/n8n.env"
+eq TE.nach-rueckweg-wechsel wechsel "$(te_wechsel a.example.org)"
+# Beim Wechsel steht bei Telegram noch die alte Adresse: Das ist unsere, kein fremdes System.
+te_neu; te_wechsel a.example.org >/dev/null; rm "$TE/ne/n8n.env"
+eq TE.alte-adresse-ist-unsere '"state":"ours"' "$(te 'tg_api_curl() { printf "%s\n200" "{\"ok\":true,\"result\":{\"url\":\"https://a.example.org/webhook/x/webhook\",\"pending_update_count\":0}}"; }
+  telegram_webhook_json' TELEGRAM_BOT_TOKEN=tok DOMAIN=b.example.org | grep -o '"state":"[a-z]*"')"
 
 # ---------------------------------------------------------------------------- Z: Wizard-Form der Antwort-Datei
 H='# lifeagents-answers v1'

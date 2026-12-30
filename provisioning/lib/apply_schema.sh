@@ -215,15 +215,15 @@ _emit_pkg_owner_grants() {
 #   provision.sh installiert Core, dann jedes Paket ueber den per-Paket-Pfad (Bundle = Metapackage) —
 #   Core ist immer vor den Paketen voll angewandt, also sieht ein Paket-R__ den Core; ein Core-R__ mit
 #   finance.*-Bezug ist plpgsql (zur Laufzeit aufgeloest) -> CREATE ok ohne finance (bare-core sicher).
-#   Reads globals: REPO_ROOT, N8N_DB_NAME, N8N_DB_USER (CLI-Kontext: aus n8n.env abgeleitet).
+#   Reads globals: REPO_ROOT, N8N_DB_NAME, N8N_DB_USER (CLI-Kontext: db_env_value).
 apply_schema() {
   local only="${1:-core}"
   printf '%s' "$only" | grep -qE '^[a-z][a-z0-9_]*$' || die "Ungueltiger Paketname: $only"
   [ -n "${N8N_DB_NAME:-}" ] || die "N8N_DB_NAME nicht gesetzt."
-  # N8N_DB_USER aus der n8n.env ableiten, falls nicht gesetzt (Runtime-CLI laeuft ausserhalb provision.sh).
+  # Die Runtime-CLI laeuft ausserhalb provision.sh.
   if [ -z "${N8N_DB_USER:-}" ]; then
-    N8N_DB_USER="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" DB_POSTGRESDB_USER || true)"
-    [ -n "${N8N_DB_USER:-}" ] || die "N8N_DB_USER nicht gesetzt + nicht in n8n.env ableitbar."
+    N8N_DB_USER="$(db_env_value DB_POSTGRESDB_USER || true)"
+    [ -n "${N8N_DB_USER:-}" ] || die "N8N_DB_USER nicht gesetzt + weder in core.env noch in n8n.env hinterlegt."
   fi
   require_su_tools
   require_cmd md5sum

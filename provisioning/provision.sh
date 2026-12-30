@@ -115,8 +115,8 @@ N8N_ENV_FILE="/etc/n8n/n8n.env"           # n8ns eigene Config (n8n liest sie), 
 N8N_OWNER_ENV_FILE="${LIFEAGENTS_DIR:-/etc/lifeagents}/core.env"   # Host/Core-Secrets + API key (bootstrap_owner.sh)
 INSTALL_ENV_FILE="${LIFEAGENTS_DIR:-/etc/lifeagents}/core.env"     # release inputs merge-store (release_inputs.sh)
 N8N_PORT="${N8N_PORT:-5678}"
-N8N_DB_NAME="${N8N_DB_NAME:-n8n}"
-N8N_DB_USER="${N8N_DB_USER:-n8n}"
+N8N_DB_NAME="${N8N_DB_NAME:-$(db_env_value DB_POSTGRESDB_DATABASE || printf n8n)}"
+N8N_DB_USER="${N8N_DB_USER:-$(db_env_value DB_POSTGRESDB_USER || printf n8n)}"
 
 # Secret-Overrides (nur First-Init; eine bestehende Env-Datei gewinnt immer). Erst nach dem Laden der
 # --unattended-Env-Datei erfasst (main()), sonst saehen sie deren Werte nicht. Hier nur vordeklariert (set -u).
@@ -245,19 +245,12 @@ derive_network_config() {
     N8N_PROTOCOL="https"
     N8N_HOST="$DOMAIN"
     N8N_EDITOR_BASE_URL="https://${DOMAIN}/"
-    WEBHOOK_URL="https://${DOMAIN}/"
   else
     N8N_PROTOCOL="http"
     N8N_HOST="localhost"
     N8N_EDITOR_BASE_URL=""
-    if [ "$PROFILE" = "dev" ]; then
-      # Dev/Test ohne echte Adresse: Der Uebersicht-Knopf im Bot braucht eine https-WEBHOOK_URL (deploy_workflows.sh), sonst bliebe er
-      # ungeprueft. RFC-2606-Platzhalter, nie echte Zustellung.
-      WEBHOOK_URL="https://example.com/"
-    else
-      WEBHOOK_URL=""
-    fi
   fi
+  WEBHOOK_URL="$(public_url)"
 }
 
 main() {
@@ -369,12 +362,9 @@ main() {
   derive_network_config
   # Hoert der Bot schon woanders zu? Nach den Fragen, vor der ersten Aenderung (fragt bzw. bricht ab).
   telegram_webhook_preflight
-  # Domain gewechselt (egal ob per reconfigure, Uebersicht, --domain oder Hand-Edit): der abgeleitete Ist-Zustand
-  # WEBHOOK_URL in n8n.env (vor prepare_n8n_env) ist die eine Quelle -> das gefuehrte Ende prueft Handy/Laptop dann
+  # Domain gewechselt (egal ob per reconfigure, Uebersicht, --domain oder Hand-Edit): Das gefuehrte Ende prueft Handy/Laptop dann
   # mit „Erneut prüfen" (owner_connect.sh _oc_device_check ask).
-  local _wh_before
-  _wh_before="$(read_env_value "$N8N_ENV_FILE" WEBHOOK_URL 2>/dev/null || true)"
-  if [ -n "$_wh_before" ] && [ -n "$WEBHOOK_URL" ] && [ "$_wh_before" != "$WEBHOOK_URL" ]; then
+  if public_url_changed; then
     # shellcheck disable=SC2034  # gelesen von owner_connect.sh (owner_connect_guided)
     LIFEAGENTS_DOMAIN_CHANGED=1
   fi
@@ -403,6 +393,7 @@ main() {
   ui_step 'Basis-Pakete installieren' base
   log "Die Basis-Pakete stecken im master-Image."
   prepare_n8n_env        # mint/preserve secrets + render env (PG needs the DB password)
+  public_url_mark
   ui_step_done
   # Versionswechsel (n8n, Node, PG-Minor) auf einer Bestands-Instanz: n8n anhalten + DB verschluesselt sichern, bevor
   # install_postgres/install_n8n irgendetwas tauschen (upgrade_guard.sh). Ein normales Update ueberspringt das.

@@ -1142,7 +1142,7 @@ install_answers_load() {
 # damit still einen fremden Abnehmer (anderes System, Bastel-Skript). Darum vor jeder Aenderung: getWebhookInfo; ohne
 # Webhook zusaetzlich getUpdates (409 = ein anderes Programm holt Nachrichten per Long-Polling ab). Nie ein Offset, nie drop_pending_updates:
 # wartende Nachrichten bleiben unangetastet. Ergebnis in TG_WEBHOOK_STATE + TG_WEBHOOK_HOST (nur der Rechnername, der Pfad kann ein Geheimnis tragen).
-#   ours    = Webhook auf unsere bisherige WEBHOOK_URL (n8n.env, Bestand) oder unser Dienst kern holt bei diesem Bot ab -> nichts zu tun.
+#   ours    = Webhook auf unsere bisherige Adresse (public_url_applied: die neue steht noch nicht bei Telegram) oder unser Dienst kern holt bei diesem Bot ab -> nichts zu tun.
 #   foreign = Erstinstallation oder andere Adresse -> interaktiv fragen; unattended nur mit TELEGRAM_WEBHOOK_TAKEOVER=1 (der Wizard fragt
 #             vorher), sonst Abbruch vor jeder Aenderung. Bestand ohne Terminal: Warnung, weiter (sonst bliebe der Bot nach einem Update taub).
 #   unknown = Telegram nicht erreichbar oder Token abgelehnt (prueft eine andere Stelle), oder 409 in einem offenen Update, waehrend unser Dienst
@@ -1183,7 +1183,7 @@ telegram_webhook_preflight() {
   [ -n "${TELEGRAM_BOT_TOKEN:-}" ] || return 0
   need_cmd curl || return 0
   local ours pick
-  ours="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" WEBHOOK_URL 2>/dev/null || true)"
+  ours="$(public_url_applied)"
   _tg_webhook_probe "$TELEGRAM_BOT_TOKEN" "$ours"
   case "$TG_WEBHOOK_STATE" in
     free) ok "Telegram: der Bot ist frei (kein anderer Abnehmer)."; return 0 ;;
@@ -1211,7 +1211,7 @@ telegram_webhook_preflight() {
 }
 
 # telegram_webhook_json — dieselbe Pruefung maschinenlesbar fuer den Wizard: Token aus der Umgebung
-# (TELEGRAM_BOT_TOKEN, nie argv), unsere bisherige Adresse aus n8n.env, eine JSON-Zeile auf stdout:
+# (TELEGRAM_BOT_TOKEN, nie argv), unsere bisherige Adresse (public_url_applied), eine JSON-Zeile auf stdout:
 #   {"ok":true,"state":"free|ours|foreign","webhook_host":"<rechner>|","pending":N,"polling_conflict":true|false}
 #   {"ok":false,"reason":"no_token|unauthorized|unreachable"}
 # Entscheidet nichts und aendert nichts (kein Offset, kein drop_pending_updates); der Wizard fragt selbst und setzt bei
@@ -1219,7 +1219,7 @@ telegram_webhook_preflight() {
 telegram_webhook_json() {
   if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then printf '{"ok":false,"reason":"no_token"}\n'; return 0; fi
   local ours host pc=false
-  ours="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" WEBHOOK_URL 2>/dev/null || true)"
+  ours="$(public_url_applied)"
   _tg_webhook_probe "$TELEGRAM_BOT_TOKEN" "$ours"
   if [ "$TG_WEBHOOK_STATE" = unknown ]; then printf '{"ok":false,"reason":"%s"}\n' "$TG_WEBHOOK_REASON"; return 0; fi
   host="$TG_WEBHOOK_URL"; [ -n "$host" ] && host="$TG_WEBHOOK_HOST"

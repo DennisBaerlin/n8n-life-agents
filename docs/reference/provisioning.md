@@ -5,6 +5,8 @@ On-demand lesen; **keine Regeln** (die stehen in `provisioning/CLAUDE.md`). Hier
 ## Umgebung und Zeitzone
 
 - **Eigene Overrides gehören nach `/etc/lifeagents/core.env`**, nie nach `n8n.env`: die rendert jeder Lauf neu. Der n8n-Container liest `core.env` danach, ihr Eintrag gewinnt (`compose.yml`), und `env_upsert` lässt fremde Zeilen stehen.
+- **Datenbank-Zugang** (`DB_POSTGRESDB_DATABASE`, `_USER`, `_PASSWORD`) steht gleich in `core.env` und `n8n.env`. Gelesen wird er nur über `db_env_value` (erst `core.env`); fehlt eine Datei, füllt sie der nächste Lauf aus der anderen. Von Hand geändert wird er nie: `install_postgres` setzt das Passwort der Rolle bei jedem Lauf auf den Wert aus `core.env`.
+- **Internet-Adresse:** `public_url` rechnet sie aus `DOMAIN`. Was zuletzt eingespielt wurde, steht in `/etc/lifeagents/public-url` (`public_url_applied`); daran erkennt ein Lauf den Wechsel und die Vorprüfung die eigene, noch alte Adresse bei Telegram.
 - **`core.env` wird gelesen, nie gesourct:** Zeilen sind roh `KEY=wert`. Ein Wert wie `OWNER_LAST_NAME=Mustermann Test` bricht ein `. core.env` mit „Test: not found“. Ad hoc: `read_env_value /etc/lifeagents/core.env <KEY>`.
 - **`_owner_psql` braucht `N8N_DB_NAME`** (`lifeagents_db_name`): Sonst verbindet es mit der Standard-Datenbank und findet kein `agent`-Schema.
 - **Haushalts-Zeitzone:** `HOUSEHOLD_TIMEZONE` speist den Dienst kern (Zeitpläne), n8n (`GENERIC_TIMEZONE`) und die Sitzungs-Zeitzone der App-DB (`apply_db_timezone`: `CURRENT_DATE`, `::date`, `core.fn_today()`). `ALTER DATABASE` statt `ALTER ROLE`, weil die Werkzeug-Credential dieselbe Rolle nutzt wie n8n; n8n verträgt es, seine Zeitspalten sind `timestamptz`. Ein Bestand ohne Eintrag stellt beim Update auf Berlin um (Owner-Entscheid).

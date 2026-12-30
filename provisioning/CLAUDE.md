@@ -15,7 +15,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 - **`set -euo pipefail` nur in Top-Scripts** (`provision.sh`, `doctor.sh`, `setup.sh`, `lifeagents.tpl`, `compose/*.sh`, `wizard/bridge.sh`).
 - **Idempotenz, Zweitlauf = no-op:** jeder Schritt guarded (`write_if_changed`, `pg_roles`/`pg_database`-EXISTS); Container-Neustart nur bei echter Datei-Änderung (`write_if_changed` rc0 → `enable_start_unit … 0`).
-- **`N8N_ENCRYPTION_KEY` wird einmal erzeugt und nie überschrieben** (`prepare_n8n_env` liest die bestehende Env zuerst); analog DB-Passwort. Secrets = `rand_hex`. `core.backup_key` nie rotieren.
+- **`N8N_ENCRYPTION_KEY` wird einmal erzeugt und nie überschrieben** (`prepare_n8n_env` liest die bestehende Env zuerst); analog der Datenbank-Zugang (`db_env_value`: `core.env`, dann `n8n.env`). Secrets = `rand_hex`. `core.backup_key` nie rotieren.
 - **Secrets nie im argv:** nur `/etc/n8n/n8n.env` bzw. `/etc/lifeagents/<pkg>.env` (Volumes `etc_n8n`/`etc_la`); First-Init-Overrides aus Prozess-Env. HTTP mit Secrets nur über `curl_secret` (`curl -K -`) bzw. `n8n_api_curl`/`tg_api_curl` (`/proc/<pid>/cmdline` ist für jeden lesbar).
 - **Templates statt Heredocs** (`render_template <tpl> KEY=VAL …`); Werte sind Hex/Codenames/Pfade.
 - **UTF-8 unabhängig von der System-Locale:** Top-Scripts und master-Abbild setzen `LANG/LC_ALL=C.UTF-8`; der Cluster entsteht mit `POSTGRES_INITDB_ARGS` UTF8/C.UTF-8 (`compose.yml`), die App-DB per `createdb -E UTF8 --locale=C.UTF-8 -T template0`, `require_utf8_db` bricht schon im Preflight ab. Durchgesetzt von `contract_lint` 20, doctor, Substrat und `test_db_encoding.sql`.

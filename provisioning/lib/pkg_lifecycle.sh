@@ -146,7 +146,7 @@ _pkg_resolve_env() {
   _pkg_resolve_db   # N8N_DB_NAME
   : "${N8N_ENV_FILE:=/etc/n8n/n8n.env}"
   : "${N8N_USER:=n8n}"
-  [ -n "${N8N_DB_USER:-}" ] || N8N_DB_USER="$(read_env_value "$N8N_ENV_FILE" DB_POSTGRESDB_USER || true)"
+  [ -n "${N8N_DB_USER:-}" ] || N8N_DB_USER="$(db_env_value DB_POSTGRESDB_USER || true)"
   if [ -z "${N8N_API_KEY:-}" ]; then
     N8N_API_KEY="$(read_env_value "${N8N_OWNER_ENV_FILE:-/etc/lifeagents/core.env}" N8N_API_KEY || true)"
   fi

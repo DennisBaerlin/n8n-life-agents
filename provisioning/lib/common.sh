@@ -241,17 +241,22 @@ PROVISION_GH_API="${PROVISION_GH_API:-https://api.github.com}"   # Override nur 
 # scheiterte — „Core konvergiert") -> fehlt er, ist die Maschine frisch (_is_first_install). Eine Adresse fuer
 # install_cli, _is_first_install, run_installed_release und den Uninstall.
 lifeagents_runtime_dir()    { printf '%s' "${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}"; }
-# lifeagents_db_name — N8N_DB_NAME fuer Runtime-Verben ausserhalb provision.sh setzen (n8n.env, Standard n8n) und auf
+# db_env_value <DB_POSTGRESDB_DATABASE|_USER|_PASSWORD> -> der Zugang zur Datenbank; rc 1 = nirgends hinterlegt. Die eine Lese-Stelle: erst
+#   core.env, dann n8n.env (Geraete vor der Uebernahme, prepare_n8n_env). Nie wegen einer leeren core.env neu erzeugen.
+db_env_value() {
+  local f v
+  for f in "$(lifeagents_env_file core)" "${N8N_ENV_FILE:-/etc/n8n/n8n.env}"; do
+    v="$(read_env_value "$f" "$1" || true)"
+    if [ -n "$v" ]; then printf '%s' "$v"; return 0; fi
+  done
+  return 1
+}
+# lifeagents_db_name — N8N_DB_NAME fuer Runtime-Verben ausserhalb provision.sh setzen (db_env_value, Standard n8n) und auf
 #   stdout geben. Setzt die Variable global (nie in $(...) aufrufen, sonst bleibt sie im Subshell; Aufruf
 #   `lifeagents_db_name >/dev/null`).
 lifeagents_db_name() {
   if [ -z "${N8N_DB_NAME:-}" ]; then
-    local envf="${N8N_ENV_FILE:-/etc/n8n/n8n.env}" val=""
-    if [ -r "$envf" ]; then
-      val="$(grep -E '^DB_POSTGRESDB_DATABASE=' "$envf" 2>/dev/null | tail -n1 || true)"
-      val="${val#*=}"
-    fi
-    N8N_DB_NAME="${val:-n8n}"
+    N8N_DB_NAME="$(db_env_value DB_POSTGRESDB_DATABASE || printf n8n)"
   fi
   printf '%s' "$N8N_DB_NAME"
 }
@@ -1394,6 +1399,34 @@ normalize_domain() {
   d="${d%%/*}"; d="${d%%\?*}"; d="${d%%#*}"
   d="${d%:443}"; d="${d%.}"
   printf '%s' "$d"
+}
+
+# public_url -> die Internet-Adresse mit Schluss-Slash aus DOMAIN (Umgebung vor core.env); leer = keine. Nie als WEBHOOK_URL in core.env: Der
+#   n8n-Container liest core.env nach n8n.env, nach Rueckweg und Domain-Wechsel gaelte dort sonst die alte Adresse.
+public_url() {
+  local d; d="$(normalize_domain "${DOMAIN:-$(read_env_value "$(lifeagents_env_file core)" DOMAIN || true)}")"
+  if [ -n "$d" ]; then printf 'https://%s/' "$d"
+  # Entwicklung ohne echte Adresse: Der Uebersicht-Knopf verlangt https, sonst bliebe er ungeprueft. RFC-2606-Platzhalter, nie echte Zustellung.
+  elif [ "${PROFILE:-$(_install_profile)}" != release ]; then printf 'https://example.com/'; fi
+}
+# public_url_applied -> die zuletzt eingespielte Adresse: der Merker, oder WEBHOOK_URL aus n8n.env, wenn die juenger ist. Das ist sie auf Geraeten
+#   ohne Merker und nach einem Rueckweg, bei dem eine Version ohne Merker die Domain gewechselt hat.
+_public_url_marker() { printf '%s/public-url' "$LIFEAGENTS_DIR"; }
+public_url_applied() {
+  local m n="${N8N_ENV_FILE:-/etc/n8n/n8n.env}"; m="$(_public_url_marker)"
+  if [ "$n" -nt "$m" ]; then read_env_value "$n" WEBHOOK_URL || true
+  elif [ -r "$m" ]; then head -n1 "$m"; fi
+}
+# public_url_changed -> 0, wenn dieser Lauf eine andere Adresse einspielt als der letzte. Vor prepare_n8n_env, danach public_url_mark.
+public_url_changed() {
+  local a b; a="$(public_url_applied)"; b="$(public_url)"
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ]
+}
+public_url_mark() {
+  local c; c="$(lifeagents_env_file core)"
+  # In der Entwicklung speichert niemand --domain; Knopf und doctor laufen spaeter ohne diese Umgebung.
+  [ -z "${DOMAIN:-}" ] || [ "$(read_env_value "$c" DOMAIN || true)" = "$DOMAIN" ] || env_upsert "$c" DOMAIN "$DOMAIN"
+  public_url | write_if_changed "$(_public_url_marker)" 0640 "root:${N8N_USER:-n8n}" || true
 }
 
 # domain_problem <domain> -> leer = gueltig, sonst der Grund im Klartext (eine Quelle fuer _validate_domain, die Meldung

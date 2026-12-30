@@ -72,7 +72,8 @@ esac
 R="$W/r"; ETC="$W/etc"; L="$W/latch"
 mkdir -p "$R/packages/core/locales" "$R/packages/core/build/stickers" "$ETC" "$L"
 cp "$W/core/locales/"* "$R/packages/core/locales/"; cp "$W/core/build/stickers/"* "$R/packages/core/build/stickers/"
-printf 'WEBHOOK_URL=https://example.com/\n' > "$W/n8n.env"
+# In n8n.env steht eine andere Adresse: Der Knopf rechnet aus DOMAIN.
+printf 'WEBHOOK_URL=https://alt.example.org/\n' > "$W/n8n.env"; echo DOMAIN=bot.example.org > "$ETC/core.env"
 export REPO_ROOT="$R" LIFEAGENTS_DIR="$ETC" N8N_ENV_FILE="$W/n8n.env" LIFEAGENTS_MENU_LOCK="$W/menu.lock"
 LIST="$ETC/app-menu-chats"; READY="$W/ready"
 _app_path() { echo app-1; }
@@ -99,6 +100,7 @@ set_button() { curl -sf -H 'content-type: application/json' -d "{\"chat_id\":111
 full_reset; run_menu
 eq 'einrichtung-offen: Rueckgabe 0' 0 "$RC"; eq 'einrichtung-offen: kein Knopf' 0 "$(webapp_calls)"; eq 'einrichtung-offen: nicht auf der Merkliste' nein "$(on_list)"
 echo true > "$READY"; : > "$LOG"; run_menu
+eq 'fertig: Adresse aus DOMAIN' 1 "$(grep -c 'https://bot.example.org/webhook/app-1' "$LOG")"
 eq 'fertig: Knopf' 1 "$(webapp_calls)"; eq 'fertig: genau eine Animation' 1 "$(calls)"; eq 'fertig: auf der Merkliste' ja "$(on_list)"
 : > "$LOG"; run_menu
 eq 'zweitlauf: keine zweite Animation' 0 "$(calls)"

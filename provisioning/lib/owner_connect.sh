@@ -284,7 +284,7 @@ owner_connect_guided() {
   if _oc_is_chat_id "$chat"; then
     OWNER_CONNECT_RESULT='connected'
     ui_step 'Telegram-Verbindung'; ui_step_done 'bereits verbunden'
-    # Domain in diesem Lauf gewechselt (provision.sh: WEBHOOK_URL in n8n.env ≠ neu -> LIFEAGENTS_DOMAIN_CHANGED): mit
+    # Domain in diesem Lauf gewechselt (provision.sh: public_url_changed -> LIFEAGENTS_DOMAIN_CHANGED): mit
     # „Erneut prüfen"; sonst nur der Befund.
     if [ "${LIFEAGENTS_DOMAIN_CHANGED:-0}" = 1 ]; then _oc_device_check ask; else _oc_device_check report; fi
     return 0

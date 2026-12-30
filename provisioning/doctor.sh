@@ -32,8 +32,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 N8N_ENV_FILE="${N8N_ENV_FILE:-/etc/n8n/n8n.env}"
 N8N_PORT="$(read_env_value "$N8N_ENV_FILE" N8N_PORT || true)"
 [ -n "$N8N_PORT" ] || N8N_PORT=5678
-N8N_DB_NAME="$(read_env_value "$N8N_ENV_FILE" DB_POSTGRESDB_DATABASE 2>/dev/null || true)"
-[ -n "$N8N_DB_NAME" ] || N8N_DB_NAME=n8n
+N8N_DB_NAME="$(db_env_value DB_POSTGRESDB_DATABASE || printf n8n)"
 # DOMAIN aus der Env oder dem Merge-Store core.env (Env gewinnt, Muster wie _apikey unten) — sonst saehe ein
 # standalone `lifeagents doctor` die Domain nie und der Ingress-Check skippte immer.
 DOMAIN="${DOMAIN:-$(read_env_value /etc/lifeagents/core.env DOMAIN 2>/dev/null || true)}"
@@ -242,16 +241,16 @@ _doctor_ingress() {
   if [ -n "$DOMAIN" ]; then
     # Jede HTTP-Antwort (auch 404 auf /) heisst "TLS-Endpunkt + Reverse Proxy erreichbar"; 000 (DNS, Zertifikat, Proxy,
     # Port-Weiterleitung) kann voruebergehend sein -> nicht ROT.
-    local _code _whurl _app
+    local _code _url _app
     _code="$(https_code "$DOMAIN")"
     if [ "$_code" != "000" ]; then _pass "HTTPS-Ingress erreichbar (${DOMAIN}, HTTP ${_code})"
     else _skip "HTTPS ${DOMAIN} nicht erreichbar — DNS/Cert/Reverse-Proxy/Port-Weiterleitung prüfen"; fi
     # Mini-App „Übersicht“ (docs/package-contract.md §3.12): Handy und Laptop oeffnen die Seite direkt ueber die Domain, je
     # Adressfamilie (Happy Eyeballs), darum je Familie getrennt pruefen. Nur WARN: Der Chat laeuft auch ohne sie.
-    _whurl="$(read_env_value "$N8N_ENV_FILE" WEBHOOK_URL 2>/dev/null || true)"
+    _url="$(public_url)"
     _app="$(_app_path)"
-    if [ -z "$_whurl" ] || [ -z "$_app" ]; then _skip "Übersicht-Check (keine WEBHOOK_URL bzw. kein INGRESS_ID_KEY)"
-    else _doctor_app_check "${_whurl%/}" "$_app"; fi
+    if [ -z "$_app" ]; then _warn "Adresse der Übersicht fehlt (INGRESS_ID_KEY in core.env) — sie lädt so nicht. Abhilfe: 'lifeagents update' erneut starten"
+    else _doctor_app_check "${_url%/}" "$_app"; fi
   elif [ "$(reach_mode)" = tunnel ]; then
     _skip "Noch keine Internet-Adresse — sie kommt mit der Tailscale-Anmeldung (Übersicht nicht geprüft)"
   else

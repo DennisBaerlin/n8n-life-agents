@@ -47,8 +47,8 @@ DB_SUPERUSER="${DB_SUPERUSER:-postgres}"
 
 # activate_inactive_workflows — nach dem Bundle-Loop (provision.sh): Workflows, die ein Deploy-Pass nicht veroeffentlichen
 #   konnte, jetzt nachholen: in Aufruf-Reihenfolge (_wf_publish_order), dazu der Fixpunkt als Netz.
-#   Non-fatal; was dann noch inaktiv ist (Telegram-Trigger ohne erreichbare Domain), holt das gefuehrte
-#   Ende bzw. `lifeagents household pair-owner` nach — fehlt die Adresse ganz, `lifeagents reconfigure`.
+#   Non-fatal; was dann noch inaktiv ist, versucht der naechste Lauf
+#   (`lifeagents update`) erneut.
 activate_inactive_workflows() {
   local ids id n=0 progressed
   local -a pending next
@@ -69,7 +69,7 @@ activate_inactive_workflows() {
   done
   if [ "$n" -gt 0 ]; then ok "${n} Workflow(s) nachaktiviert (ihre Sub-Workflows sind jetzt vorhanden)."; fi
   if [ "${#pending[@]}" -gt 0 ]; then
-    note "${#pending[@]} Workflow(s) weiterhin inaktiv: ${pending[*]} (Telegram-Trigger ohne erreichbare Internet-Adresse — das Pairing am Ende bzw. 'lifeagents household pair-owner' holt es nach; fehlt die Adresse ganz: 'lifeagents reconfigure')."
+    note "${#pending[@]} Workflow(s) weiterhin inaktiv: ${pending[*]} — die Übersicht lädt vielleicht nicht. Noch einmal versuchen: 'lifeagents update'; was fehlt, zeigt 'lifeagents doctor'."
   fi
   return 0
 }
@@ -613,9 +613,9 @@ deploy_workflows() {
     warn "${#lost[@]} vorher laufende(r) Workflow(s) liess(en) sich nicht wieder aktivieren: ${lost[*]} — 'lifeagents doctor' / 'lifeagents update'."
   fi
   if [ "${#pending[@]}" -gt 0 ]; then
-    # note statt warn: ein Telegram-Trigger ohne erreichbare Adresse bleibt im Pass inaktiv — provision.sh holt das per
-    # activate_inactive_workflows nach; was dann noch fehlt, meldet jenes. Ein Unter-Workflow, der fehlt, zeigt sich hier ebenfalls.
-    note "${#pending[@]} Workflow(s) nach $pass Pass/Pässen nicht published (ggf. Sub-Workflows noch nicht da oder Trigger ohne WEBHOOK_URL): ${pending[*]}"
+    # note statt warn: Ein Unter-Workflow kann erst mit einem spaeteren Paket kommen — provision.sh holt das per
+    # activate_inactive_workflows nach; was dann noch fehlt, meldet jenes.
+    note "${#pending[@]} Workflow(s) nach $pass Pass/Pässen nicht published (ggf. Sub-Workflows noch nicht da): ${pending[*]}"
   fi
   ok "Scope '$scope' deployed: $n_import neu eingespielt, $((${#publish_ids[@]} - ${#import_ids[@]})) nur (neu) veröffentlicht, $n_skip unverändert ($activated published/aktiviert)."
   # Kein Deploy-Restart (id-stabile Credentials + Deaktivieren vor dem Import; s. Kopf-Kommentar) — ausser

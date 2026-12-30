@@ -13,7 +13,7 @@ Es gibt **einen** richtigen Weg: eine **MyFRITZ!-Freigabe** für den Rechner, au
 - **Welcher Rechner ist gemeint?** Der Rechner, auf dem dein Assistent läuft. Läuft er in einer virtuellen Maschine (ein Rechner im Rechner), zählt diese als eigener Rechner, so wie die FritzBox sie in der Geräteliste zeigt. Auf diesem Rechner läuft auch der Türsteher (Reverse Proxy), der Anfragen aus dem Internet annimmt. Die Einrichtung bringt ihn selbst mit, einen eigenen brauchst du nicht. Im Folgenden heißt dieser Rechner deshalb „Proxy-Rechner".
 - **Feste Adresse im Heimnetz:** Der Proxy-Rechner sollte immer dieselbe IPv4-Adresse bekommen. In der FritzBox: *Heimnetz → Netzwerk → Stift beim Gerät → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen"*.
 - **Anschluss ohne eigene IPv4 (DS-Lite):** Manche Kabel- und Glasfaser-Anschlüsse haben keine eigene öffentliche IPv4-Adresse (Fachwort „DS-Lite"). Dein Handy erreicht die Übersicht von unterwegs dann über die FritzBox nicht. Frag in diesem Fall deinen Anbieter nach einer eigenen IPv4-Adresse. Ob es dich betrifft, zeigt die FritzBox unter *Internet → Online-Monitor* („DS-Lite" steht dann dort).
-- **Nichts zuerst löschen.** Hast du schon Freigaben für den Proxy-Rechner (zum Beispiel für Home Assistant), lösche sie **nicht** vorab. Sonst sind Chat und andere Dienste offline, bis die neue Freigabe steht. Die Reihenfolge unten hält die Lücke bei wenigen Sekunden.
+- **Nichts zuerst löschen.** Hast du schon Freigaben für den Proxy-Rechner (zum Beispiel für Home Assistant), lösche sie **nicht** vorab. Sonst sind die Übersicht und andere Dienste offline, bis die neue Freigabe steht. Die Reihenfolge unten hält die Lücke bei wenigen Sekunden.
 
 ## Schritt für Schritt
 
@@ -42,7 +42,7 @@ Wähl im Fragebogen bei der Frage „Wie soll dein Handy deine Übersicht erreic
 
 1. Die Schritte oben durchgehen, bis du den neuen Namen hast (Schritt 1 bis 10).
 2. Auf dem Server `sudo lifeagents reconfigure core` ausführen, „Angaben ändern …" wählen, dann „**Internet-Adresse**", den neuen Namen eintragen und „**Fertig — speichern und anwenden**". Die anderen Angaben fragt der Befehl dabei nicht ab. Vom Tunnel auf die FritzBox wechseln kannst du hier nicht: Den Weg legt der Fragebogen bei der Einrichtung fest.
-3. Der Befehl richtet alles neu ein. Der Chat und der Knopf „📊 Übersicht" ziehen automatisch mit um. Am Ende prüft er, ob Handy und Laptop unter dem neuen Namen ankommen (siehe unten).
+3. Der Befehl richtet alles neu ein. Der Knopf „📊 Übersicht" zieht automatisch mit um; der Chat ist davon nicht betroffen. Am Ende prüft er, ob Handy und Laptop unter dem neuen Namen ankommen (siehe unten).
 
 ## So sieht es richtig aus
 
@@ -59,7 +59,7 @@ Im Terminal (dem Textfenster, in dem du auf dem Server Befehle eingibst), zum Be
 | Zeichen | Bedeutung |
 |---|---|
 | ✓ | in Ordnung |
-| ✗ | hier ist etwas zu tun, darunter steht genau ein Handgriff |
+| ✗ | hier ist meist etwas zu tun, darunter steht genau ein Handgriff (Ausnahme bei IPv4, siehe Punkt 1) |
 | – | von diesem Server aus nicht prüfbar, kein Fehler |
 
 Geprüft wird:

@@ -118,14 +118,14 @@ Gezählt wird nur die Zeit, in der der Bot selbst zugeschaut hat. Gemeldet wird 
 - **Klassische Installation auf dem Server:** `lifeagents doctor` ausführen. Es zeigt, was fehlt. Dahinter stecken drei Zeitgeber (Timer): `lifeagents-update-run`, `lifeagents-update-check` und `lifeagents-backup`.
 - **Der Bot weiß seine Version nicht:** Einmal `lifeagents update` von Hand ausführen.
 
-**Eine Grenze:** Ist der Rechner aus, oder stehen auf ihm das Programm des Assistenten oder die Datenbank still, kann der Bot das hier nicht melden. Sobald er wieder da ist, sagt er einmal, wie lange er weg war; Nachrichten an ihn aus dieser Zeit sind vielleicht nicht angekommen, schick Wichtiges noch einmal.
+**Eine Grenze:** Ist der Rechner aus, oder stehen auf ihm das Programm des Assistenten oder die Datenbank still, kann der Bot das hier nicht melden. Nachrichten an ihn hebt Telegram bis zu 24 Stunden auf; die holt er nach, sobald er wieder läuft. War er etwa einen Tag oder länger weg, sagt er dir das einmal. Schick Wichtiges, das älter ist, dann noch einmal.
 
 ## Der Bot meldet: Ein wichtiger Teil ist ausgefallen {#teil-ausgefallen}
 
 Der Teil, der dir antwortet und dich an Termine erinnert, reagiert seit mindestens 10 Minuten nicht. Bis er wieder läuft, bekommst du vielleicht keine Antwort. Deine Daten sind nicht weg.
 
 1. Starte den Rechner, auf dem der Bot läuft, einmal ganz neu. Auf einem Mac oder Windows-PC mit der Start-App meldest du dich danach an, erst dann startet der Bot.
-2. Warte ein paar Minuten und schreib dem Bot. Antwortet er, ist alles in Ordnung. Schick ihm Wichtiges aus der Zwischenzeit noch einmal.
+2. Warte ein paar Minuten und schreib dem Bot. Antwortet er, ist alles in Ordnung. Was du ihm in der Zwischenzeit geschrieben hast, holt er bis zu 24 Stunden lang selbst nach. Kommt zu etwas Wichtigem keine Antwort, schick es noch einmal.
 3. Antwortet er weiter nicht, gib `lifeagents doctor` ein (siehe [So gibst du einen Befehl ein](#befehle)). Es zeigt, was noch nicht läuft.
 
 Die Meldung kommt je Ausfall nur einmal und nur an dich als Besitzer. Ein „Läuft wieder“ schickt der Bot hier nicht. Normalerweise meldet er sich nur in der Zeit für [Erinnerungen](so-funktionierts.html); steht auch die Datenbank still, kommt die Meldung zu jeder Uhrzeit.

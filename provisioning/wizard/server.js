@@ -784,7 +784,7 @@ function connectView() {
   return Object.assign(v, { help: [{ p: C('preparing') }], wait: C('preparing_wait') });
 }
 // problemText — Grund beim Verbinden (Codes von owner_connect_machine reach, dazu code_failed); ein unbekannter gilt als „empfängt noch nicht“.
-//   cmd = der Befehl, den owner_connect_machine zu not_running mitgibt.
+//   cmd = der Befehl, den owner_connect_machine zu not_running und missing mitgibt.
 function problemText(p, cmd) {
   return T(`core.wizard.connect.${['missing', 'not_running', 'bot_taken', 'code_failed'].includes(p) ? p : 'not_receiving'}`, { cmd });
 }

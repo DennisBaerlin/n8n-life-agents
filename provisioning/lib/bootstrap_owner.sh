@@ -427,7 +427,7 @@ _ensure_ingress_id_key() {
   if [ -n "$(read_env_value "$N8N_OWNER_ENV_FILE" INGRESS_ID_KEY || true)" ]; then return 0; fi
   env_upsert "$N8N_OWNER_ENV_FILE" INGRESS_ID_KEY "$(rand_hex 32)"
   chmod 0640 "$N8N_OWNER_ENV_FILE" 2>/dev/null || true; chown "root:${N8N_USER}" "$N8N_OWNER_ENV_FILE" 2>/dev/null || true
-  ok "Eingangs-Schlüssel erzeugt (core.env) — die Telegram-Eingangsadresse ist je Installation geheim."
+  ok "Eingangs-Schlüssel erzeugt (core.env) — die Adresse der Übersicht ist je Installation geheim."
 }
 
 # Geheimnis des Dienstes kern (Kopf x-kern-secret): einmal erzeugen, nie rotieren.

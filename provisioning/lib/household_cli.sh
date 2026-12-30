@@ -214,7 +214,7 @@ household_cmd_blocked() {
 #   QR-Code und fragt den Stand selbst ab. Bausteine sind die Funktionen oben (_oc_reachable, _arm_owner_challenge,
 #   _oc_finalize, _oc_send_welcome) — kein zweiter Pfad. Der Code steht nur in dieser Ausgabe (wie im Terminal nur im
 #   Kasten), nie im Log und nie über Telegram.
-#     reach    -> {"ok":true} | {"ok":false,"reason":"missing|not_running|not_receiving|bot_taken","wait":true?,"cmd":"<Befehl, nur not_running>"?}       (empfaengt der Bot Nachrichten? Texte: core.wizard.connect.<reason>)
+#     reach    -> {"ok":true} | {"ok":false,"reason":"missing|not_running|not_receiving|bot_taken","wait":true?,"cmd":"<Befehl, nur not_running und missing>"?}       (empfaengt der Bot Nachrichten? Texte: core.wizard.connect.<reason>)
 #     arm      -> {"ok":true,"connected":false,"bot":"…","link":"https://t.me/<bot>?start=<code>","expires_at":"…"}
 #                 | {"ok":true,"connected":true} | {"ok":false,"reason":"<code>"}
 #     status   -> {"ok":true,"connected":bool}
@@ -226,7 +226,7 @@ owner_connect_machine() {
   chat="$(_owner_chat_id_db)"
   # if-Kette statt case: contract_lint liest case-Arme in dieser Datei als CLI-Verben der Hilfe.
   if [ "$verb" = reach ]; then
-    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${N8N_API_KEY:-}" ] || { jq -nc '{ok:false, reason:"missing"}'; return 0; }
+    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${N8N_API_KEY:-}" ] || { jq -nc --arg c "$(_oc_repair_cmd)" '{ok:false, reason:"missing", cmd:$c}'; return 0; }
     if _oc_reachable; then jq -nc '{ok:true}'; else jq -nc --arg r "$_OC_PROBLEM" --argjson w "$_OC_WAIT" --arg c "$(_oc_repair_cmd)" \
       '{ok:false, reason:$r} + (if $w == 1 then {wait:true} else {} end) + (if $r == "not_running" then {cmd:$c} else {} end)'; fi
   elif [ "$verb" = arm ]; then

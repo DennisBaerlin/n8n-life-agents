@@ -171,7 +171,7 @@ _prompt_label() {
 }
 
 # _prompt_reask_text <prompt> -> derselbe Prompt ohne den „Enter = …"-Zusatz (beim erneuten Fragen heisst Enter
-#   „behalten"): "Adresse (z. B. x; Enter = nur im Heimnetz): " -> "Adresse (z. B. x): ",
+#   „behalten"): "Adresse (z. B. x; Enter = ohne Übersicht am Handy): " -> "Adresse (z. B. x): ",
 #   "Schlüssel (optional, Enter = überspringen): " -> "Schlüssel (optional): ", "Token (Enter = …): " -> "Token: ".
 _prompt_reask_text() {
   printf '%s' "$1" | sed -E 's/[;,] *Enter = [^)]*//; s/ *\(Enter = [^)]*\)//'
@@ -339,14 +339,14 @@ _host_key_def() {
   _HK_PROMPT="$1: "; _HK_VFN='_validate_any'; _HK_SECRET=0; _HK_CONFIRM=0; _HK_HELP=''
   case "$1" in
     DOMAIN)
-      _HK_PROMPT="Internet-Adresse (z. B. bot.example.com; Enter = nur im Heimnetz): "; _HK_VFN=_validate_domain
+      _HK_PROMPT="Internet-Adresse (z. B. bot.example.com; Enter = ohne Übersicht am Handy): "; _HK_VFN=_validate_domain
       _HK_HELP="Deine eigene Domain (oder ein DynDNS-Name), unter der dein Reverse Proxy aus dem Internet per
-HTTPS erreichbar ist. Dein Proxy leitet die Telegram-Pfade per HTTP an Port ${REACH_LAN_PORT:-5678}
-dieses Rechners weiter — welche Pfade, steht am Ende. Ohne Adresse (Enter) läuft alles nur im Heimnetz.
-Nachtragen geht später jederzeit: lifeagents reconfigure" ;;
+HTTPS erreichbar ist. Dein Proxy leitet die Pfade der Übersicht per HTTP an Port ${REACH_LAN_PORT:-5678}
+dieses Rechners weiter (welche, steht am Ende). Ohne Adresse (Enter) lädt die Übersicht am Handy
+nicht, der Chat geht trotzdem. Nachtragen geht später jederzeit: lifeagents reconfigure" ;;
     N8N_OWNER_EMAIL)
       _HK_PROMPT="E-Mail für die n8n-Anmeldung (Enter = Platzhalter-Adresse): "; _HK_VFN=_validate_email
-      _HK_HELP="n8n ist die Plattform, auf der deine Agenten laufen. Mit dieser E-Mail und dem folgenden
+      _HK_HELP="n8n ist das Programm, das deine Übersicht ausliefert. Mit dieser E-Mail und dem folgenden
 Passwort meldest du dich an der n8n-Weboberfläche an (nur für Wartung nötig).
 Es werden keine Mails verschickt — die Adresse ist nur dein Anmeldename." ;;
     N8N_OWNER_PASSWORD)
@@ -519,8 +519,8 @@ collect_release_inputs() {
     ensure_gum
     ui_box 'Installation — was gleich gefragt wird' >&2 <<'INTRO'
 Der Reihe nach:
-  1. Adresse         nur beim FritzBox-Weg oder eigenen Proxy: unter welcher Adresse Telegram
-                     deinen Server erreicht
+  1. Adresse         nur beim FritzBox-Weg oder eigenen Proxy: unter welcher Adresse dein
+                     Handy die Übersicht erreicht
   2. n8n-Anmeldung    E-Mail + Passwort für die Verwaltungsoberfläche
   3. Über dich        Vor- und Nachname, Geburtsdatum (Pflicht)
   4. Schlüssel        Telegram-Bot + Anthropic (Pflicht), Google (optional, Sprachnachrichten)
@@ -773,7 +773,7 @@ _ask_fritz_domain() {
     raw="$(printf '%s' "$raw" | tr -d ' \r\n\t')"
     if [ -z "$raw" ]; then
       [ "$reask" = "1" ] && return 0
-      note "  übersprungen — ohne Adresse erreicht Telegram den Bot nicht (später: lifeagents reconfigure core)."
+      note "  übersprungen — ohne Adresse lädt die Übersicht am Handy nicht, der Chat geht trotzdem (später: lifeagents reconfigure core)."
       _store_answer "${INSTALL_ENV_FILE:-}" DOMAIN ""
       return 0
     fi
@@ -928,7 +928,7 @@ _review_status() {
       _host_key_def "$id"
       case "$id" in
         N8N_OWNER_PASSWORD) if [ -n "$v" ]; then printf 'selbst gewählt'; else printf 'wird erzeugt (am Ende einmal angezeigt)'; fi ;;
-        DOMAIN)             printf '%s' "${v:-— nur Heimnetz (Telegram erreicht den Bot dann nicht)}" ;;
+        DOMAIN)             printf '%s' "${v:-— keine (die Übersicht lädt dann nicht, der Chat geht trotzdem)}" ;;
         N8N_OWNER_EMAIL)    printf '%s' "${v:-— (Platzhalter-Adresse)}" ;;
         OWNER_LANGUAGE)     printf '%s' "$(_owner_language_name "${v:-de}")" ;;
         OWNER_PERSONA)      printf '%s' "$(_owner_persona_name "${v:-neutral}")" ;;

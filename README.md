@@ -57,7 +57,7 @@ The system has a fixed core (router, approval logic, memory, onboarding) plus on
 ## Requirements and running costs
 
 - A **Linux server** (Debian 12/13 or Ubuntu 22.04/24.04, amd64 or arm64, 4 GB RAM recommended, 10 GB free), preferably a VM. Docker is installed by the setup script if it is missing.
-- **A way in from the internet**, chosen in the questionnaire: a free **Tailscale** account for a Funnel tunnel (recommended, works with any connection, nothing to set up on the router), or a **FritzBox** share.
+- **A way in from the internet** for the overview on your phone (the chat works without it), chosen in the questionnaire: a free **Tailscale** account for a Funnel tunnel (recommended, works with any connection, nothing to set up on the router), or a **FritzBox** share.
 - A **Telegram bot token** from @BotFather.
 - An **Anthropic API key** (required — every agent runs on Claude).
 - Optional: a **Google Gemini API key on the paid tier**, only for voice messages. Without it the bot asks you to type instead.

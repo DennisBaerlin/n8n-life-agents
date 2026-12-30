@@ -356,7 +356,7 @@ test('Durchlauf Tunnel: belegter Bot, Fehlschlag + neuer Versuch, Neustart, Tail
     // Selbsttest beim Warten: Der Bot empfängt nicht mehr -> Grund neben dem Code; ist es vorbei, geht der Hinweis weg.
     fs.writeFileSync(path.join(w.fake, 'unreachable'), '');
     const err = await waitFor(async () => { const x = await page(w); return x.qr && x.note ? x : null; }, 30000);
-    assert.match(err.note.text, /anderen Dienst/);
+    assert.match(err.note.text, /anderen Programm/);
     fs.rmSync(path.join(w.fake, 'unreachable'));
     await waitFor(async () => { const x = await page(w); return x.qr && !x.note; }, 30000);
     fs.writeFileSync(path.join(w.fake, 'paired'), '');
@@ -605,7 +605,7 @@ test('Verbinden: nach Ablauf der Frist erscheint das Problem mit „Noch einmal 
   const w = await toConnect({ WIZARD_REACH_GRACE_MS: '0' }, 'reach_wait');
   try {
     const p = await waitFor(async () => { const x = await page(w); return x.action === 'connect_retry' ? x : null; });
-    assert.equal(p.note.kind, 'warn'); assert.match(p.note.text, /empfängt noch keine Nachrichten/);
+    assert.equal(p.note.kind, 'warn'); assert.match(p.note.text, /empfängt gerade keine Nachrichten/);
   } finally { await w.stop(); }
 });
 
@@ -621,7 +621,7 @@ test('Verbinden: ein Fehler, den Warten nicht heilt, erscheint sofort', async ()
   const w = await toConnect({ WIZARD_REACH_GRACE_MS: '600000' }, 'unreachable');
   try {
     const p = await waitFor(async () => { const x = await page(w); return x.action === 'connect_retry' ? x : null; });
-    assert.equal(p.note.kind, 'warn'); assert.match(p.note.text, /anderen Dienst/);
+    assert.equal(p.note.kind, 'warn'); assert.match(p.note.text, /anderen Programm/);
   } finally { await w.stop(); }
 });
 

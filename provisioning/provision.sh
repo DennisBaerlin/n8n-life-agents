@@ -490,7 +490,7 @@ main() {
     if [ -n "${INSTALL_ENV_FILE:-}" ] && env_has_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED; then
       env_remove_key "$INSTALL_ENV_FILE" PACKAGES_SELECTED
     fi
-    # Workflows, die ein Deploy-Pass nicht veroeffentlichen konnte (Telegram-Trigger ohne Adresse), jetzt nachholen.
+    # Workflows, die ein Deploy-Pass nicht veroeffentlichen konnte, jetzt nachholen.
     activate_inactive_workflows
   else
     _DEPLOY_SKIPPED=1
@@ -706,7 +706,7 @@ ${_off}}"
   ui_box 'Installation abgeschlossen' <<EOF
 Installiert
   Weg ins Internet: $(reach_mode_label "$(reach_mode)")
-  Internet-Adresse: ${DOMAIN:-— (nur Heimnetz, kein Zugang von außen)}
+  Internet-Adresse: ${DOMAIN:-— keine (die Übersicht lädt dann nicht, der Chat geht trotzdem)}
   Funktionen      : Grundsystem${INSTALLED_PACKAGES:+, ${INSTALLED_PACKAGES}}
   Telegram        : $( [ "${OWNER_CONNECT_RESULT:-}" = "connected" ] && printf 'verbunden' || printf 'noch nicht verbunden (siehe „Noch zu tun")')
 

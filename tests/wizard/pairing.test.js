@@ -24,7 +24,7 @@ function machine(verb, env, stubs) {
 test('pair-owner --machine: eine JSON-Zeile je Verb, ohne Voraussetzungen kein Code', () => {
   assert.deepEqual(machine('status'), { ok: true, connected: false });
   assert.deepEqual(machine('arm'), { ok: false, reason: 'no_token' }, 'ohne Bot kein Code');
-  assert.deepEqual(machine('reach'), { ok: false, reason: 'missing' });
+  assert.deepEqual(machine('reach'), { ok: false, reason: 'missing', cmd: 'docker exec -it lifeagents-master lifeagents update' });
   assert.deepEqual(machine('finalize'), { ok: false, reason: 'not_connected' });
   assert.deepEqual(machine('unbekannt'), { ok: false, reason: 'usage' });
 });
@@ -204,7 +204,7 @@ test('Verbinden im Terminal: ohne Internet-Adresse bis zum Code, sonst mit Grund
   const run = (reach) => household('owner_connect_guided; echo "RESULT=$OWNER_CONNECT_RESULT/$OWNER_CONNECT_REASON"', stubs(reach)).out;
   assert.match(run('kern_receives() { return 0; }'), /CODE\n[^]*RESULT=later\//);
   const aus = run(health({ last_ok_at: null }));
-  assert.doesNotMatch(aus, /CODE/); assert.match(aus, /empfängt noch keine Nachrichten von Telegram/); assert.match(aus, /RESULT=later\/der Bot empfängt noch keine Nachrichten/);
+  assert.doesNotMatch(aus, /CODE/); assert.match(aus, /empfängt gerade keine Nachrichten von Telegram/); assert.match(aus, /RESULT=later\/der Bot empfängt noch keine Nachrichten/);
   assert.doesNotMatch(aus, /Reverse Proxy|Webhook/);
   // Ohne laufenden Dienst gelingt „später erneut“ nie: Der Ablauf nennt den Befehl, der ihn einrichtet.
   const tot = household('household_cmd_pair_owner', stubs('curl() { return 7; }'));

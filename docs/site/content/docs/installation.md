@@ -16,7 +16,7 @@ Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie dein 
 Diese Dinge brauchst du vorher:
 
 - Einen **Telegram-Bot-Token** von @BotFather (dem offiziellen Telegram-Werkzeug zum Anlegen eines Bots — Schritt-für-Schritt weiter unten unter [„Telegram-Bot anlegen"](#telegram-bot-anlegen)).
-- **Einen Weg ins Internet**, eins von beiden:
+- **Einen Weg von außen zu deinem Rechner**, damit die Übersicht am Handy lädt (der Chat geht auch ohne), eins von beiden:
   - ein kostenloses **Tailscale-Konto** für den Tunnel (empfohlen, geht mit jedem Anschluss, am Router ist nichts einzustellen). Das Konto kannst du auch erst während der Installation anlegen.
   - oder eine **FritzBox** mit eigener IPv4-Adresse, in der du zwei Freigaben einrichtest (siehe [FritzBox einrichten](fritzbox.html)).
 
@@ -40,8 +40,8 @@ Ein einziger Durchlauf richtet alles ein:
 
 - **PostgreSQL 17** (die Datenbank) — die Hauptversion bleibt fest.
 - **n8n 2.50.19** (das Programm im Hintergrund, siehe [unten](#n8n-zugang)).
-- Beim **Tunnel**: **Tailscale**. Es lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch.
-- Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
+- Beim **Tunnel**: **Tailscale**. Darüber öffnet dein Handy die Übersicht; alles andere bleibt von außen gesperrt.
+- Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt von außen nur durch, was die Übersicht braucht, und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
 - **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die Verbindung zu deinen gespeicherten Daten wird eingerichtet und der Telegram-Bot wird vorbereitet.
 - Das **Grundsystem** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Übersicht) wird eingespielt und gestartet.
@@ -98,7 +98,7 @@ So läuft es:
 3. Verlangt Tailscale die Freigabe für Anfragen von außen (Funnel), zeigt der Fragebogen auch dafür einen Link. Stimme einmal zu, danach geht es von selbst weiter.
 4. Steht der Tunnel, startet die Installation. Danach kommt der [Telegram-Schritt](#mit-telegram-verbinden). Bei einem neuen Tailscale-Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist; so lange lädt die Übersicht noch nicht, der Chat geht schon.
 
-Was der Tunnel freigibt: nur die Pfade aus der Liste unter [Reverse Proxy](#reverse-proxy), darunter die [Übersicht](uebersicht-app.html), alles andere antwortet mit 404. Die n8n-Oberfläche ist von außen nicht erreichbar. Den Stand zeigen `lifeagents proxy show` und `lifeagents doctor`. Läuft die Geräte-Anmeldung bei Tailscale einmal ab, lädt die Übersicht nicht mehr; im Tailscale-Konto unter *Machines* beim Gerät „Disable key expiry“ wählen, dann läuft sie nicht ab.
+Was der Tunnel freigibt: nur Pfade, die mit `/webhook` beginnen; darüber lädt die [Übersicht](uebersicht-app.html). Alles andere antwortet mit 404. Die n8n-Oberfläche ist von außen nicht erreichbar. Den Stand zeigen `lifeagents proxy show` und `lifeagents doctor`. Läuft die Geräte-Anmeldung bei Tailscale einmal ab, lädt die Übersicht nicht mehr; im Tailscale-Konto unter *Machines* beim Gerät „Disable key expiry“ wählen, dann läuft sie nicht ab.
 
 ### Weg 2: FritzBox
 
@@ -106,7 +106,7 @@ Wählst du **Über meine FritzBox**, prüft die Einrichtung zuerst, ob dein Ansc
 
 ## Reverse Proxy (bestehende Installationen) {#reverse-proxy}
 
-Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Das kannst du tun: auf einen frischen Rechner umziehen, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
+Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Nur bei ihr kommen auch die Telegram-Nachrichten über den Proxy. Das kannst du tun: auf einen frischen Rechner umziehen, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
 
 - Leite **ausschließlich** diese Adress-Pfade an n8n weiter, alles andere soll der Proxy abweisen:
   - `/webhook/*`, `/webhook-waiting/*`, `/webhook-waiting-telegram`
@@ -142,7 +142,7 @@ Am Ende der Einrichtung verbindet der Fragebogen dich als Owner (Besitzer) mit d
 
 Hat dein Bot noch kein Profilbild, bekommt er beim Installieren oder beim nächsten Update einmal das Zeichen des Projekts. Ein eigenes Bild bleibt unverändert. Gefällt dir das Zeichen nicht, lösch es bei @BotFather oder setz dort ein eigenes; ein gelöschtes Bild kommt nicht zurück. Für ein Update, das gar nicht erst nachsehen soll: `BOT_PROFILE_PHOTO=0` in `/etc/lifeagents/core.env`.
 
-Hast du den Schritt übersprungen: `lifeagents household pair-owner` startet den Ablauf neu (der Verbindungs-Link steht dann im Terminal). Hast du ein neues Telegram-Konto, trenn vorher das alte mit `lifeagents household unlink <person_id>`. Gibt es bei euch zwei Hauptpersonen, häng die Kennung der Person an, die verbunden werden soll: `lifeagents household pair-owner <person_id>`; die Kennungen zeigt `lifeagents household list`. Fehlte für die Verbindung noch eine Angabe (z. B. die Internet-Adresse), trägst du sie mit `lifeagents reconfigure` nach — danach läuft die Verbindung von selbst an. Neuer Bot? Ebenfalls `lifeagents reconfigure`; schreib dem neuen Bot danach einmal `/start`.
+Hast du den Schritt übersprungen: `lifeagents household pair-owner` startet den Ablauf neu (der Verbindungs-Link steht dann im Terminal). Hast du ein neues Telegram-Konto, trenn vorher das alte mit `lifeagents household unlink <person_id>`. Gibt es bei euch zwei Hauptpersonen, häng die Kennung der Person an, die verbunden werden soll: `lifeagents household pair-owner <person_id>`; die Kennungen zeigt `lifeagents household list`. Fehlte für die Verbindung noch eine Angabe (z. B. das Bot-Token), trägst du sie mit `lifeagents reconfigure` nach — danach läuft die Verbindung von selbst an. Neuer Bot? Ebenfalls `lifeagents reconfigure`; schreib dem neuen Bot danach einmal `/start`.
 
 ## So geht's weiter
 

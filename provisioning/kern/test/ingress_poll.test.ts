@@ -1,5 +1,6 @@
 // Abholen: Bestätigt wird erst, was abgelegt oder gemeldet ist; keine Störung verliert eine Nachricht oder hält die übrigen auf.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import { makePoller } from '../src/ingress/poll.ts';
@@ -135,6 +136,22 @@ test('Anhalten beendet den hängenden Abruf und die Frage nach der Webadresse; d
   await until(() => stopping !== undefined, 'angehalten');
   await stopping;
   assert.deepEqual([middle.seen.stored, middle.seen.offsets], [[1], [undefined]]);
+});
+
+test('Gegen die Datenbank: Was fast einen Tag gewartet hat, wird abgelegt und bearbeitet, wie core.heartbeat.lookback es verspricht', async (t) => {
+  const { db, drop } = await freshDb();
+  t.after(drop);
+  const now = Math.floor(Date.now() / 1000);
+  const s = setup({ db, next: [[message(1, 'gestern', { date: now - 86_000 }), message(2, 'eben', { date: now - 60 })]] });
+  await s.drained();
+  assert.deepEqual([s.seen.alerts, s.seen.offsets], [[], [undefined, 3]]);
+  let got: JsonObject = {};
+  await until(async () => (got = await db.as('host').fn<JsonObject>('agent.fn_claim_update', { chat_id: String(CHAT) })).action === 'process', 'die alte Nachricht');
+  assert.equal((got.update as unknown as TgUpdate).message!.text, 'gestern');
+  for (const lang of ['de', 'en', 'ko']) {
+    const texts = JSON.parse(await readFile(new URL(`../../../packages/core/locales/${lang}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+    assert.match(texts['core.heartbeat.lookback']!, /24/, lang);
+  }
 });
 
 test('Gegen die Datenbank: Nullzeichen wird entfernt, ein verbotener Wert gemeldet, der Rest abgelegt', async (t) => {

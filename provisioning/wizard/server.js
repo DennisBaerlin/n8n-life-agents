@@ -406,7 +406,7 @@ function pageFor(id) {
     case 'packages': return Object.assign(base, { kind: 'multi', title: T('core.wizard.page.packages_title'), help: P1('core.wizard.page.packages_help'),
       options: optionsFor(id), value: P.A.__packages || [], next });
     // Hochkant-Bild des gewählten Wegs neben den Antworten (wechselt mit der Auswahl), je Weg: was es ist, für wen es passt.
-    case 'reach': return Object.assign(base, { kind: 'choice', title: T('core.wizard.page.reach_title'),
+    case 'reach': return Object.assign(base, { kind: 'choice', title: T('core.wizard.page.reach_title'), help: P1('core.wizard.page.reach_help'),
       explain: { side: true, variants: { tunnel: explainOf('reach-tunnel', 'reach.alt.tunnel'), fritzbox: explainOf('reach-fritzbox', 'reach.alt.fritzbox') } },
       options: optionsFor(id), value: P.A.__reach || 'tunnel', next });
     // DS-Lite sicher erkannt (__dslite_auto = yes): Bestätigung statt Frage. Unsicher: Handfrage mit Bild des Wegs dorthin.

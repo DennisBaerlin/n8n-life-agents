@@ -9,7 +9,7 @@ Ergebnis: Die Version läuft beim Owner, `doctor` meldet kein Rot. Mehrere klein
 
 1. **Fällig?** `.\scripts\dev\release_ready.ps1`. Meldet es übersprungene Prüfungen, die genannten Workflows ohne Auswahl auf `main` starten (`.\scripts\dev\workflow_run.ps1`).
 2. **Vier Kern-Abläufe mit echtem Sprachmodell:** Kontostand fragen, Ausgabe buchen, Karte ablehnen, Kontoauszug schicken; dazu jeder Weg, den die Version ändert. Vorher Fälle und Kosten nennen, einmal um das Owner-Fenster bitten (`-Minutes 240`). Läuft einer nicht, dem Owner sagen, was ungeprüft bleibt.
-3. **Einrichtung geändert?** `tester` klickt sie durch; offen bleibt: [desktop-test.md](desktop-test.md).
+3. **Einrichtung geändert?** `tester` bedient sie; ungeprüft nennen: [desktop-test.md](desktop-test.md).
 4. **Text der Version:** `docs/releases/<tag>.md`, englisch, für Nutzer verständlich. `.\scripts\release_notes_check.ps1 -File docs/releases/<tag>.md`; die Datei `<tag>.paid.json` kommt mit. Beides geht über `/merge`.
 5. **Version anlegen:** `.\scripts\dev\workflow_run.ps1 -Workflow version -Field version=<tag>,prerelease=<true|false>`. Ist die Übersicht des Laufs grün, gibt der Owner sie dort frei („Review deployments“ → „Approve and deploy“); Link geben. GitHub baut, unterschreibt und veröffentlicht. Scheitert ein Bau an GitHub selbst: `-RerunFailed <id>`.
 6. **Auf sein System:** `.\scripts\live_update.ps1 -Tag <tag>` im Hintergrund; vor dem Wechsel sichert das Update selbst. Exit 0 läuft, 1 nicht gestartet, 2 `doctor` rot, 3 Frist um (dann `-WaitOnly`, kein zweiter Start).

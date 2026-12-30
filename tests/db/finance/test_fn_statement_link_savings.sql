@@ -1,7 +1,7 @@
 -- ============================================================
 -- test_fn_statement_link_savings -- welcher frei eingetragene Kauf gilt als Sparplan-Ausfuehrung? Einheit der Suche
---   (fn_statement_link_savings) und des Loesens (fn_apply_savings_links, fn_release_savings_links). Durchstich mit Karte,
---   Sparziel und Ruecknahme: test_fn_statement_trades_booked. Werte erfunden.
+--   (fn_statement_link_savings, fn_statement_blocked_dues, fn_statement_plan_fits) und des Loesens (fn_apply_savings_links,
+--   fn_release_savings_links). Durchstich mit Karte, Sparziel und Ruecknahme: test_fn_statement_trades_booked. Werte erfunden.
 -- ============================================================
 BEGIN;
 CREATE FUNCTION pg_temp.eintrag(p_tx int[]) RETURNS jsonb LANGUAGE sql AS $$
@@ -84,5 +84,33 @@ BEGIN
        OR EXISTS (SELECT 1 FROM finance.savings_goal_reserve_entries WHERE source_tx_id = v_a) THEN
         RAISE EXCEPTION 'FAIL [L6 loesen]: %', v; END IF;
     RAISE NOTICE 'PASS [L4-L6 Waehrung, verknuepfen, loesen]';
+
+    -- gesperrter Kauf aus der Datei: sein Termin gilt nicht als ausgeblieben. Ein gesperrter Verkauf desselben Papiers belegt keinen
+    v := jsonb_build_object('blocked', true, 'isin', 'IE00TESTULM1', 'symbol', 'ULM', 'booking_date', T, 'amount', 100);
+    IF finance.fn_statement_blocked_dues(v_cash, jsonb_build_array(v || '{"kind":"buy"}'), T)
+         IS DISTINCT FROM jsonb_build_array(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', T)) THEN
+        RAISE EXCEPTION 'FAIL [L7 gesperrter Kauf]: %', finance.fn_statement_blocked_dues(v_cash, jsonb_build_array(v || '{"kind":"buy"}'), T); END IF;
+    IF finance.fn_statement_blocked_dues(v_cash, jsonb_build_array(v || '{"kind":"sell"}'), T) <> '[]'::jsonb THEN
+        RAISE EXCEPTION 'FAIL [L7 gesperrter Verkauf]'; END IF;
+    RAISE NOTICE 'PASS [L7 gesperrte Zeilen]';
+END $$;
+-- Grenzen der Zuordnung, von Hand: 5 Tage; 5 % von 100 = 5,00; bei 20 waeren 5 % nur 1,00, dort gelten mindestens 2,00
+DO $$
+DECLARE
+    D   DATE := DATE '2026-10-15';
+    v_f RECORD;
+BEGIN
+    FOR v_f IN SELECT * FROM (VALUES
+        ('5 Tage davor',     -5, -100.00, 100, true),  ('6 Tage davor',      -6, -100.00, 100, false),
+        ('5 Tage danach',     5, -100.00, 100, true),  ('6 Tage danach',      6, -100.00, 100, false),
+        ('5 % mehr',          0, -105.00, 100, true),  ('gut 5 % mehr',       0, -105.01, 100, false),
+        ('5 % weniger',       0,  -95.00, 100, true),  ('gut 5 % weniger',    0,  -94.99, 100, false),
+        ('klein, 2,00 mehr',  0,  -22.00,  20, true),  ('klein, 2,01 mehr',   0,  -22.01,  20, false)
+        ) AS f(fall, tage, betrag, plan, soll)
+    LOOP
+        IF finance.fn_statement_plan_fits(D + v_f.tage, D, v_f.betrag, v_f.plan) IS DISTINCT FROM v_f.soll THEN
+            RAISE EXCEPTION 'FAIL [L8 %]: soll %', v_f.fall, v_f.soll; END IF;
+    END LOOP;
+    RAISE NOTICE 'PASS [L8 Grenzen fuer Tag und Betrag]';
 END $$;
 ROLLBACK;

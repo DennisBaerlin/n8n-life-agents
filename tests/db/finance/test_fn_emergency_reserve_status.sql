@@ -61,7 +61,12 @@ BEGIN
   IF NOT finance.fn_emergency_reserve_candidates() @? '$[*] ? (@.name == "__ers_chf__" && @.free_eur == null)' THEN
     RAISE EXCEPTION 'FAIL [0d] ohne Kurs free_eur NULL: %', finance.fn_emergency_reserve_candidates(); END IF;
   UPDATE finance.savings_goals SET status = 'cancelled' WHERE name = '__ers_vorab__';
-  RAISE NOTICE 'PASS [0] Status ohne Notreserve: Basis, Monats-Optionen, zulaessige Konten, Kinderkonto abgelehnt';
+  -- ein geschlossenes Geld-Konto ist kein Topf fuer die Notreserve, dasselbe Konto davor schon
+  v_g := (finance.fn_create_account('{"name":"__ers_alt__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  IF NOT finance.fn_emergency_reserve_account_ok(v_g) THEN RAISE EXCEPTION 'FAIL [0e] offenes Geld-Konto abgelehnt'; END IF;
+  UPDATE finance.accounts SET status = 'closed' WHERE id = v_g;
+  IF finance.fn_emergency_reserve_account_ok(v_g) THEN RAISE EXCEPTION 'FAIL [0e] geschlossenes Konto als Topf'; END IF;
+  RAISE NOTICE 'PASS [0] Status ohne Notreserve: Basis, Monats-Optionen, zulaessige Konten, Kinderkonto und geschlossenes Konto abgelehnt';
 
   -- ===== 1) Gesetz =====
   BEGIN

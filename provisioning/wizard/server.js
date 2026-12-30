@@ -364,7 +364,7 @@ function pageFor(id) {
     const fromAccount = { kind: '', text: T('core.wizard.msg.from_account') };
     if (key === 'OWNER_LANGUAGE') {
       const hinted = flow.userLanguage(hints().LA_USER_LANG, Q.languages);
-      page.value = v || P.ui_lang || hinted || 'de';
+      page.value = P.ui_lang || v || hinted || 'de';   // ui_lang zuerst: Antippen gilt auch, wenn schon geantwortet ist
       page.langSwitch = true;   // ui/app.js: Antippen stellt die Seiten sofort um (/api/lang)
       if (!v && !P.ui_lang && hinted) page.note = fromAccount;
     }

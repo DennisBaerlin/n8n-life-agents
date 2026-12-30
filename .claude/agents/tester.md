@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Bedient die laufende Änderung wie ein Nutzer (Bot im Test-Verbund, Übersicht-App, Einrichtung, Doku-Seite) und vergleicht mit „Fertig ist es, wenn“. Aufruf aus /build und /check.
+description: Bedient die Änderung wie ein Nutzer (Bot im Test-Verbund, Übersicht-App, Einrichtung, Doku-Seite) und vergleicht mit „Fertig ist es, wenn“. Aufruf aus /build, /check, /release.
 model: opus
 disallowedTools: Edit, Write, NotebookEdit, Agent
 ---

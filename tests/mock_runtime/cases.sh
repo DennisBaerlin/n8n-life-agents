@@ -1832,12 +1832,12 @@ dd_login='{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/
 # (DOMAIN gesetzt) und ist jetzt abgemeldet oder abgelaufen: der Bot ist nicht erreichbar = ROT.
 out="$(dd_ts tunnel 0 "$dd_login" "$dd_fun" bot.tail-fantasy.ts.net)"
 grep -qF "  [FAIL] Tunnel: bei Tailscale anmelden" <<<"$out" && eq D.tunnel-abgemeldet-nach-betrieb-rot fail=1 "$(printf "%s" "$out" | tail -n1)" || fail D.tunnel-abgemeldet-nach-betrieb-rot "$out"
-eq D.tunnel-nie-angemeldet-nur-hinweis '  [WARN] Tunnel: Einrichtung steht noch aus — bei Tailscale anmelden: docker exec -i t-master lifeagents reconfigure core → „Unverändert neu anwenden“
+eq D.tunnel-nie-angemeldet-nur-hinweis '  [WARN] Tunnel: Einrichtung steht noch aus — bei Tailscale anmelden: docker exec -it t-master lifeagents reconfigure core → „Unverändert neu anwenden“
 fail=0' "$(dd_ts tunnel 0 "$dd_login")"
 eq D.tunnel-startet-ohne-betrieb-nur-hinweis "  [WARN] Tunnel: Einrichtung steht noch aus — startet …
 fail=0" "$(dd_ts tunnel 0 "{\"BackendState\":\"NoState\"}")"
 dd_expired="${dd_ok/\"Expired\":false/\"Expired\":true}"
-eq D.tunnel-abgelaufen-rot "  [FAIL] Tunnel: Tailscale-Anmeldung abgelaufen — neu anmelden: docker exec -i t-master lifeagents reconfigure core
+eq D.tunnel-abgelaufen-rot "  [FAIL] Tunnel: Tailscale-Anmeldung abgelaufen — neu anmelden: docker exec -it t-master lifeagents reconfigure core
 fail=1" "$(dd_ts tunnel 0 "$dd_expired")"
 # Nach einem Update legt der Installer tailscale neu an; die Abschlusspruefung kann die ersten Sekunden "startet" sehen. Mit
 # Tunnel-Adresse (lief schon) wartet doctor kurz (DOCTOR_TS_TRIES x 2 s), erst danach ist "startet" ein Ausfall.
@@ -1961,14 +1961,15 @@ gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen l
   p=$!   # erst abbrechen, wenn die Attrappe erreicht ist: vorher gibt es die Datei mit den Geheimnissen noch nicht
   for i in $(seq 1 300); do [ ! -e "$d/bereit" ] || break; sleep 0.1; done
   [ -e "$d/bereit" ] || printf 'nie-erreicht '; kill -TERM -- "-$p" 2>/dev/null
-  for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+  # Auf die ganze Gruppe warten: Die Teilschale mit der Aufraeum-Falle ueberlebt p kurz, kill -9 naehme ihr sonst das Aufraeumen.
+  for i in $(seq 1 50); do kill -0 -- "-$p" 2>/dev/null || break; sleep 0.1; done
   kill -9 -- "-$p" 2>/dev/null; wait "$p" 2>/dev/null
   if [ "$1" = driver ]; then printf '%s' "$(( $(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l) - before ))"; else find "$d/in" -mindepth 1 | wc -l | tr -d ' '; fi
 )
 eq G.abbruch-sql-ohne-treiber-datei 0 "$(gk_case driver)"
 eq G.abbruch-import-ohne-zugangs-datei 0 "$(gk_case creds)"
 # Review-Funde: Funnel-Eintrag weg = Tunnel steht nicht; leerer Sicherungs-Zustand vor BACKUP_AUTO_AT ist noch kein Fehlalarm.
-eq D.tunnel-funnel-fehlt-rot '  [FAIL] Tunnel: Funnel-Einträge fehlen oder weichen ab — die Übersicht lädt nicht (docker exec -i t-master lifeagents reconfigure core → „Unverändert neu anwenden“)
+eq D.tunnel-funnel-fehlt-rot '  [FAIL] Tunnel: Funnel-Einträge fehlen oder weichen ab — die Übersicht lädt nicht (docker exec -it t-master lifeagents reconfigure core → „Unverändert neu anwenden“)
 fail=1' "$(dd_ts tunnel 0 "$dd_ok" '{}')"
 dd_tick 2400 600; out="$(BACKUP_AUTO_AT=2359 dd_run _doctor_compose_backup_tick)"
 eq D.sicherung-vor-der-backup-uhrzeit-still 'fail=0' "$out"

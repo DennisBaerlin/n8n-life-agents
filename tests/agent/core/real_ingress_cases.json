@@ -489,7 +489,7 @@
     "expected_node": "Reply voice unavailable",
     "expected_output_contains": "nichts verstanden",
     "expected_not_node": "Voice notify gate",
-    "notes": "Leeres Transkript = {ok:false, voice_empty}: der Absender bekommt die Wiederholungs-Bitte, 'Voice outage?' laesst das Owner-Gate aus (sonst verbraucht eine stille Aufnahme die 1x/Tag-Ausfallmeldung). Braucht Gemini-Credential wie ri22b. Deterministisch, kein LLM."
+    "notes": "Transkript nur aus <noise> = {ok:false, voice_empty}: der Absender bekommt die Wiederholungs-Bitte, 'Voice outage?' laesst das Owner-Gate aus (sonst verbraucht eine stille Aufnahme die 1x/Tag-Ausfallmeldung). Braucht Gemini-Credential wie ri22b. Deterministisch, kein LLM."
   },
   {"id":"ri22d","name":"Unbekannter Transkriptions-Anbieter -> geht gerade nicht","kind":"node_ran","update":"message","chat_id":880055071,"from_uid":880055071,"voice_file_id":"mock_voice_speech","pre_sql":"UPDATE core.config SET value = 'groq' WHERE category = 'transcription' AND key = 'provider';","post_sql":"UPDATE core.config SET value = 'google' WHERE category = 'transcription' AND key = 'provider';","expected_node":"Reply voice unavailable","expect_texts":["Sprachnachrichten gehen gerade nicht"],"forbid_texts":["nichts verstanden"],"notes":"Nur der Google-Weg: ein anderer Wert in transcription.provider endet als Ausfall (Voice unavailable), nie als leere Aufnahme." },
   {

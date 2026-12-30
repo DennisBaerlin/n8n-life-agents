@@ -2,7 +2,8 @@
 # app_window_commit_guard_test.ps1 -- scripts/app_window_commit_guard.ps1 im Wegwerf-Repo: App-Datei, App-Text und app_screens
 # sperren ohne offenes Fenster, auch wenn "git add" und "git commit" in einem Befehl standen (die Luecke des PreToolUse-Backstops);
 # offenes Fenster, fremde Dateien, Commit ausserhalb einer Claude-Session und unveraendert gemergte App-Dateien bleiben frei.
-# Prueft ausserdem, dass Haken und Hook .claude/hooks/enforce_app_window.ps1 dieselben Muster tragen. Kein Docker, kein Netz.
+# Prueft ausserdem, dass Haken und Hook .claude/hooks/enforce_app_window.ps1 dieselben Muster tragen und prek den Haken bei
+# jedem Commit startet. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\app_window_commit_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,11 +19,16 @@ $hook = Join-Path $PSScriptRoot '..\..\.claude\hooks\enforce_app_window.ps1'
 
 Write-Host '(1) Gleiche Muster wie der App-Hook'
 $g = [IO.File]::ReadAllText((Resolve-Path $guard).Path); $h = [IO.File]::ReadAllText((Resolve-Path $hook).Path)
-foreach ($v in 'AppPath', 'LocaleText', 'ManifestText', 'ManifestScreenText') {
+foreach ($v in 'Sep', 'AppPath', 'LocaleText', 'ManifestText', 'ManifestScreenText') {
     $rx = '(?m)^\$' + $v + ' = (.+)$'
     $a = [regex]::Match($g, $rx).Groups[1].Value.Trim(); $b = [regex]::Match($h, $rx).Groups[1].Value.Trim()
     Assert "Muster $v gleich" ($a -and $a -eq $b)
 }
+
+# Mit einem files-Filter startet prek den Haken weder bei einer Loeschung noch beim alten Namen einer Umbenennung: gruen ohne Pruefung.
+$cfg = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.pre-commit-config.yaml'))
+$entry = [regex]::Match($cfg, '(?ms)^ +- id: app-window-commit-guard\r?$.*?(?=^ +- id: )').Value
+Assert 'Haken startet bei jedem Commit' ($entry -match '(?m)^ +always_run: true\b' -and $entry -notmatch '(?m)^ +(files|exclude|types|stages):')
 
 Write-Host '(2) Wegwerf-Repo'
 Clear-GitEnvironment
@@ -48,6 +54,7 @@ try {
     Write-SandboxFile 'packages/demo/manifest.json' "{`n  `"app_screens`": [`"a`"],`n  `"name`": `"demo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     $screens = "{`n  `"app_screens`": {`n    `"a`": { `"handler_fn`": `"demo.fn_app_screen_a`", `"ord`": ORD }`n  },`n  `"name`": `"NAME`"`n}`n"
     Write-SandboxFile 'packages/demo2/manifest.json' $screens.Replace('ORD', '10').Replace('NAME', 'demo2')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-SandboxFile 'provisioning/kern/src/app.ts' "eins`nzwei`ndrei`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
 
     Write-SandboxFile 'packages/core/workflows/X-core.main_app_serve.json' "{`"v`":1}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
@@ -72,6 +79,26 @@ try {
     Invoke-SandboxGit @('add', '-A')
     $null = Invoke-Guard
     Assert 'App-Funktion: gesperrt' ($LASTEXITCODE -eq 1)
+    Reset-Index
+    Write-SandboxFile 'provisioning/kern/src/app.ts' "x`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    Assert 'Auslieferung im Dienst: gesperrt' (((Invoke-Guard) -match 'kern/src/app\.ts') -and $LASTEXITCODE -eq 1)
+    Reset-Index
+    Write-SandboxFile 'provisioning/kern/src/tapped.ts' "x`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'andere Dienst-Datei: frei' ($LASTEXITCODE -eq 0)
+    Reset-Index
+    # diff.renames steht in git auf an: Ohne --no-renames nennt die Namensliste nur das neue Ziel.
+    Invoke-SandboxGit @('mv', 'provisioning/kern/src/app.ts', 'provisioning/kern/src/web.ts')  # lint-ignore: erfundene Pfade im Wegwerf-Repo
+    Assert 'Auslieferung umbenannt: gesperrt' (((Invoke-Guard) -match 'kern/src/app\.ts') -and $LASTEXITCODE -eq 1)
+    Reset-Index
+    Invoke-SandboxGit @('rm', '-q', 'provisioning/kern/src/app.ts')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Assert 'Auslieferung geloescht: gesperrt' (((Invoke-Guard) -match 'kern/src/app\.ts') -and $LASTEXITCODE -eq 1)
+    Reset-Index
+    Invoke-SandboxGit @('mv', 'packages/demo/locales/de.json', 'packages/demo/locales/xx.json')  # lint-ignore: erfundene Pfade im Wegwerf-Repo
+    $null = Invoke-Guard
+    Assert 'Katalog mit App-Texten umbenannt: gesperrt' ($LASTEXITCODE -eq 1)
     Reset-Index
     Write-SandboxFile 'packages/demo/locales/de.json' "{`n  `"demo.app.title`": `"Neu`",`n  `"demo.chat.hello`": `"Hallo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('add', '-A')

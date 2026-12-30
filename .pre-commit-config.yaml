@@ -1749,7 +1749,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/app_window_commit_guard.ps1
         pass_filenames: false
-        files: (/build/app/|core\.main_app_serve|/migrations/[^/]*fn_app_|/locales/[^/]+\.json$|/manifest\.json$)
+        always_run: true   # kein files-Filter: Er saehe weder eine Loeschung noch den alten Namen einer Umbenennung, der Haken filtert selbst
 
       - id: app-window-commit-guard-test
         priority: 10
@@ -1758,7 +1758,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_commit_guard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(app_window_commit_guard|dev/app_window_commit_guard_test|lib/git_sandbox)\.ps1|\.claude/hooks/enforce_app_window\.ps1)$
+        files: ^(scripts/(app_window_commit_guard|dev/app_window_commit_guard_test|lib/git_sandbox)\.ps1|\.claude/hooks/enforce_app_window\.ps1|\.pre-commit-config\.yaml)$
 
       - id: rule-guards-test
         priority: 10

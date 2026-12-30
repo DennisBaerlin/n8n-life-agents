@@ -31,9 +31,10 @@ function Remove-SearchArgument([string]$Command) {
 # Die Kurzformen im zweiten Teil sind gewoehnliche Woerter, darum zaehlen sie nur an Befehls-Position (grep copy x bleibt frei).
 # "(copy|" ist der Anfang einer Muster-Gruppe: Ein Befehl dort haette weder Argument noch Pipe-Eingang und schriebe nichts.
 function Test-ShellWrite([string]$Command) {
-  $Command = (Remove-SearchArgument $Command) -replace '(?i)\(\s*(?:copy|xcopy|robocopy|move|ren|rename|del|erase|ni|sc|ac|cpi|mi|ri|rni|clc)(?=\\?\|)', '('
-  return ($Command -match '(?i)(\bsed\b[^|;&\n]*\s-[a-z]*i|\bperl\b[^|;&\n]*\s-[a-z0-9]*i|\btee\b|\bcp\b|\bmv\b|\brm\b|\bln\b|\bpatch\b|\bgit\s+(apply|checkout|restore|am|cherry-pick)\b|Set-Content|Add-Content|Out-File|OutFile|Copy-Item|Move-Item|Remove-Item|New-Item|Rename-Item|Clear-Content|WriteAll(Text|Lines|Bytes))') -or
-         ($Command -match '(?im)(?:^|[;&|(]|\s/c\s+|\s-c\s+|\s-Command\s+)\s*["'']?\s*(copy|xcopy|robocopy|move|ren|rename|del|erase|ni|sc|ac|cpi|mi|ri|rni|clc)\b')
+  $short = 'copy|xcopy|robocopy|move|ren|rename|del|erase|ni|sc|ac|cpi|mi|ri|rni|clc|truncate|rsync|install(?!-)'
+  $Command = (Remove-SearchArgument $Command) -replace "(?i)\(\s*(?:$short)(?=\\?\|)", '('
+  return ($Command -match '(?i)(\bsed\b[^|;&\n]*\s-[a-z]*i|\bperl\b[^|;&\n]*\s-[a-z0-9]*i|\bdd\b[^|;&\n]*\sof=|\btee\b|\bcp\b|\bmv\b|\brm\b|\bln\b|\bpatch\b|\bgit\s+(apply|checkout|restore|am|cherry-pick)\b|Set-Content|Add-Content|Out-File|OutFile|Copy-Item|Move-Item|Remove-Item|New-Item|Rename-Item|Clear-Content|WriteAll(Text|Lines|Bytes))') -or
+         ($Command -match "(?im)(?:^|[;&|(]|\s/c\s+|\s-c\s+|\s-Command\s+)\s*[""']?\s*(?:$short)\b")
 }
 
 # Schreibt der Shell-Befehl in die genannte Grant-Datei (Schreib-Operator oder Umleitung)? Blosses Lesen ist frei.

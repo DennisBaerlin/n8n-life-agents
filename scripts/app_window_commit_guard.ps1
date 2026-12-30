@@ -4,7 +4,7 @@
 # laeuft vor dem Befehl und sieht bei "git add -A; git commit" noch nichts Vorgemerktes; dieser Haken laeuft nach dem Vormerken
 # und sieht den echten Stand, auch nach einem Generator-Lauf.
 # App-Flaeche wie im Hook (dieselben Muster, scripts/dev/app_window_commit_guard_test.ps1 prueft die Gleichheit): build/app,
-# core.main_app_serve, fn_app_-Migrationen, Locale-Zeilen <pkg>.app.*, manifest app_screens samt Bildschirm-Zeilen.
+# core.main_app_serve, kern/src/app.ts, fn_app_-Migrationen, Locale-Zeilen <pkg>.app.*, manifest app_screens samt Bildschirm-Zeilen.
 # Merge-Commit: nur was sich gegenueber beiden Eltern unterscheidet (aufgeloeste Konflikte).
 # Nur Claude-Sessions (CLAUDECODE=1): Commits des Owners im Terminal bleiben frei, wie beim Hook.
 # Fenster: .claude/app_grant.txt im Haupt-Checkout, Zeile 1 = UTC-Ende (scripts/grant_app_window.ps1, nur der Owner). Liest nur,
@@ -19,7 +19,8 @@ param([switch]$Force, [string]$RepoDir, [string]$MainRoot)
 if (-not $Force -and $env:CLAUDECODE -ne '1') { exit 0 }
 if (-not $RepoDir) { $RepoDir = (Get-Location).Path }
 
-$AppPath = '(packages[/\\][^/\\\s"'']+[/\\]build[/\\]app[/\\]|core\.main_app_serve|migrations[/\\][^/\\\s"'']*fn_app_)'
+$Sep = '[/\\]+(?:\.[/\\]+)*'
+$AppPath = "(packages${Sep}[^/\\\s""']+${Sep}build${Sep}app${Sep}|core\.main_app_serve|provisioning${Sep}kern${Sep}src${Sep}app\.ts\b|migrations${Sep}[^/\\\s""']*fn_app_)"
 $LocaleText = '[a-z_]+\.app\.'
 $ManifestText = 'app_screens'
 # Der Diff laeuft mit -U0: Aendert sich nur eine Bildschirm-Zeile, steht die Kopfzeile app_screens nicht darin.
@@ -57,7 +58,8 @@ $isMerge = @(Invoke-Git @('rev-parse', '-q', '--verify', 'MERGE_HEAD') -AllowExi
 if ($isMerge) { $bases = @('HEAD', 'MERGE_HEAD') } else { $bases = @('') }
 $sets = @(); $lineSets = @()
 foreach ($b in $bases) {
-    $a = @('diff', '--cached'); if ($b) { $a += $b }
+    # --no-renames: Sonst nennt git bei einer Umbenennung nur den neuen Namen und keine der Zeilen.
+    $a = @('diff', '--cached', '--no-renames'); if ($b) { $a += $b }
     $sets += , @(Invoke-Git ($a + '--name-only') | Where-Object { $_ -match $AppPath })
     $lines = @(Invoke-Git ($a + @('-U0', '--', 'packages/*/locales/*.json', 'packages/*/manifest.json')))
     $lineSets += , @($lines | Where-Object { $_ -match "^[+-]\s.*(`"$LocaleText|$ManifestText|$ManifestScreenText)" })

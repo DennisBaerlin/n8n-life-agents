@@ -11,7 +11,8 @@
 #
 # APP-FLAECHE (was die Mini-App zeigt):
 #   packages/<pkg>/build/app/**            die Seite selbst
-#   core.main_app_serve (Def + JSON)       ihre Auslieferung
+#   core.main_app_serve (Def + JSON)       ihre Auslieferung in n8n
+#   provisioning/kern/src/app.ts           ihre Auslieferung im Dienst
 #   migrations/*fn_app_*                   Bildschirm-Handler, Pillen, Banner, Lint
 #   locales/*.json: Keys <pkg>.app.*       ihre Texte (nur solche Zeilen, die Datei ist geteilt)
 #   manifest.json: app_screens             ihre Bildschirm-Liste samt jeder Zeile mit handler_fn <pkg>.fn_app_*
@@ -20,11 +21,13 @@
 #
 # Geprueft wird:
 #   (1) Edit/Write/NotebookEdit auf die App-Flaeche ohne Fenster -> deny.
-#   (2) Shell-Befehl, der einen App-Pfad nennt UND einen Schreib-Operator traegt, ohne Fenster -> deny; eine Umleitung (> >>)
-#       zaehlt als Schreiben, wenn sie in einen App-Pfad zeigt oder in Locale/Manifest mit App-Text im Befehl. Blosses Lesen
-#       (cat, grep, sed -n, git diff) laeuft durch. Text-Abgleich, deshalb bewusst breit; im Zweifel den Befehl trennen.
+#   (2) Shell-Befehl, der einen App-Pfad nennt UND einen Schreib-Operator traegt, ohne Fenster -> deny; eine Umleitung (> >>),
+#       writeFile oder open(.., 'w') zaehlt als Schreiben, wenn das Ziel ein App-Pfad ist oder Locale/Manifest mit App-Text im
+#       Befehl. Blosses Lesen (cat, grep, sed -n, git diff) laeuft durch. Text-Abgleich, deshalb bewusst breit; im Zweifel den
+#       Befehl trennen.
 #   (3) 'git commit', dessen Stand die App-Flaeche beruehrt, ohne Fenster -> deny. Backstop fuer alles, was (2) nicht sieht
-#       (Skript, Variable). Ohne lesbares git-Ergebnis laeuft der Befehl durch; prek ist davon unberuehrt.
+#       (Skript, Variable, Ordnerwechsel vor einem kurzen Namen, Pfad mit ..). Ohne lesbares git-Ergebnis laeuft der Befehl
+#       durch; prek ist davon unberuehrt.
 #       Bei MERGE_HEAD zaehlen nur Dateien, die sich gegenueber BEIDEN Eltern unterscheiden (im Merge veraendert/aufgeloest).
 #   (4) immer deny: grant_app_window.ps1 ausfuehren oder app_grant.txt schreiben (Maker-Checker). Edit/Write/NotebookEdit
 #       auf owner_grant.txt sperrt dieser Hook mit, weil er auf diesen Tools ohnehin laeuft (Rest: enforce_owner_window.ps1).
@@ -38,9 +41,13 @@ try { $j = $inp | ConvertFrom-Json } catch { }
 $libOk = $false
 try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $libOk = [bool](Get-Command Test-GrantWindow, Test-ShellWrite, Test-ShellGrantWrite -ErrorAction Stop) } catch { }
 
-$AppPath = '(packages[/\\][^/\\\s"'']+[/\\]build[/\\]app[/\\]|core\.main_app_serve|migrations[/\\][^/\\\s"'']*fn_app_)'
-$LocalePath = 'packages[/\\][^/\\\s"'']+[/\\]locales[/\\][^/\\\s"'']+\.json'
-$ManifestPath = 'packages[/\\][^/\\\s"'']+[/\\]manifest\.json'
+# Bash unter Windows schreibt \\; //, \\ und /./ meinen denselben Pfad.
+$Sep = '[/\\]+(?:\.[/\\]+)*'
+$AppPath = "(packages${Sep}[^/\\\s""']+${Sep}build${Sep}app${Sep}|core\.main_app_serve|provisioning${Sep}kern${Sep}src${Sep}app\.ts\b|migrations${Sep}[^/\\\s""']*fn_app_)"
+$LocalePath = "packages${Sep}[^/\\\s""']+${Sep}locales${Sep}[^/\\\s""']+\.json"
+$ManifestPath = "packages${Sep}[^/\\\s""']+${Sep}manifest\.json"
+# Schreibt in das Ziel, das direkt folgt: Umleitung, writeFile/appendFile (Node), open mit Schreib-Modus (Python).
+$Into = '(?:>>?\s*["'']?|\b(?:write|append)File(?:Sync)?\(\s*\\*["'']|\bopen\((?=[^)]*,\s*(?:mode\s*=\s*)?\\*["''][a-z]*[wax+][a-z]*\\*["''])\s*[a-z]*\\*["''])[^\s"'']*'
 $LocaleText = '[a-z_]+\.app\.'
 $ManifestText = 'app_screens'
 # Eine Bildschirm-Zeile traegt das Wort app_screens nicht (es steht nur in der Kopfzeile des Blocks).
@@ -89,10 +96,10 @@ if ($cmd -match $Grant -and (-not $libOk -or (Test-ShellGrantWrite $cmd 'app_gra
   Block-ToolCall 'Das App-Fenster oeffnet nur der Owner selbst im Terminal: .\scripts\grant_app_window.ps1.'
 }
 
-# (2) Schreib-Operator + App-Pfad im selben Befehl, oder Umleitung in einen App-Pfad
-$redirect = ($cmd -match ">>?\s*[""']?[^\s""']*$AppPath") -or
-            ($cmd -match ">>?\s*[""']?[^\s""']*$LocalePath" -and $cmd -match $LocaleText) -or
-            ($cmd -match ">>?\s*[""']?[^\s""']*$ManifestPath" -and $cmd -match $ManifestAny)
+# (2) Schreib-Operator + App-Pfad im selben Befehl, oder Umleitung bzw. Datei-Aufruf in einen App-Pfad
+$redirect = ($cmd -match "$Into$AppPath") -or
+            ($cmd -match "$Into$LocalePath" -and $cmd -match $LocaleText) -or
+            ($cmd -match "$Into$ManifestPath" -and $cmd -match $ManifestAny)
 $pathHit = ($cmd -match $AppPath) -or
            ($cmd -match $LocalePath -and $cmd -match $LocaleText) -or
            ($cmd -match $ManifestPath -and $cmd -match $ManifestAny)
@@ -117,7 +124,8 @@ if ($cmd -match '\bgit\b[^|;&\n]*\scommit\b') {
     $bases = if ($isMerge) { @('HEAD', 'MERGE_HEAD') } else { @('') }
     $nameSets = @(); $lineHits = @()
     foreach ($b in $bases) {
-      $a = @(if (-not $isMerge) { $range } elseif ($range -eq '--cached') { '--cached'; $b } else { $b })   # @(): ein Einzelwert wuerde sonst als String gesplattet
+      # --no-renames: Sonst nennt git bei einer Umbenennung nur den neuen Namen und keine der Zeilen.
+      $a = @('--no-renames'; if (-not $isMerge) { $range } elseif ($range -eq '--cached') { '--cached'; $b } else { $b })
       $nameSets += , @(& git -C $dir diff @a --name-only 2>$null | Where-Object { $_ -match $AppPath })
       $lines = @(& git -C $dir diff @a -U0 -- 'packages/*/locales/*.json' 'packages/*/manifest.json' 2>$null)
       $lineHits += (@($lines | Where-Object { $_ -match "^[+-]\s.*(`"$LocaleText|$ManifestText|$ManifestScreenText)" }).Count -gt 0)

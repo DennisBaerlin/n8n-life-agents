@@ -47,6 +47,26 @@ Write-Host 'Ohne Fenster:'
 Assert-Case 'Edit index.html'                 $true  'Edit'  @{ file_path = $html; old_string = 'a'; new_string = 'b' }
 Assert-Case 'Write fn_app_*'                  $true  'Write' @{ file_path = $fnApp; content = 'x' }
 Assert-Case 'Edit Serve-Def'                  $true  'Edit'  @{ file_path = 'C:\r\packages\core\build\workflows\core.main_app_serve.ps1'; old_string = 'a'; new_string = 'b' }
+Assert-Case 'Write Auslieferung im Dienst'    $true  'Write' @{ file_path = 'C:\r\provisioning\kern\src\app.ts'; content = 'x' }
+Assert-Case 'Edit Auslieferung im Dienst'     $true  'Edit'  @{ file_path = 'C:/r/provisioning/kern/src/app.ts'; old_string = 'a'; new_string = 'b' }
+Assert-Case 'Edit andere Dienst-Datei'        $false 'Edit'  @{ file_path = 'C:\r\provisioning\kern\src\tapped.ts'; old_string = 'app'; new_string = 'b' }
+Assert-Case 'Edit Test der Auslieferung'      $false 'Edit'  @{ file_path = 'C:\r\provisioning\kern\test\app.test.ts'; old_string = 'a'; new_string = 'b' }
+Assert-Case 'Bash cat Auslieferung liest'     $false 'Bash'  @{ command = 'cat provisioning/kern/src/app.ts' }
+Assert-Case 'Bash Umleitung in Auslieferung'  $true  'Bash'  @{ command = 'echo x > provisioning/kern/src/app.ts' }
+Assert-Case 'PowerShell Set-Content Auslieferung' $true 'PowerShell' @{ command = 'Set-Content provisioning\kern\src\app.ts x' }
+# In Bash unter Windows ist der doppelte Backslash die uebliche Schreibweise; / und \ mehrfach oder mit . dazwischen meinen dieselbe Datei.
+foreach ($p in 'provisioning\\kern\\src\\app.ts', 'provisioning//kern/src/app.ts', 'provisioning/kern/src/./app.ts', 'packages\\core\\build\\app\\index.html') {
+    Assert-Case "Bash Umleitung in $p"        $true  'Bash'  @{ command = "echo x > $p" }
+    Assert-Case "Bash cat $p liest"           $false 'Bash'  @{ command = "cat $p" }
+}
+Assert-Case 'Bash Umleitung in Locale mit \\' $true  'Bash'  @{ command = 'echo finance.app.accounts.y >> packages\\finance\\locales\\de.json' }
+foreach ($c in 'dd if=/tmp/x of=provisioning/kern/src/app.ts', 'truncate -s 0 provisioning/kern/src/app.ts', 'install -m 644 /tmp/x provisioning/kern/src/app.ts', 'cd /tmp && rsync x provisioning/kern/src/app.ts',
+    'python -c "open(''provisioning/kern/src/app.ts'', ''w'').write(''x'')"', 'python -c "open(r''provisioning\kern\src\app.ts'', mode=''a'')"', 'node -e "require(''fs'').writeFileSync(''provisioning/kern/src/app.ts'', ''x'')"') {
+    Assert-Case "schreibt: $c"                $true  'Bash'  @{ command = $c }
+}
+foreach ($c in 'python -c "print(open(''provisioning/kern/src/app.ts'').read())"', 'python -c "open(''provisioning/kern/src/app.ts'', ''r'')"', 'node -e "require(''fs'').readFileSync(''provisioning/kern/src/app.ts'')"', 'grep -n install provisioning/kern/src/app.ts') {
+    Assert-Case "liest: $c"                   $false 'Bash'  @{ command = $c }
+}
 Assert-Case 'Edit Locale mit .app.-Key'       $true  'Edit'  @{ file_path = $locale; old_string = '"x"'; new_string = '"finance.app.accounts.y": "z"' }
 Assert-Case 'Edit Locale ohne .app.-Key'      $false 'Edit'  @{ file_path = $locale; old_string = '"x"'; new_string = '"finance.note.y": "z"' }
 Assert-Case 'Edit Manifest app_screens'       $true  'Edit'  @{ file_path = $manif; old_string = '"app_screens": {'; new_string = '"app_screens": { }' }
@@ -147,6 +167,15 @@ Assert-Case 'Commit ohne App-Flaeche'         $false 'Bash'  @{ command = 'git c
 Set-Content (Join-Path $git 'packages\core\build\app\index.html') 'x'; git -C $git add -A
 Assert-Case 'Commit mit App-Datei'            $true  'Bash'  @{ command = 'git commit -m x' } $git
 Assert-Case 'Commit mit git -C'               $true  'PowerShell' @{ command = "git -C `"$git`" commit -m x" }
+git -C $git reset -q --hard; git -C $git clean -qfd
+New-Item -ItemType Directory -Force (Join-Path $git 'provisioning\kern\src') | Out-Null
+Set-Content (Join-Path $git 'provisioning\kern\src\app.ts') 'x'; git -C $git add -A
+Assert-Case 'Commit mit Auslieferung im Dienst' $true 'Bash' @{ command = 'git commit -m x' } $git
+git -C $git commit -qm base --no-verify 2>$null
+git -C $git mv provisioning/kern/src/app.ts provisioning/kern/src/web.ts
+Assert-Case 'Commit benennt Auslieferung um'  $true  'Bash'  @{ command = 'git commit -m x' } $git
+git -C $git reset -q --hard; git -C $git rm -q provisioning/kern/src/app.ts
+Assert-Case 'Commit loescht Auslieferung'     $true  'Bash'  @{ command = 'git commit -m x' } $git
 git -C $git reset -q --hard; git -C $git clean -qfd
 New-Item -ItemType Directory -Force (Join-Path $git (Join-Path packages (Join-Path finance locales))) | Out-Null
 Set-Content (Join-Path $git 'packages\finance\locales\de.json') '  "finance.note.y": "z"'; git -C $git add -A

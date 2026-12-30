@@ -53,6 +53,35 @@ assistant_start() {
 assistant_runs() {
   { [ ! -s "$LA_KERN_DIR/kern.env" ] || svc_is_active lifeagents-kern; } && { ! installed_needs_n8n || svc_is_active n8n; }
 }
+# _tell_unchanged <satz> — aus die: Ein im Terminal gestartetes Update hielt nach dem master-Wechsel an (der Runner setzt dann
+#   LIFEAGENTS_UPDATE_REQUESTED=0), bevor es etwas geaendert hat. rc 0 = der Owner weiss es, sonst meldet es der Runner. Der Lauf sagt es selbst,
+#   weil der Runner hier noch der der alten Version ist und jeden Exit ungleich 0 als halb fertig meldet. <satz> nennt den Befehl, der weiterhilft.
+_tell_unchanged() {
+  local lang code reason from step note='' todo='' msg
+  [ "${LIFEAGENTS_UPDATE_REQUESTED:-}" = 0 ] && [ "$(read_env_value "${LIFEAGENTS_RESULT_FILE:-}" changed 2>/dev/null || true)" = false ] || return 1
+  # Halber Rueckweg: Zu Ende bringt ihn nur `rollback`, der Runner riete zu `update`.
+  if [ -f "$RB_NOTE" ] && ! _rb_stale; then
+    from="$(_rb_get FROM_RELEASE)"
+    notify_owner_telegram "$(rollback_text update.rollback.half "${from:-$(_rb_get TRY_FROM_RELEASE)}")" || return 1
+    _rb_set TOLD 1 || true; return 0
+  fi
+  assistant_runs || { assistant_start; assistant_runs; } || return 1   # "laeuft weiter" muss stimmen
+  lang="$(backup_kit_lang)"
+  code="$(read_env_value "$LIFEAGENTS_RESULT_FILE" reason_code 2>/dev/null || true)"
+  reason="$(pkg_text core "update.reason.${code:-unknown}" "$lang")"
+  [ -n "$reason" ] || reason="$(pkg_text core update.reason.unknown "$lang")"
+  from="$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true)"
+  if is_release_tag "$from" || is_prerelease_tag "$from"; then note="$(pkg_text core update.from_note "$lang")"; note="${note//"{from}"/"$from"}"; fi
+  step="$(read_env_value "$LIFEAGENTS_RESULT_FILE" step 2>/dev/null || true)"
+  if [ -n "$step" ] && [ -n "$note" ] && [ "$step" != "$from" ]; then   # zu alt (schema_baseline_guard); gleich = nur eine Uebernahme blieb offen
+    msg="$(rollback_text update.fail.step "${RELEASE_TAG:-}")"; msg="${msg//"{from}"/"$from"}"
+    [ -z "$msg" ] || { notify_owner_telegram "${msg//"{step}"/"$step"}"; return; }
+  fi
+  case "$code" in master_image|pg_major) ;; *) todo=$'\n\n'"$(rollback_text update.cmd.later "${RELEASE_TAG:-}")" ;; esac   # dort hilft derselbe Versuch nicht
+  msg="$(rollback_text update.fail.unchanged "${RELEASE_TAG:-}")${todo}"$'\n\n'"$(pkg_text core update.detail "$lang")"
+  msg="${msg//"{reason}"/"$reason"}"; msg="${msg//"{from_note}"/"$note"}"; msg="${msg//"{detail}"/"$1"}"
+  notify_owner_telegram "${msg}"$'\n'"$(pkg_text core update.button.help "$lang"): $(lifeagents_help_url)#unchanged"
+}
 # assistant_ready [sekunden] — antwortet der Dienst, der die Uebersicht liefert (n8n oder kern)? Ohne kern.env gibt es im zweiten Fall nichts zu pruefen.
 assistant_ready() {
   local _

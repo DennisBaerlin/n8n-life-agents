@@ -667,7 +667,7 @@ _bkp_memory_restore() {
   [ -r "$counts" ] || return 1
   _bkp_resolve_db
   owner="$(db_env_value DB_POSTGRESDB_USER || true)"
-  [[ $owner =~ ^[a-z_][a-z0-9_]*$ ]] || { err "n8n-Datenbank-Rolle unbekannt (DB_POSTGRESDB_USER in core.env und n8n.env)."; return 1; }
+  [[ $owner =~ ^[a-z_][a-z0-9_]*$ ]] || { err "Datenbank-Rolle unbekannt (DB_POSTGRESDB_USER in core.env und n8n.env)."; return 1; }
   # Das SQL traegt Gespraechs-Inhalte -> in den 0700-Arbeitsordner (tmpfs), nie neben den Abzug.
   wd="$(_bkp_tmpdir)" || return 1; sql="$wd/memory.sql"
   {
@@ -2127,7 +2127,7 @@ lifeagents backup <verb> — Backup/Restore der Nutzerdaten (verschluesselt, pak
                            Verschluesseltes Backup der Nutzerdaten schreiben (Default:
                            ./lifeagents-backup-<ts>-k<schlüssel-id>-v<version>.nla.enc; ist [pfad] ein
                            Ordner, kommt die Datei mit diesem Namen hinein).
-                           Sichert die Nutzerdaten (Finanzen/Profil/Trigger/Pläne/Onboarding) und die Zugänge der Module,
+                           Sichert die Nutzerdaten (Finanzen/Profil/Trigger/Pläne/Gespräche), die Zugänge der Module und den Google-Schlüssel,
                            NICHT das Programm (bringt der Installer mit) und NICHT Bot- und Anthropic-Schlüssel (neu eingeben).
                            --notify-telegram legt die fertige .nla.enc zusätzlich in die angeheftete Kopie-Nachricht
                            im Owner-Telegram-Chat (tauscht die Datei darin aus, keine neue Nachricht; gilt auch bei

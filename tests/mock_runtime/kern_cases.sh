@@ -445,6 +445,9 @@ bereit erst-stumm; rm "$K/state/upgrade.pending"; abruf ''; im_update; eq KE.ers
 bereit aus-stumm off; echo gesundheit > "$K/stoer"; im_update; eq KE.update-eingang-aus-geht-weiter '0|unvollständig|Merkzettel' "$(wie_weiter)"
 bereit zeitplan-gesperrt; echo uebernehmen > "$K/stoer"; im_update; eq KE.update-nur-zeitplaene-gesperrt-geht-weiter '0|unvollständig|Merkzettel' "$(wie_weiter)"
 bereit app-stumm; app "$APP_ZU"; im_update; eq KE.update-nur-app-stumm-geht-weiter '0|unvollständig|Merkzettel' "$(wie_weiter)"
+# Fehlt nur die Übersicht, gehen Antworten und Erinnerungen: Der Bericht nennt dann nur sie.
+eq KE.nur-app-stumm-nennt-die-uebersicht 'weiter: die Übersicht' "$(grep '^weiter' "$K/out")"
+echo uebernehmen > "$K/stoer"; im_update; eq KE.app-stumm-und-zeitplan-nennt-den-dienst "weiter: $(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/de.json")" "$(grep '^weiter' "$K/out")"; : > "$K/stoer"
 abruf ''; app "$APP_ZU"; im_update; eq KE.update-bot-und-app-stumm-bricht-ab '1||Merkzettel' "$(wie_weiter)"
 bereit update-gut; im_update; eq KE.update-mit-empfang '0|fertig|Merkzettel' "$(wie_weiter)"
 # Der Rückweg ist eingespielt, wenn nur der Empfang fehlt; fehlt mehr, bleibt er offen. Der alte Stand kann dabei selbst einen Merkzettel schreiben.
@@ -522,10 +525,11 @@ eq KN.reconfigure-warnung-zuletzt '0|1|1' "$rc|$(grep -c 'rekonfiguriert' "$K/ou
 # Der Name im Update-Bericht: eigener Satz je Sprache, ohne das Trennzeichen der Liste (rollback_package_done); nie leer, sonst zählte der Ausfall
 # nicht. In der Übersicht im Terminal steht er deutsch, was vor ihm steht, bleibt.
 for s in de en ko; do
-  lauf 'l="$(kern_part_name)"; echo "$l" > "$K/liste"; kern_part_report "$l"; echo; kern_part_report "Finanzen, $l" >> "$K/zwei"; kern_part_report Finanzen >> "$K/ohne"' "backup_kit_lang() { echo $s; }; _pkg_dir() { printf %s \"\$ROOT/packages\"; }"
+  lauf 'l="$(kern_part_name)"; echo "$l" > "$K/liste"; kern_part_report "$l"; echo; kern_part_report "Finanzen, $l" >> "$K/zwei"; kern_part_report Finanzen >> "$K/ohne"; kern_part_report "Finanzen, $(KERN_MISSING=overview; kern_part_name)" >> "$K/app"' "backup_kit_lang() { echo $s; }; _pkg_dir() { printf %s \"\$ROOT/packages\"; }"
   eq "KN.name-im-terminal ($s)" "$(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/de.json")" "$(cat "$K/liste")"
   eq "KN.name-hinter-paketen ($s)" "Finanzen, $(cat "$K/out")|Finanzen" "$(cat "$K/zwei")|$(cat "$K/ohne")"; rm "$K/zwei" "$K/ohne"
   eq "KN.name-im-bericht ($s)" "$(jq -r '."core.update.part.kern"' "$ROOT/packages/core/locales/$s.json")" "$(cat "$K/out")"
+  eq "KN.uebersicht-im-bericht ($s)" "Finanzen, $(jq -r '."core.update.part.overview"' "$ROOT/packages/core/locales/$s.json")" "$(cat "$K/app")"; rm "$K/app"
   if grep -qE ', |kern|null' "$K/out"; then fail "KN.name-ohne-fachwort ($s)" "$(cat "$K/out")"; else pass "KN.name-ohne-fachwort ($s)"; fi
 done
 # Die Schritte im Update-Bericht nennen nur, was der Lauf noch tut.

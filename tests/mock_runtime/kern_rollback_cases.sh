@@ -76,7 +76,7 @@ done
 # dabei noch der der alten Version und meldet jeden Exit ungleich 0 als halb fertig, darum endet der Lauf mit 0.
 RU_KOPF="❌ Das Update auf $R2 hat nicht geklappt:" RU_HILFE="Anleitung zum Update: $(lifeagents_help_url)#unchanged"
 rw_neu u_schritt; rk_an; echo v0.65.0 > "$RW/VERSION"; ra_update schritt; ra_minute
-eq RU.sperre-sagt-zwischenschritt "$RU_KOPF Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht. An deinen Daten wurde nichts verändert, dein Assistent läuft weiter wie bisher (Version v0.65.0).  Technische Details: Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib "'„'"$RWC"' update --version v0.66.0“'" ein und starte das Update danach erneut. $RU_HILFE" "$(cat "$RW/tg")"
+eq RU.sperre-sagt-zwischenschritt "⏸️ Das Update auf $R2 geht nicht direkt: Deine Version v0.65.0 ist dafür zu alt. An deinen Daten wurde nichts verändert, dein Assistent läuft weiter wie bisher.  Installiere erst v0.66.0. Gib dazu auf dem Rechner, auf dem dein Assistent läuft, im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein: $RWC update --version v0.66.0  Ist das fertig, starte das Update auf $R2 so wie eben noch einmal. So geht es Schritt für Schritt: $(lifeagents_help_url)#zwischenschritt" "$(cat "$RW/tg")"
 eq RU.sperre-laesst-alles-laufen 'n8n an, Dienst an, kern.env da' "$(rk_lage)"
 rw_sagt RU.sperre-im-protokoll-gescheitert "Update auf $R2 gescheitert"
 rw_neu u_sich; rk_an; ra_update sicherung; ra_minute
@@ -86,6 +86,13 @@ eq RU.sicherung-laesst-alles-laufen 'n8n an, Dienst an, kern.env da' "$(rk_lage)
 for f in 'schritt 7' 'sicherung 7'; do rw_neu u_chat; rk_an; echo v0.65.0 > "$RW/VERSION"; ra_update "${f% *}" "${f#* }"; eq "RU.chat-eine-antwort (${f% *})" '' "$(cat "$RW/tg")"; done
 rw_neu u_offen; rk_an; echo v0.65.0 > "$RW/VERSION"; printf 'SWAPPING=1\n' > "$RW/state/upgrade.pending"; ra_update schritt
 eq RU.sperre-bei-offenem-update "1 1" "$(grep -c 'nicht fertig geworden' "$RW/tg") $(wc -l < "$RW/tg" | tr -d ' ')"
+# Halber Rückweg: Der Bot ist noch stumm, und zu Ende bringt es nur `rollback`. Steht nur der Dienst, geht er wieder an, dann stimmt "läuft weiter".
+rw_neu u_halb; rk_an; echo v0.65.0 > "$RW/VERSION"; rm "$LA_KERN_DIR/kern.env"; printf 'KEEP_DB=x\nFROM_RELEASE=v0.65.0\n' > "$RW/state/rollback.pending"; ra_update schritt
+eq RU.sperre-bei-halbem-rueckweg "⚠️ Der Rückweg auf v0.65.0 ist noch nicht fertig: Deine Daten sind in Ordnung, nur das Programm ist noch nicht vollständig auf v0.65.0. Bis dahin antwortet dir der Bot vielleicht nicht, und was du jetzt noch speicherst, geht verloren. Gib im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein: $RWC rollback" "$(cat "$RW/tg")"
+# Blieb nur eine Übernahme offen, ist der Zwischenschritt die eingespielte Version selbst: "zu alt" wäre falsch.
+rw_neu u_rest; rk_an; echo v0.66.0 > "$RW/VERSION"; echo 1 > "$RW/state/kern-takeover.finance"; ra_update schritt
+eq RU.sperre-bei-offener-uebernahme '0 1' "$(grep -c 'zu alt' "$RW/tg") $(grep -c 'update --version v0.66.0' "$RW/tg")"
+rw_neu u_aus; rk_an; echo v0.65.0 > "$RW/VERSION"; echo aus > "$RW/kern"; ra_update schritt; eq RU.sperre-bei-stehendem-dienst 'n8n an, Dienst an, kern.env da 1 1' "$(rk_lage) $(grep -c 'geht nicht direkt' "$RW/tg") $(wc -l < "$RW/tg" | tr -d ' ')"
 
 # RN: R1 braucht n8n noch, R2 und R3 nicht mehr. Nach jedem Abbruch laeuft genau das, was die eingespielte Version (VERSION) braucht: bei R1 n8n,
 # Gateway und Dienst, ab R2 nur der Dienst. Die Datei des laufenden master sagt es nicht: Nach dem Wechsel ist sie schon die neue.

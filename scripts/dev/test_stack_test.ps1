@@ -551,6 +551,7 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
         elseif ($a -match '^ps ') { if ($a -notmatch 'name=\^zz-kern\$') { throw "unerwartet: $a" }; if ($sim.Kern) { $out = @('abc') } }
         elseif ($a -match '^(stop|start) .*?(\S+)$') { $log.Add("$($Matches[1])=$($Matches[2])") }
         elseif ($a -match 'tick\.pause') { $log.Add($(if ($a -match 'rm -f') { 'tick an' } else { 'tick aus' })) }
+        elseif ($a -match '^exec zz-master rm -f /kern/kern\.env$') { $log.Add('kern.env weg') }
         elseif ($a -match 'test -s /kern/kern\.env') { $code = [int](-not $sim.Env) }
         elseif ($a -match '/health') { $out = @('{"ok":true,"app":{"listening":true}}') }
         [pscustomobject]@{ Code = $code; Output = $out }
@@ -559,6 +560,7 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
     Assert-That (($log -join ', ') -ceq 'activate') "Ausgelieferter Dienst: eingerichtet und nicht angehalten ($($log -join ', '))"
     $sim.Url = 'https://api.anthropic.com'
     Assert-That (Test-Throws { Enable-ShippedKern -Container 'zz-master' -RepoRoot $repo }) 'Ausgelieferter Dienst: ein anderes Modell-Ziel als die Attrappe = Abbruch'
+    Assert-That ($log -ccontains 'stop=zz-kern' -and $log -ccontains 'kern.env weg') "Ausgelieferter Dienst: beim Abbruch steht er und kommt nicht wieder ($($log -join ', '))"
     $log.Clear(); Suspend-TestTimers -Container 'zz-master'; Resume-TestTimers -Container 'zz-master'
     Assert-That (($log -join ', ') -ceq 'tick aus, stop=zz-kern, start=zz-kern, tick an') "Pause: Tick und Dienst aus, danach beide an ($($log -join ', '))"
     $log.Clear(); $sim.Kern = $false; $sim.Env = $false; Suspend-TestTimers -Container 'zz-master'; Resume-TestTimers -Container 'zz-master'

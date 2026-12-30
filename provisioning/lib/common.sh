@@ -28,7 +28,7 @@ warn() {
 err()  { printf '%s[x]%s %s\n' "$_C_RED"    "$_C_RST" "$*" >&2; }
 # die: nur in der Haupt-Shell zaehlt ein Abbruch als gescheitertes Update (Ergebnis-Datei, s. result_set) — ein `die` in
 # einer Subshell (Paket-Install `( pkg_install_one )`, $(...)) beendet nur diesen Teil, der Lauf geht weiter.
-# Hat der Lauf es dem Owner schon selbst gesagt (_tell_unchanged, release_inputs.sh), endet er mit 0.
+# Hat der Lauf es dem Owner schon selbst gesagt (_tell_unchanged, upgrade_guard.sh), endet er mit 0.
 die() {
   err "$*"
   if [ "${BASH_SUBSHELL:-0}" -eq 0 ]; then

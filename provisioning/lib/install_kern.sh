@@ -224,8 +224,10 @@ _kern_app_listens() { [ "$(curl -fsS --max-time 2 "http://127.0.0.1:${KERN_PORT}
 
 # install_kern — rc 0 = läuft oder darf noch nicht laufen; rc 1 = ein Paket braucht ihn, und er läuft nicht oder nicht vollständig; rc 2 = er
 #   läuft vollständig, nur holt er keine Nachrichten ab. Eine stumme Übersicht ist rc 1: Der Bot läuft, das Update gilt als unvollständig.
+#   KERN_MISSING nennt dann, was fehlt (kern_part_name): overview = nur sie.
 install_kern() {
   local crons chat installed moved rc=0 an=0 nicht="Einstellungen des Dienstes kern nicht geschrieben (${LA_KERN_DIR}/kern.env)."
+  KERN_MISSING=kern
   lifeagents_db_name >/dev/null
   crons="$(rt_service_env kern KERN_CRONS)" || { _kern_skip "Beschreibung des Dienstes kern nicht lesbar (compose.yml) — nichts geändert."; return; }
   # Holt der Dienst die Nachrichten selbst ab, läuft er auch ohne Owner: Nur so kommt das Koppeln bei ihm an.
@@ -266,14 +268,15 @@ install_kern() {
   _kern_wait 60 _kern_health || { _kern_skip "Dienst kern antwortet nicht. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; return; }
   # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
   if ! compose_needs_n8n "$LA_COMPOSE_FILE" && ! _kern_wait 15 _kern_app_listens; then
+    [ "$rc" -ne 0 ] || KERN_MISSING=overview
     warn "Der Bot läuft, aber die Übersicht öffnet sich nicht. Noch einmal versuchen: „$(rt_master_cli_hint tty) update“. Diagnose: $(svc_logs_hint "$KERN_UNIT_NAME" 50)"; rc=1
   fi
   # 90 s: Eine eben gelöste Webadresse bemerkt der Dienst erst bei seiner nächsten Prüfung, bis zu 60 s später.
   if [ "$an" = 1 ]; then
-    _kern_wait 90 kern_receives || { _kern_skip "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand." && return 0
+    _kern_wait 90 kern_receives || { KERN_MISSING=kern; _kern_skip "Der Dienst kern läuft, holt aber keine Nachrichten ab, der Bot antwortet vielleicht nicht — 'lifeagents doctor' zeigt den Stand." && return 0
       [ "$rc" -eq 0 ] && [ -z "$KERN_BLOCKED" ] && return 2; return 1; }
   fi
-  if [ -n "$KERN_BLOCKED" ]; then warn "Zeitpläne nicht freigegeben, sie laufen noch nicht: ${KERN_BLOCKED//,/, } — 'lifeagents doctor' zeigt den Stand, 'lifeagents update' versucht es erneut."; rc=1; fi
+  if [ -n "$KERN_BLOCKED" ]; then warn "Zeitpläne nicht freigegeben, sie laufen noch nicht: ${KERN_BLOCKED//,/, } — 'lifeagents doctor' zeigt den Stand, 'lifeagents update' versucht es erneut."; rc=1; KERN_MISSING=kern; fi
   [ "$rc" -ne 0 ] || ok "Dienst kern Health OK (http://127.0.0.1:${KERN_PORT}/health)."
   return "$rc"
 }
@@ -309,13 +312,18 @@ install_kern_run() {
   FAILED_PACKAGES="${FAILED_PACKAGES:+$FAILED_PACKAGES, }$(kern_part_name)"
 }
 
-# kern_part_name [<sprache>] -> Name des Dienstes in FAILED_PACKAGES, dort deutsch wie die Paketnamen (Abschluss-Übersicht im Terminal). Nie
+# kern_part_name [<sprache>] -> was am Dienst fehlt (KERN_MISSING), als Name in FAILED_PACKAGES, dort deutsch wie die Paketnamen (Abschluss-Übersicht im Terminal). Nie
 #   leer, sonst zählte der Ausfall nicht; ohne „, “, das trennt dort die Einträge.
-kern_part_name() { local t; t="$(pkg_text core update.part.kern "${1:-de}")"; printf '%s' "${t:-Dienst kern}"; }
+kern_part_name() { local t; t="$(pkg_text core "update.part.${KERN_MISSING:-kern}" "${1:-de}")"; printf '%s' "${t:-Dienst kern}"; }
 # kern_part_report <FAILED_PACKAGES> -> dieselbe Liste für den Chat, der Dienst (immer der letzte Eintrag) in der Sprache des Owners.
 kern_part_report() {
-  local rest="${1%"$(kern_part_name)"}"
-  if [ "$rest" = "$1" ]; then printf '%s' "$1"; else printf '%s%s' "$rest" "$(kern_part_name "$(backup_kit_lang)")"; fi
+  local rest KERN_MISSING
+  # Erst der ganze Dienst: Sein Name endet im Deutschen wie der der Übersicht.
+  for KERN_MISSING in kern overview; do
+    rest="${1%"$(kern_part_name)"}"
+    if [ "$rest" != "$1" ]; then printf '%s%s' "$rest" "$(kern_part_name "$(backup_kit_lang)")"; return 0; fi
+  done
+  printf '%s' "$1"
 }
 
 # _kern_leave_alone — 0 = der Dienst bleibt, wie er ist: Mitten in einem Versionswechsel gehört compose.yml schon zum laufenden master, Code und

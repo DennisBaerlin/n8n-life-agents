@@ -39,12 +39,12 @@ Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versu
 
 Von einer Version vor v0.66.0 kommst du nicht direkt auf die neueste. Du installierst erst v0.66.0 und danach die neueste.
 
-**Daran erkennst du es:** In der Nachricht steht „Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht“ und weiter unten bei „Technische Details“ das Wort „Zwischenschritt“. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt.
+**Daran erkennst du es:** In der Nachricht steht, dass deine Version zu alt ist. Oder dort steht „Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht“ und weiter unten bei „Technische Details“ das Wort „Zwischenschritt“. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt.
 
 1. Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.
 2. Gib diesen Befehl ein: `docker exec -it lifeagents-master lifeagents update --version v0.66.0`. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.
-3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort v0.66.0, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.
-4. Aktualisiere jetzt wie gewohnt: `docker exec -it lifeagents-master lifeagents update`.
+3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.
+4. Aktualisiere jetzt wie gewohnt: `docker exec -it lifeagents-master lifeagents update`. Hält das Update noch einmal an, wiederhole die Schritte mit dem Befehl aus der neuen Nachricht.
 
 Zwischen dem angehaltenen Update und dem letzten Schritt kann `lifeagents doctor` Rotes zeigen, obwohl der Bot läuft. Das ist in dieser Zeit normal. Prüfe erst wieder, wenn die neueste Version installiert ist.
 

@@ -59,7 +59,7 @@ install_postgres() {
   pg_wait_ready 30 || die "PostgreSQL-Cluster nimmt keine Verbindungen an."
 
   # --- role + database (guarded). Passwort nur ueber die 600-Treiberdatei als psql-Variable (nie im argv, quoting-sicher). ---
-  log "n8n-DB-Rolle/Datenbank sicherstellen ..."
+  log "Datenbank und ihre Rolle sicherstellen ..."
   [ -n "${N8N_DB_PASSWORD:-}" ] || die "N8N_DB_PASSWORD nicht gesetzt (prepare_db_access muss vorher laufen)."
 
   local verb=CREATE
@@ -67,7 +67,7 @@ install_postgres() {
   # N8N_DB_NAME=postgres: die App-Datenbank existiert beim Erstlauf noch nicht (createdb folgt unten).
   { psql_setvar dbpw "$N8N_DB_PASSWORD"
     printf "%s ROLE %s WITH LOGIN PASSWORD :'dbpw';\n" "$verb" "$N8N_DB_USER"
-  } | N8N_DB_NAME=postgres psql_superuser_driver -q || die "n8n-DB-Rolle '${N8N_DB_USER}' konnte nicht angelegt/aktualisiert werden."
+  } | N8N_DB_NAME=postgres psql_superuser_driver -q || die "Datenbank-Rolle '${N8N_DB_USER}' konnte nicht angelegt/aktualisiert werden."
 
   if [ "$(_pg_super psql -tAc "SELECT 1 FROM pg_database WHERE datname='${N8N_DB_NAME}'")" != "1" ]; then
     # Kodierung ausdruecklich (template0, sonst erbt sie template1 des Clusters) — contract_lint Check 20.

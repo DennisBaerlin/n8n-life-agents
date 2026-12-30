@@ -94,6 +94,7 @@ schema_baseline_guard() {
     die_because db "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Der Datenspeicher hat auf die Prüfung nicht geantwortet. Prüfe mit „${cli} doctor“, was los ist, und starte das Update danach erneut."
   fi
   log "Zwischenschritt noetig: ${step} (Datenbank-Grundstand fehlt fuer: ${miss:-nichts}, Baseline ${LA_SCHEMA_BASELINE})."
+  result_set step "$step"   # fuer _tell_unchanged
   die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
 }
 

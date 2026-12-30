@@ -457,24 +457,6 @@ _hold_update_for_missing_keys() {
   exit 0
 }
 
-# _tell_unchanged <satz> — aus die: Ein im Terminal gestartetes Update hielt nach dem master-Wechsel an (der Runner setzt dann
-#   LIFEAGENTS_UPDATE_REQUESTED=0), bevor es etwas geaendert hat. rc 0 = der Owner weiss es, sonst meldet es der Runner. Der Lauf sagt es selbst,
-#   weil der Runner hier noch der der alten Version ist und jeden Exit ungleich 0 als halb fertig meldet. <satz> nennt den Befehl, der weiterhilft.
-_tell_unchanged() {
-  local lang code reason from note='' todo='' msg
-  [ "${LIFEAGENTS_UPDATE_REQUESTED:-}" = 0 ] && [ "$(read_env_value "${LIFEAGENTS_RESULT_FILE:-}" changed 2>/dev/null || true)" = false ] || return 1
-  lang="$(backup_kit_lang)"
-  code="$(read_env_value "$LIFEAGENTS_RESULT_FILE" reason_code 2>/dev/null || true)"
-  reason="$(pkg_text core "update.reason.${code:-unknown}" "$lang")"
-  [ -n "$reason" ] || reason="$(pkg_text core update.reason.unknown "$lang")"
-  from="$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true)"
-  if is_release_tag "$from" || is_prerelease_tag "$from"; then note="$(pkg_text core update.from_note "$lang")"; note="${note//"{from}"/"$from"}"; fi
-  case "$code" in master_image|pg_major) ;; *) todo=$'\n\n'"$(rollback_text update.cmd.later "${RELEASE_TAG:-}")" ;; esac   # dort hilft derselbe Versuch nicht
-  msg="$(rollback_text update.fail.unchanged "${RELEASE_TAG:-}")${todo}"$'\n\n'"$(pkg_text core update.detail "$lang")"
-  msg="${msg//"{reason}"/"$reason"}"; msg="${msg//"{from_note}"/"$note"}"; msg="${msg//"{detail}"/"$1"}"
-  notify_owner_telegram "${msg}"$'\n'"$(pkg_text core update.button.help "$lang"): $(lifeagents_help_url)#unchanged"
-}
-
 # collect_release_inputs — nur Release: fehlende externe Eingaben interaktiv erfragen + persistieren.
 # load_install_env() lief schon in main() (override-first reuse). Dev/Test ruft das nicht (Werte
 # kommen aus dem injizierten .env-Block). Der eine Prompt-Besitzer der Host-Keys — laeuft auch auf

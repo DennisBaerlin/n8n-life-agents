@@ -743,7 +743,8 @@ function Enable-ShippedKern([Parameter(Mandatory)][string]$Container, [Parameter
     foreach ($w in @(@('KERN_MODEL_URL', $(if (-not $RealLlm) { $mocks.LIFEAGENTS_LLM_UPSTREAM })), @('TELEGRAM_API_URL', $mocks.LIFEAGENTS_TELEGRAM_API))) {
         $line = (Invoke-Native docker @('exec', $c, 'grep', "^$($w[0])=", '/kern/kern.env')).Output -join '|'
         # Ohne Ziel steht die Zeile nicht da, dann ruft der Dienst wie beim Nutzer api.anthropic.com.
-        if ($line -cne $(if ($w[1]) { "$($w[0])=$($w[1])" } else { '' })) { throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse. Ausgabe des Abgleichs: $(@($said -split "`n" | Select-Object -Last 6) -join ' | ')" }
+        if ($line -cne $(if ($w[1]) { "$($w[0])=$($w[1])" } else { '' })) {
+            Stop-ShippedKern ($c -creplace '-master$'); Invoke-Native docker @('exec', $c, 'rm', '-f', '/kern/kern.env') | Out-Null; throw "kern.env zeigt mit $($w[0]) nicht auf die Attrappe (erwartet $($w[1])) - der Dienst riefe die echte Adresse. Ausgabe des Abgleichs: $(@($said -split "`n" | Select-Object -Last 6) -join ' | ')" }
     }
 }
 # Bis er einmal abgeholt hat: /health antwortet schon vorher, und mit fehlenden Agenten oder fremder Webadresse holt er nie ab.

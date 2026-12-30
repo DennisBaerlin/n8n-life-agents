@@ -160,7 +160,6 @@ Assert-That ([bool]$spec.Name) "Fach-Agent aus den Manifesten: $($spec.Name)"
     . (Join-Path $repo 'scripts\lib\test_stack.ps1')
     $log = [System.Collections.Generic.List[string]]::new(); $bad = @{ Start = $false }; $polls = @{ Count = 0 }
     function Get-TestN8nTarget { @{ Project = 'zz' } }
-    function Start-Sleep { }
     function Invoke-NativeStdinBytes([string]$FilePath, [string[]]$ArgumentList, [string]$InputText, [switch]$CaptureOutput) { $log.Add("$($ArgumentList[2]) $($ArgumentList[-1]) $InputText"); @{ Code = 0; Output = @('1') } }
     function Invoke-Native([string]$FilePath, [string[]]$ArgumentList) {
         $a = $ArgumentList -join ' '; $out = @(); $code = 0
@@ -246,7 +245,6 @@ Assert-That ([bool]$spec.Name) "Fach-Agent aus den Manifesten: $($spec.Name)"
 
     # Ablauf des Wartens: Karte einmal beantworten, erst nach zwei ruhigen Blicken fertig.
     $seen = @{ Reads = 0; Sent = [System.Collections.Generic.List[string]]::new() }
-    function Start-Sleep { }
     function Get-MockTelegramRequests { @(& $card 11 3) }
     function New-TestUpdateId { 8 }
     function Send-TestKernUpdate($Update) { $seen.Sent.Add("$($Update.update_id) $($Update.callback_query.data) $($Update.callback_query.from.id) $($Update.callback_query.message.message_id)") }

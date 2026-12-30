@@ -20,7 +20,8 @@
 --     Reserve = Topf (Zielkonto der Sparrate) + jedes Konto mit getaggtem Geld des Ziels
 --     (fn_goal_reserve_accounts). Fehlende Konten leitet sie ab: deposit An = Topf (Altziel ohne Rate: das eine
 --     Reserve-Konto), Von = Abbuchungskonto der Rate; withdrawal/relocate Von = Topf bzw. groesster Anteil.
---     Geld zwischen zwei Reserve-Konten ist immer ein relocate (use_relocate). Ein relocate, der den Anteil am Topf
+--     Liegt auf dem Von-Konto einer Einzahlung schon Geld des Ziels, zaehlt nur das freie (fn_account_free_balance): zu wenig ->
+--     use_relocate mit available. Eine Entnahme auf ein Konto des Ziels -> use_relocate ohne available. Ein relocate, der den Anteil am Topf
 --     leert, verlegt den Topf (fn_apply_goal_reserve).
 --   Rueckgabe: ok:true -> {ok:true, debit_tx_id, credit_tx_id, savings_goal_id, direction, amount (gebucht), current_amount
 --     (neuer Ziel-Stand), from_balance, to_balance, effective (Konten id/Name/Waehrung, Datum, to_amount bei
@@ -125,14 +126,19 @@ BEGIN
                        || ') - leave the target account empty, or use direction relocate to move the money of the goal.',
                 'candidates', v_rs);
         END IF;
-        IF v_cands @> jsonb_build_array(jsonb_build_object('account_id', v_from)) THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'use_relocate',
-                'reason', 'The money on "' || finance.fn_account_label_of(v_from) || '" already belongs to savings goal "'
-                       || v_gname || '" - moving it between the goal''s accounts is direction relocate.');
-        END IF;
         v_from := COALESCE(v_from, v_funding);
         IF v_from IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'missing_from', 'reason', 'Ask the user from which account the money comes.');
+        END IF;
+        -- Geld des Ziels auf dem Abbuchungskonto zaehlt schon: nur das freie Geld ist eine Einzahlung, auch bei abgeleitetem Konto
+        IF v_from <> v_to AND v_cands @> jsonb_build_array(jsonb_build_object('account_id', v_from)) THEN
+            v_share := GREATEST(finance.fn_account_free_balance(v_from), 0);
+            IF v_share < v_amount THEN
+                RETURN jsonb_build_object('ok', false, 'code', 'use_relocate', 'available', v_share,
+                    'reason', 'Nothing was booked: part of the money on "' || finance.fn_account_label_of(v_from) || '" already belongs to savings goal "'
+                           || v_gname || '" and must not count twice; only ' || v_share || ' there is free. Ask the user: '
+                           || CASE WHEN v_share > 0 THEN 'deposit at most the free amount, ' ELSE '' END || 'name another account, or move money the goal already has to its savings account (direction relocate, the goal does not grow).');
+            END IF;
         END IF;
     ELSE
         v_from := COALESCE(v_from, (v_cands->0->>'account_id')::int);   -- Topf zuerst, sonst groesster Anteil

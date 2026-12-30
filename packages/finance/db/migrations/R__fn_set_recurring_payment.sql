@@ -10,7 +10,7 @@
 --   valid_to (beenden), name, schedule_day_of_month, notes.
 --   Status, Ende, Name und Notiz (ohne amount) gelten fuer die Zahlung, nicht fuer ein Glied: Ein Ende verteilt fn_set_recurring_chain_end auf die Kette,
 --   Status, Name und Notiz gehen an alle nicht beendeten Glieder (Status mit amount nur an die neue bzw. korrigierte Zeile: „laeuft wieder ab ... mit ...“).
---   Geplante Aenderung (Zeile mit Vorgaenger, Beginn ab heute, nichts erledigt): amount zum selben Stichtag (valid_from, leer = heute)
+--   Geplante Aenderung (Zeile mit Vorgaenger, Beginn ab heute, nichts erledigt; ohne Vorgaenger = noch nicht begonnene Zahlung, dort auch ein frueherer Stichtag): amount zum selben Stichtag (valid_from, leer = heute)
 --   korrigiert sie in place (fn_change_owned_recurring; split=false, ohne previous_id), Name/Notiz/Ende/executed_by gehen mit. Ein
 --   frueherer Stichtag oder eine schon gekuendigte Aenderung (auch bei einem neuen Tag) -> code planned_change mit planned_from, planned_amount.
 --   Neuer Buchungstag (Monats-Rhythmus): jeder Monat behaelt genau einen Termin (fn_recurring_day_shift). Ohne erledigte Termine
@@ -51,7 +51,7 @@
 --   (fn_resolve_numeric_inputs), ungueltiger executed_by
 --   oder an einem Nicht-Uebertrag, until_free_money zusammen mit amount/valid_to, Ablehnung von fn_transfer_free_end,
 --   ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
---   planned_change (oben) und ein Ende vor dem Stichtag der Korrektur, Split-Guards des Helfers inkl. last_booked und day_before_start, neuer Tag an einem Glied mit Nachfolger: code has_successor, neuer Tag ohne Monats-Rhythmus: day_not_monthly,
+--   planned_change (oben) und ein Ende vor dem Stichtag der Korrektur, Split-Guards des Helfers inkl. last_booked und day_before_start, neuer Tag an einem Glied mit Nachfolger: code has_successor, neuer Tag ohne Monats-Rhythmus: day_not_monthly, vor der ersten Zahlung schon vorbei: day_in_past,
 --   already_active, pause_period (paused mit kuenftigem valid_from oder mit valid_to), no_payment_left, Ende vor dem allerersten Termin: end_before_first_payment mit first_payment)
 --   -> {ok:false}.
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
@@ -144,7 +144,7 @@ BEGIN
     IF v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'Amount must be a positive number, got ' || v_amount || '.');
     END IF;
-    v_reject := finance.fn_recurring_day_reject(v_id, v_dom);
+    v_reject := COALESCE(finance.fn_recurring_day_reject(v_id, v_dom), finance.fn_recurring_day_past(v_id, v_dom, v_from));
     IF v_reject IS NOT NULL THEN
         RETURN v_reject;
     END IF;
@@ -223,11 +223,11 @@ BEGIN
         v_eff_from := CASE WHEN v_woke THEN v_start ELSE COALESCE(v_from, CURRENT_DATE) END;
         -- Vorzeichen aus der bestehenden Zeile uebernehmen (+ Einnahme / - Ausgabe).
         v_signed := (CASE WHEN v_row.amount < 0 THEN -1 ELSE 1 END) * v_amount;
-        -- Geplante Aenderung: ein Split am eigenen Beginn oder davor ist unmoeglich -> Korrektur in place oder Ablehnung
-        IF v_row.predecessor_id IS NOT NULL AND v_row.valid_from >= core.fn_today() AND v_eff_from <= v_row.valid_from
+        -- Geplante Aenderung oder noch nicht begonnene Zahlung: ein Split am eigenen Beginn oder davor ist unmoeglich -> Korrektur in place oder Ablehnung
+        IF v_row.valid_from >= core.fn_today() AND v_eff_from <= v_row.valid_from
            AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments s WHERE s.predecessor_id = v_id)
            AND COALESCE(finance.fn_recurring_last_done(v_id) < v_row.valid_from, true) THEN
-            IF v_eff_from < v_row.valid_from OR v_row.valid_to <= v_row.valid_from THEN
+            IF v_row.predecessor_id IS NOT NULL AND (v_eff_from < v_row.valid_from OR v_row.valid_to <= v_row.valid_from) THEN
                 v_reject := jsonb_build_object('ok', false, 'code', 'planned_change',
                     'reason', 'New terms are already entered from ' || v_row.valid_from || ' (amount ' || abs(v_row.amount) || '). '
                            || CASE WHEN v_row.valid_to <= v_row.valid_from
@@ -261,18 +261,18 @@ BEGIN
             SELECT max(recurring_due_date) AS d FROM finance.transactions WHERE recurring_payment_id = v_id
             UNION ALL
             SELECT max(due_date) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_id) x;
-        IF v_done IS NULL AND NOT EXISTS (SELECT 1 FROM finance.fn_schedule_occurrences(
+        IF v_done IS NULL AND COALESCE(v_from <= v_row.valid_from, true) AND NOT EXISTS (SELECT 1 FROM finance.fn_schedule_occurrences(
                v_row.first_payment_date, v_row.schedule_interval, v_row.schedule_unit, v_row.schedule_day_of_month,
                v_row.schedule_days_of_month, v_row.valid_from, core.fn_today() - 1)) THEN
             PERFORM finance.fn_recurring_reanchor_day(v_id, v_dom);
         ELSE
-            v_split_at := GREATEST(core.fn_today(), v_done + 1);
+            v_split_at := GREATEST(core.fn_today(), v_done + 1, v_from);
         END IF;
     END IF;
     IF v_split_at IS NOT NULL THEN
         -- Validity-Split ueber den gemeinsamen Helfer (Guards + Vererbung dort; {ok:false} = kein Write). Ohne amount bleibt der Betrag
         v_core := finance.fn_split_recurring_payment(
-            v_id, v_split_at, v_signed, NULL, NULL, v_dom, NULLIF(p->>'name', ''), NULLIF(p->>'notes', ''), v_to);
+            v_id, finance.fn_recurring_day_from(v_id, v_split_at, v_dom), v_signed, NULL, NULL, v_dom, NULLIF(p->>'name', ''), NULLIF(p->>'notes', ''), v_to);
         IF (v_core->>'ok')::boolean IS DISTINCT FROM true THEN
             v_reject := v_core;
             RAISE EXCEPTION USING ERRCODE = 'LA002', MESSAGE = 'rejected';

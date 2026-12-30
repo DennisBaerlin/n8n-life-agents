@@ -333,3 +333,58 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'recurring_payment_id', v_new_id);
 END;
 $$;
+
+-- ============================================================
+-- fn_recurring_day_past (READ HELPER, STABLE) -- Sperre: neuer Tag vor der ersten Zahlung, der in ihrem Monat schon vorbei ist
+--   An Ort und Stelle verlegt waere die erste Zahlung sofort ueberfaellig. Es gibt noch nichts Gebuchtes, darum reicht neu anlegen.
+--   Gilt nicht, wenn ein Tag nach dem Beginn genannt ist: Dann bleibt die erste Zahlung, wie sie ist.
+--   Eingabe: p_rp_id, p_dom, p_from (genannter Tag, NULL = keiner). Rueckgabe: {ok:false, code:'day_in_past', reason, next_possible_date} | NULL.
+--   Gerufen von fn_set_recurring_payment. Tests: tests/db/finance/test_fn_set_recurring_payment_before_start.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_recurring_day_past(p_rp_id int, p_dom smallint, p_from date)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_next DATE := finance.fn_schedule_first_occurrence(core.fn_today(), 1, 'month', p_dom, NULL);
+BEGIN
+    RETURN (SELECT jsonb_build_object('ok', false, 'code', 'day_in_past', 'next_possible_date', v_next,
+                'reason', 'Nothing was changed: the first payment is planned for ' || r.first_payment_date || ', and the new day of that month is already over. '
+                       || 'Nothing is booked yet, so offer to delete this payment and create it again with the first payment on ' || v_next || '.')
+              FROM finance.recurring_payments r
+             WHERE r.id = p_rp_id AND r.predecessor_id IS NULL AND COALESCE(p_from <= r.valid_from, true) AND r.schedule_unit = 'month' AND r.valid_from >= core.fn_today() AND finance.fn_recurring_last_done(r.id) IS NULL
+               AND (SELECT s.new_anchor FROM finance.fn_recurring_day_shift(r.id, r.valid_from, p_dom) s) < core.fn_today());
+END;
+$$;
+
+-- ============================================================
+-- fn_recurring_day_from (READ HELPER, STABLE) -- ab wann ein neuer Tag geteilt wird, ohne rueckwirkend faellig zu werden
+--   Liegt der neue Tag im Monat des naechsten alten Termins schon vor heute, behaelt dieser Monat den alten Termin und der neue Tag gilt ab
+--   dem Folgemonat. Sonst p_from unveraendert (auch ohne neuen Tag).
+--   Eingabe: p_rp_id, p_from, p_dom (NULL = kein neuer Tag). Rueckgabe: date.
+--   Gerufen von fn_set_recurring_payment. Tests: tests/db/finance/test_fn_set_recurring_payment_before_start.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_recurring_day_from(p_rp_id int, p_from date, p_dom smallint)
+RETURNS date LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_new DATE;
+BEGIN
+    SELECT s.new_anchor INTO v_new FROM finance.fn_recurring_day_shift(p_rp_id, p_from, p_dom) s;
+    RETURN CASE WHEN v_new < core.fn_today() THEN GREATEST(p_from, (date_trunc('month', v_new) + interval '1 month')::date) ELSE p_from END;
+END;
+$$;
+
+-- ============================================================
+-- fn_recurring_same_terms (READ HELPER, STABLE) -- haben zwei Glieder einer Kette denselben Betrag und dieselben Termine?
+--   Verglichen werden Betrag, Rhythmus und die Termine der naechsten drei Perioden ab dem Beginn des ersten Glieds.
+--   Eingabe: p_rp_id (Glied, dessen Beginn zaehlt), p_other_id. Rueckgabe: boolean.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_recurring_same_terms(p_rp_id int, p_other_id int)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT a.amount = b.amount AND a.schedule_interval = b.schedule_interval AND a.schedule_unit = b.schedule_unit
+                   AND ARRAY(SELECT finance.fn_schedule_occurrences(a.first_payment_date, a.schedule_interval, a.schedule_unit, a.schedule_day_of_month, a.schedule_days_of_month, a.valid_from, w.until))
+                       = ARRAY(SELECT finance.fn_schedule_occurrences(b.first_payment_date, b.schedule_interval, b.schedule_unit, b.schedule_day_of_month, b.schedule_days_of_month, a.valid_from, w.until))
+              FROM finance.recurring_payments a, finance.recurring_payments b,
+                   LATERAL (SELECT (a.valid_from + 3 * a.schedule_interval * ('1 ' || a.schedule_unit)::interval)::date AS until) w
+             WHERE a.id = p_rp_id AND b.id = p_other_id);
+END;
+$$;

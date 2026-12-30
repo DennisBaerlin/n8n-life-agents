@@ -30,15 +30,17 @@ export default defineWriteTool({
     // Auch pausierte und beendete: Sie lassen sich hier wieder aufnehmen.
     const hit = (await db.one<Hit>('SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment($1, FALSE)', [payment_name]))!;
     if (hit.hit_count !== 1) return ambiguous('Recurring payment', payment_name, hit, 'Ask the user which exact entry (by valid_from / status).');
-    const account = (await db.one<{ currency: string; account_label: string }>(
-      'SELECT a.currency, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id WHERE rp.id = $1', [hit.id]))!;
+    const account = (await db.one<{ currency: string; account_label: string; is_first: boolean }>(
+      'SELECT a.currency, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, rp.predecessor_id IS NULL AS is_first FROM finance.recurring_payments rp JOIN finance.accounts a ON a.id = rp.account_id WHERE rp.id = $1', [hit.id]))!;
     return withCard({ ...entry, name: new_name, chat_id: ctx.chatId, recurring_payment_id: hit.id }, { payment_name, asked_from: entry.valid_from, ...account });
   },
   card: (p, v, c) => {
     const { last_execution } = p as JsonObject;
     const day = p.schedule_day_of_month;
     // Ein neuer Tag schiebt den ersten Termin vor oder hinter das genannte Datum; nach einer Pause gilt bis dahin kein alter Betrag.
-    const fromDue = !!v.first_due && (!!day || (!!v.resumed && !c.asked_from));
+    // Vor der ersten Zahlung korrigiert (split false): Es gab keinen alten Betrag, der bis dahin gilt.
+    const early = !!p.amount && v.split === false && c.is_first && !!v.first_due;
+    const fromDue = !!v.first_due && (!!day || early || (!!v.resumed && !c.asked_from));
     // Bloß mitgeschickter Status, an dem sich nichts ändert: keine Zeile, außer er ist die einzige Angabe.
     const other = p.amount || p.name || p.valid_to || day || p.notes || p.until_free_money || p.executed_by;
     const status = (value: typeof p.status) => ({ kind: 'enum' as const, value, enum: 'finance.enum.status' });
@@ -46,7 +48,7 @@ export default defineWriteTool({
       title: 'finance.hitl.set_recurring_payment', card_kind: 'change',
       lines: lines(
         text('finance.label.payment', c.payment_name),
-        !!p.amount && tpl('finance.label.new_amount', v.resumed ? 'finance.tpl.new_amount_resumed' : c.asked_from ? 'finance.tpl.new_amount_from_date' : 'finance.tpl.new_amount_from_today', {
+        !!p.amount && tpl('finance.label.new_amount', v.resumed || early ? 'finance.tpl.new_amount_resumed' : c.asked_from || fromDue ? 'finance.tpl.new_amount_from_date' : 'finance.tpl.new_amount_from_today', {
           amount: { kind: 'money', value: p.amount, currency: c.currency }, date: { kind: 'date', value: fromDue ? v.first_due : p.valid_from } }),
         !!p.name && text('finance.label.new_name', p.name),
         !!p.status && (v.status_before !== v.status_after || !other) && change('core.label.status', status(v.status_before as string), status(v.status_after as string)),

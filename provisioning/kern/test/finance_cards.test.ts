@@ -274,6 +274,44 @@ test('close_savings_goal: Buchungen aus dem Probelauf, „behalten“ und „lö
   assert.match(await closed({ action: 'closed', tx_count: 3 }), /: 3/);
 });
 
+test('set_savings_plan: ein neuer Tag steht mit seiner ersten Ausführung auf der Karte, nie „heute“', async () => {
+  const now = { now: { symbol: 'IUSQ', current_amount: 150, currency: 'EUR', plan_status: 'active' }, dated: false };
+  const change = (params: JsonObject, preview: JsonObject) => card('set_savings_plan', { savings_plan_name: 'Probe', ...params }, preview, now);
+  const day = await change({ schedule_day_of_month: '15' }, { split: true, first_due: '2027-02-15', monthly_amount: 150 });
+  assert.match(day, /Ausführungstag: 15\. des Monats/);
+  assert.match(day, /Gilt ab: 15\.02\.2027/);
+  assert.match(day, /Der neue Tag ersetzt den alten: Keine Ausführung kommt doppelt, keine fällt aus\./);
+  assert.doesNotMatch(day, /heute|alte Zahlung/);
+  assert.match(await change({ schedule_day_of_month: '-1' }, { split: true, first_due: '2027-02-28' }), /Ausführungstag: letzter Tag/i);
+  const both = await change({ schedule_day_of_month: '15', new_amount: '180' }, { split: true, first_due: '2027-02-15' });
+  assert.match(both, /150,00\s€ → 180,00\s€ \(ab 15\.02\.2027/);
+  assert.doesNotMatch(both, /heute/);
+  // Pausiert: Es gibt keinen offenen Termin, der Tag gilt ab dem Stichtag. Ein gesetztes Ende wandert mit und steht auf der Karte.
+  assert.match(await change({ schedule_day_of_month: '12' }, { split: true, effective: { valid_from: '2027-02-12' } }), /Gilt ab: 12\.02\.2027/);
+  assert.match(await change({ schedule_day_of_month: '20' }, { split: true, first_due: '2027-01-20', last_execution: '2027-03-20' }), /Letzte Ausführung: 20\.03\.2027/);
+  assert.doesNotMatch(day, /Letzte Ausführung/);
+});
+
+test('set_savings_plan: „ab Juni wieder“ nennt den Juni, auch wenn davor noch Ausführungen kommen', async () => {
+  const now = { now: { symbol: 'IUSQ', current_amount: 120, currency: 'EUR', plan_status: 'active' }, dated: true };
+  const text = await card('set_savings_plan', { savings_plan_name: 'Probe', status: 'active', valid_from: '2027-06-01' }, { resumes_on: '2027-06-07', first_due: '2027-01-07', first_due_amount: 120, last_execution: '2027-02-07' }, now);
+  assert.match(text, /Nächste Ausführung: 120,00\s€ am 07\.01\.2027[^]*Letzte vor der Pause: 07\.02\.2027[^]*Startet wieder am: 07\.06\.2027/);
+  assert.doesNotMatch(text, /Aktiv → Aktiv/);
+});
+
+test('set_recurring_payment: vor der ersten Zahlung korrigiert, gilt der neue Betrag ab ihr; einen alten gibt es nicht', async () => {
+  const extra = { payment_name: 'Verein', asked_from: undefined, currency: 'EUR', account_label: 'Giro', is_first: true };
+  const text = await card('set_recurring_payment', { amount: '39' }, { split: false, first_due: '2027-02-10' }, extra);
+  assert.match(text, /39,00\s€ \(ab 10\.02\.2027\)/);
+  assert.doesNotMatch(text, /heute|alte Betrag/);
+  // Eine geplante Änderung korrigiert: Bis dahin gilt der alte Betrag weiter.
+  const planned = await card('set_recurring_payment', { amount: '54', valid_from: '2027-05-01' }, { split: false, first_due: '2027-05-01' }, { ...extra, asked_from: '2027-05-01', is_first: false });
+  assert.match(planned, /54,00\s€ \(ab 01\.05\.2027, bis dahin gilt der alte Betrag\)/);
+  // Betrag und Tag ohne Datum: Der neue Tag beginnt erst im nächsten Monat, bis dahin bleibt der alte Betrag.
+  const both = await card('set_recurring_payment', { amount: '15', schedule_day_of_month: '1' }, { split: true, first_due: '2027-02-01' }, { ...extra, is_first: false });
+  assert.match(both, /15,00\s€ \(ab 01\.02\.2027, bis dahin gilt der alte Betrag\)/);
+});
+
 test('set_savings_plan: nächste Ausführung nach der Pause; eine geplante Änderung mit ihrem Betrag und Tag, nicht „heute“', async () => {
   const change = (params: JsonObject, preview: JsonObject, now: JsonObject) => card('set_savings_plan', { savings_plan_name: 'Probe', ...params }, preview, { now: { symbol: 'IUSQ', currency: 'EUR', ...now }, dated: false });
   const paused = { current_amount: 200, plan_status: 'paused' };

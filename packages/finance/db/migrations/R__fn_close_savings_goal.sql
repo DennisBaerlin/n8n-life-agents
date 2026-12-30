@@ -55,7 +55,7 @@ BEGIN
             'reason', 'Unknown outcome "' || (p->>'outcome') || '" - use completed (the money was spent on the goal) or cancelled (the goal is dropped).');
     END IF;
     SELECT r.id, r.hit_count, r.candidates INTO v_resolve
-    FROM finance.fn_resolve_savings_goal(v_name, FALSE) r;
+    FROM finance.fn_resolve_savings_goal(v_name, NULL) r;   -- das laufende vor einem alten gleichen Namens
 
     IF v_resolve.hit_count = 0 THEN
         RETURN jsonb_build_object('ok', false, 'code', 'not_found',

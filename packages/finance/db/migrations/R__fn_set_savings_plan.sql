@@ -9,7 +9,8 @@
 --   Reaktivieren: status=active auf einem beendeten Plan (Soft-Close, valid_to <= Stichtag) -> Folge-rp ab dem Stichtag
 --   (fn_resume_owned_chain; Raster und Betrag vom Schliessen, Luecke nie faellig, gekuendigte Aenderungen entfallen).
 --   Status-Kaskade: paused -> RP.status=paused auf allen noch laufenden Gliedern der Vorgaenger-Kette; active ->
---   fn_resume_plan_chain (Termine aus der Pause uebersprungen, Kartenzeile; keine Ausfuehrung mehr -> code no_payment_left).
+--   fn_resume_plan_chain (Termine aus der Pause uebersprungen, Kartenzeile; keine Ausfuehrung mehr -> code no_payment_left), mit einem
+--   kuenftigen valid_from erst ab diesem Tag (fn_resume_plan_from). Bis dahin: neuer Starttag oder Pause, sonst code restart_pending (fn_plan_restart_reject). paused mit kuenftigem valid_from -> code pause_period (fn_plan_pause_reject).
 --   Feste Monatstage: ein genannter Rhythmus (schedule_unit/_interval) wird wie beim Anlegen ueber den Depot-Kalender
 --   abgeleitet (fn_resolve_plan_schedule, Stichtag = erste Ausfuehrung zu den neuen Bedingungen, muss bei festem
 --   Kalender ein Kalendertag sein); andere Tage = Kadenzwechsel = Split. depot_execution_days (rohe Nutzer-Antwort)
@@ -25,7 +26,7 @@
 --   Eingabe jsonb: savings_plan_name, new_amount (opt, pos), schedule_unit (opt, day|week|month|year),
 --   schedule_interval (opt, pos), depot_execution_days (opt), status (opt, paused|active; zusammen mit Betrag/Rhythmus/
 --   depot_execution_days -> {ok:false, code:'status_separately'}, sonst erbte der Split den alten Status still),
---   valid_from (opt, Stichtag des Splits; default heute), notes (opt),
+--   schedule_day_of_month (opt, neuer Einzeltag 1-28, -1, -2), valid_from (opt, Stichtag; default heute), notes (opt),
 --   beneficiary_person_id (opt, Slug; leer=unveraendert),
 --   asset_class (opt -- Anlageklasse korrigieren; leer=unveraendert; Format-Verstoss -> {ok:false}),
 --   valid_to (opt, kuenftiges Ende, siehe Absatz "Kuenftiges Ende"), chat_id (opt, fuer den Squeeze-Hinweis).
@@ -33,7 +34,8 @@
 --   bei split=true zusaetzlich previous_rp_id (= previous_id der uebrigen set_*-fns),
 --   schedule_unit/schedule_interval und schedule_days (= schedule_days_of_month als Text, "2, 9, 16, 23" oder null) der
 --   neuen Zeile (gespeichert, fuer die Karte) sowie monthly_amount (Betrag je Monat, positiv);
---   bei Reaktivierung einer beendeten rp zusaetzlich reopened=true + previous_rp_id; laeuft der Plan wieder (beendet oder
+--   bei Reaktivierung einer beendeten rp oder ab einem spaeteren Tag zusaetzlich reopened=true + previous_rp_id, dort resumes_on (erste
+--   Ausfuehrung ab diesem Tag; davor koennen noch welche bis zu einem Ende liegen); laeuft der Plan wieder (beendet oder
 --   pausiert): first_due (naechste Ausfuehrung), later_planned (fn_resumed_chain_fold); optional savings_squeeze
 --   (fn_savings_squeeze_fold: Sparraten leeren das Girokonto) - nur wenn sich die laufende Rate aendert (Split/
 --   Reaktivierung mit Stichtag <= heute, Status-Wechsel), nie bei reinen Notiz-/Anlageklasse-/Person-Edits.
@@ -43,8 +45,8 @@
 --   An denselben Stellen card_lines + optional savings_funding (fn_savings_funding_fold, Abbuchungskonto der Kette):
 --   ohne Stichtag-Filter (die Projektion kennt kommende Raten); kuenftiger Stichtag -> nur Zustand + Datum
 --   (monthly_in/out gelten heute noch mit der alten Rate); Pausieren fragt nie nach der Geldquelle, es berichtet nur.
---   Geplante Aenderung: ein neuer Betrag ohne Tag oder mit ihrem Tag korrigiert sie oder nimmt sie zurueck (fn_change_planned_savings_plan):
---   split=false, planned_from, previous_amount, earlier_planned/later_planned; mehrere geplant -> {ok:false, code:'planned_change'}.
+--   Korrektur an Ort und Stelle (fn_change_savings_plan_terms): Betrag oder Tag meint eine geplante Aenderung oder einen Plan, der noch nicht
+--   begonnen hat -> split=false, planned_from, previous_amount, earlier_planned/later_planned. Mit neuem Tag zusaetzlich first_due.
 --   No-change: genannter Rhythmus/Betrag gleich den gespeicherten Bedingungen (feste Tage =
 --   Nutzer-Rhythmus week/1 bzw. week/2) -> kein Split; ohne weitere Felder {ok:false, code:'no_change', rhythm,
 --   amount_per_execution, monthly_amount} (geprueft vor den Split-Vorbedingungen).
@@ -80,7 +82,7 @@ DECLARE
     v_interval_new SMALLINT       := NULLIF(p->>'schedule_interval', '')::smallint;
     v_status    finance.payment_status;   -- Cast erst nach der Pruefung (unbekannter Status -> ok:false)
     v_resume    JSONB;
-    v_reopened  BOOLEAN           := false;   -- status=active auf einer beendeten Kette
+    v_reopened  BOOLEAN           := false;   -- status=active auf einer beendeten Kette oder ab einem spaeteren Tag
     v_from      DATE;
     v_asset_cls TEXT              := NULLIF(p->>'asset_class', '');   -- Anlageklasse korrigierbar (leer=unveraendert)
     v_plan      finance.savings_plans%ROWTYPE;
@@ -98,17 +100,16 @@ DECLARE
     v_dates     JSONB;
     v_user_unit finance.schedule_unit;
     v_user_int  SMALLINT;
-    v_label     TEXT;
+    v_dom_in    SMALLINT          := NULLIF(p->>'schedule_day_of_month', '')::smallint;   -- genannter Ausfuehrungstag
     v_cmp       finance.recurring_payments%ROWTYPE;
     v_cmp_unit  finance.schedule_unit;
     v_cmp_int   SMALLINT;
-    v_shift     RECORD;
+    v_shift     JSONB;
     v_pure      BOOLEAN           := false;   -- reine Tag-Verlegung (siehe Block nach fn_resolve_plan_schedule)
-    v_last      DATE;
     v_to        DATE;                         -- kuenftiges Ende, inklusiv wie eingegeben
     v_head      finance.recurring_payments%ROWTYPE;
     v_next_open  DATE;
-    v_chg       JSONB;                        -- korrigierte geplante Aenderung (fn_change_planned_savings_plan)
+    v_chg       JSONB;                        -- an Ort und Stelle korrigiert (fn_change_savings_plan_terms)
 BEGIN
     -- Vereinbarte Plan-Aufgabe (Uebergabe Berater -> Buchhalter): pruefen, schreiben, abschliessen in einer Transaktion
     IF NULLIF(btrim(COALESCE(p->>'handoff_task_id', '')), '') IS NOT NULL THEN
@@ -117,9 +118,10 @@ BEGIN
     v_status := CASE WHEN btrim(COALESCE(p->>'status', '')) IN ('paused', 'active') THEN btrim(p->>'status')::finance.payment_status END;
     IF v_status IS NULL AND btrim(COALESCE(p->>'status', '')) <> '' THEN RETURN jsonb_build_object('ok', false, 'reason', 'status must be paused or active, got: ' || (p->>'status')); END IF;
     -- Status mit Betrag/Rhythmus/Tagen: der Split erbte den alten Status, die Pause fiele still weg
-    IF v_status IS NOT NULL AND COALESCE(NULLIF(p->>'new_amount', ''), NULLIF(p->>'schedule_unit', ''), NULLIF(p->>'schedule_interval', ''), NULLIF(p->>'depot_execution_days', '')) IS NOT NULL THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'status_separately', 'reason', 'Nothing was changed. ' || CASE WHEN v_status = 'active' THEN 'Call again with only status active first; then change amount, rhythm or execution days in a second call with valid_from = first_due of that answer.' ELSE 'Change the status in a separate step: first amount, rhythm or execution days, then only status.' END);
+    IF v_status IS NOT NULL AND COALESCE(NULLIF(p->>'new_amount', ''), NULLIF(p->>'schedule_unit', ''), NULLIF(p->>'schedule_interval', ''), NULLIF(p->>'depot_execution_days', ''), NULLIF(p->>'schedule_day_of_month', '')) IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'status_separately', 'reason', 'Nothing was changed. ' || CASE WHEN v_status = 'active' THEN 'Call again with only status active first; then change amount, rhythm or execution days in a second call with valid_from = first_due of that answer. If the plan is paused and shall run again only from a later day: the other way round, first the change without status (it stays paused), then only status active with valid_from = that day.' ELSE 'Change the status in a separate step: first amount, rhythm or execution days, then only status.' END);
     END IF;
+    IF finance.fn_schedule_dom_reason(v_dom_in) IS NOT NULL AND v_dom_in IS NOT NULL THEN RETURN jsonb_build_object('ok', false, 'reason', finance.fn_schedule_dom_reason(v_dom_in)); END IF;
     -- Ende als Monat ("nach Maerz") -> letzter Tag dieses Monats; ohne Jahr (MM) das naechste Vorkommen ab dem laufenden
     -- Monat. Das Modell rechnet weder Monatsende noch Jahr. Ein Monat ausserhalb 1..12 faellt durch und wird invalid_date.
     IF COALESCE(p->>'valid_to', '') ~ '^(0?[1-9]|1[0-2])$' THEN
@@ -157,11 +159,14 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'asset_class tag must be lowercase letters/digits/underscore (e.g. sp500), got: ' || v_asset_cls);
     END IF;
 
+    v_resume := finance.fn_plan_restart_reject(v_rp.id, v_status, v_from, v_to IS NOT NULL OR COALESCE(v_amount::text, v_unit_new::text, v_interval_new::text, v_dom_in::text, v_cal_in) IS NOT NULL);
+    IF v_resume IS NOT NULL THEN RETURN v_resume; END IF;
+
     -- Kuenftiges Ende: alle Ablehnungen vor jedem Write (der Write folgt nach den orthogonalen UPDATEs)
     IF v_to IS NOT NULL THEN
-        IF v_amount IS NOT NULL OR v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL OR v_cal_in IS NOT NULL OR v_status IS NOT NULL THEN
+        IF v_amount IS NOT NULL OR v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL OR v_cal_in IS NOT NULL OR v_dom_in IS NOT NULL OR v_status IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'end_separately', 'reason',
-                'Set the end of the savings plan in a separate step: first change amount, rhythm or status, then call the tool again with only valid_to.');
+                'Set the end of the savings plan in a separate step: first change amount, rhythm, day or status, then call the tool again with only valid_to.');
         END IF;
         IF v_to <= core.fn_today() THEN
             RETURN jsonb_build_object('ok', false, 'code', 'end_not_future',
@@ -204,16 +209,19 @@ BEGIN
                         THEN (CASE WHEN cardinality(v_rp.schedule_days_of_month) >= 4 THEN 1 ELSE 2 END)::smallint
                         ELSE v_rp.schedule_interval END;
 
-    -- Ein neuer Betrag kann eine geplante Aenderung meinen: dann gilt ihr Tag (auch fuer effective, sonst laese der Write nach der Karte "heute")
-    IF v_amount IS NOT NULL AND v_unit_new IS NULL AND v_interval_new IS NULL AND v_cal_in IS NULL THEN
-        v_chg := finance.fn_change_planned_savings_plan(v_plan.id, NULLIF(p->>'valid_from', '')::date, v_amount);
-        v_from := COALESCE((v_chg->>'planned_from')::date, v_from);
-        IF v_chg->>'code' = 'no_change' AND COALESCE(NULLIF(p->>'notes', ''), NULLIF(p->>'beneficiary_person_id', ''), v_asset_cls) IS NOT NULL THEN
-            v_amount := NULL; v_chg := NULL;
-        ELSIF NOT (v_chg->>'ok')::boolean THEN
-            RETURN v_chg;
-        END IF;
+    -- Betrag oder Tag kann eine geplante Aenderung oder die noch nicht begonnene erste Zeile meinen: dann Korrektur an Ort und Stelle. Ihr Tag
+    -- gilt auch fuer effective, sonst laese der Write nach der Karte "heute"
+    v_chg := finance.fn_change_savings_plan_terms(v_plan.id, NULLIF(p->>'valid_from', '')::date, v_amount, v_unit_new, v_interval_new, v_dom_in, v_cal_in,
+                                                  v_user_unit, v_user_int);
+    v_from := COALESCE((v_chg->>'effective_from')::date, v_from);
+    IF v_chg->>'code' = 'no_change' AND COALESCE(NULLIF(p->>'notes', ''), NULLIF(p->>'beneficiary_person_id', ''), v_asset_cls) IS NOT NULL THEN
+        v_amount := NULL; v_unit_new := NULL; v_interval_new := NULL; v_dom_in := NULL; v_chg := NULL;
+    ELSIF (v_chg->>'ok')::boolean IS FALSE THEN
+        RETURN v_chg - 'effective_from';
+    ELSIF v_chg ? 'go' THEN   -- neuer Tag im laufenden Plan: teilen wie bei einem Kadenzwechsel
+        v_unit_new := v_user_unit; v_interval_new := v_user_int; v_chg := NULL;
     END IF;
+    v_chg := v_chg - 'effective_from';
 
     -- No-change: genannter Rhythmus/Betrag = gespeichert -> kein Split. Vor den Split-
     -- Vorbedingungen (sonst scheiterte der Aufruf schon am Stichtag und der Agent bot einen identischen Split an).
@@ -227,31 +235,21 @@ BEGIN
     v_cmp_int  := CASE WHEN v_cmp.schedule_days_of_month IS NOT NULL
                        THEN (CASE WHEN cardinality(v_cmp.schedule_days_of_month) >= 4 THEN 1 ELSE 2 END)::smallint
                        ELSE v_cmp.schedule_interval END;
-    IF (v_amount IS NOT NULL OR v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL) AND v_cal_in IS NULL AND v_chg IS NULL
+    IF (v_amount IS NOT NULL OR v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL) AND v_cal_in IS NULL AND v_chg IS NULL AND v_dom_in IS NULL
        AND v_cmp.id IS NOT NULL
        AND (v_amount IS NULL OR v_amount = abs(v_cmp.amount))
        AND COALESCE(v_unit_new, v_cmp_unit) = v_cmp_unit
        AND COALESCE(v_interval_new, v_cmp_int) = v_cmp_int THEN
         IF v_status IS NULL AND NULLIF(p->>'notes', '') IS NULL AND NULLIF(p->>'beneficiary_person_id', '') IS NULL
            AND v_asset_cls IS NULL THEN
-            v_label := finance.fn_schedule_label(v_cmp.schedule_unit, v_cmp.schedule_interval, v_cmp.schedule_day_of_month,
-                                                 v_cmp.schedule_days_of_month);
-            RETURN jsonb_build_object('ok', false, 'code', 'no_change',
-                'rhythm', v_label,
-                'amount_per_execution', abs(v_cmp.amount),
-                'monthly_amount', abs(v_cmp.monthly_equivalent),
-                'reason', 'Nothing to change: savings plan "' || v_plan.name || '" is already stored as ' || v_label
-                       || ' with ' || to_char(abs(v_cmp.amount), 'FM999999990D00') || ' '
-                       || (SELECT a.currency FROM finance.accounts a WHERE a.id = v_cmp.account_id)
-                       || ' per execution = ' || to_char(abs(v_cmp.monthly_equivalent), 'FM999999990D00')
-                       || ' per month. Tell the user it already runs that way; do not offer a change.');
+            RETURN finance.fn_savings_plan_no_change(v_plan.id, v_cmp.id);
         END IF;
         v_amount := NULL; v_unit_new := NULL; v_interval_new := NULL;
     END IF;
 
     -- Betrags- oder Kadenz-Aenderung loest den Validity-Split aus (nicht-genannte Felder
     -- uebernimmt der Split aus der alten Zeile -> eine reine Kadenz-Aenderung erhaelt den Betrag).
-    v_split := (v_amount IS NOT NULL) OR (v_unit_new IS NOT NULL) OR (v_interval_new IS NOT NULL) OR (v_cal_in IS NOT NULL);
+    v_split := (v_amount IS NOT NULL) OR (v_unit_new IS NOT NULL) OR (v_interval_new IS NOT NULL) OR (v_cal_in IS NOT NULL) OR (v_dom_in IS NOT NULL);
     IF v_cal_in IS NOT NULL AND v_unit_new IS NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'To correct the bank''s execution days, also pass the plan rhythm as the user names it '
@@ -279,51 +277,34 @@ BEGIN
         IF v_open_due IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'The savings plan still has an execution due on ' || v_open_due || ' at the old terms. '
-                       || 'Book that execution (book_savings_plan_execution) or skip it first, or choose an '
-                       || 'effective date on or before ' || v_open_due || '.',
+                       || 'Book that execution (book_savings_plan_execution) or skip it first'
+                       || CASE WHEN v_dom_in IS NULL AND v_open_due > v_rp.valid_from THEN ', or choose an effective date on or before ' || v_open_due ELSE '' END || '.',
                 'open_due_date', v_open_due);
         END IF;
         -- Kadenzwechsel: Rhythmus ueber den Depot-Kalender ableiten (wie fn_create_savings_plan); Stichtag = erste
         -- Ausfuehrung zu den neuen Bedingungen
-        IF v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL THEN
+        IF v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL OR v_dom_in IS NOT NULL THEN
             -- Nicht genannte Teile aus dem Nutzer-Rhythmus der alten Zeile (v_user_unit/v_user_int, oben)
             -- ("alle zwei Wochen" bei einem 2./9./16./23.-Plan wird so nie "alle zwei Monate").
-            v_sched := finance.fn_resolve_plan_schedule(v_plan.depot_id,
-                COALESCE(v_unit_new, v_user_unit), COALESCE(v_interval_new, v_user_int), NULL, v_from, v_cal_in);
+            v_sched := finance.fn_resolve_plan_day(v_plan.depot_id,
+                COALESCE(v_unit_new, v_user_unit), COALESCE(v_interval_new, v_user_int), v_dom_in, v_from, v_cal_in);
             IF (v_sched->>'ok')::boolean IS DISTINCT FROM true THEN
                 RETURN v_sched;
             END IF;
+            v_from         := (v_sched->>'first')::date;
             v_unit_new     := (v_sched->>'schedule_unit')::finance.schedule_unit;
             v_interval_new := (v_sched->>'schedule_interval')::smallint;
             v_dom          := (v_sched->>'schedule_day_of_month')::smallint;
             v_days         := COALESCE(finance.fn_jsonb_smallint_array(v_sched->'schedule_days_of_month'),
                                        '{}');   -- '{}' = Tage der alten Zeile leeren
             -- Reine Tag-Verlegung im Monatsrhythmus (Einzeltag -> anderer Einzeltag): jeder Monat behaelt genau eine
-            -- Ausfuehrung. Der Helfer fn_recurring_day_shift (derselbe wie bei set_recurring_payment) liefert den Wechsel-
-            -- punkt; die alte Zeile endet vor ihrer Ausfuehrung im Uebergangsmonat, die neue beginnt dort mit dem genannten Tag.
+            -- Ausfuehrung. Den Wechselpunkt liefert fn_recurring_day_shift (ueber fn_plan_day_shift); die alte Zeile endet vor ihrer
+            -- Ausfuehrung im Uebergangsmonat, die neue beginnt dort mit dem genannten Tag.
             IF v_dom IS NOT NULL AND cardinality(v_days) = 0 AND v_unit_new = 'month' AND v_rp.schedule_unit = 'month'
                AND v_rp.schedule_days_of_month IS NULL AND v_interval_new = v_rp.schedule_interval THEN
-                SELECT * INTO v_shift FROM finance.fn_recurring_day_shift(v_rp.id, date_trunc('month', v_from)::date, v_dom);
-                IF v_shift.start_date IS NOT NULL THEN
-                    v_pure := true;
-                    SELECT max(d) INTO v_last FROM (
-                        SELECT max(recurring_due_date) AS d FROM finance.transactions WHERE recurring_payment_id = v_rp.id
-                        UNION ALL
-                        SELECT max(due_date) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp.id
-                    ) x;
-                    IF v_shift.start_date <= v_rp.valid_from OR v_last >= v_shift.start_date THEN
-                        -- Alte Ausfuehrung des Uebergangsmonats schon gebucht/uebersprungen (oder der Plan beginnt in
-                        -- diesem Monat): beide Ausfuehrungen im selben Monat gaebe es dann doch -> der neue Tag gilt ab dem
-                        -- Folgemonat. Korrigierbare Ablehnung, keine stille Doppelung.
-                        RETURN jsonb_build_object('ok', false, 'code', 'day_shift_booked',
-                            'reason', 'The execution of this month at the old day is already booked, skipped or is the first one '
-                                   || 'of the plan, so the new day cannot apply in the same month without a second execution. '
-                                   || 'Choose the first execution in the next month as effective date.',
-                            'first_free_date', finance.fn_schedule_first_occurrence(
-                                (date_trunc('month', GREATEST(v_last, v_shift.start_date)) + interval '1 month')::date,
-                                1, 'month', v_dom, NULL));
-                    END IF;
-                END IF;
+                v_shift := finance.fn_plan_day_shift(v_rp.id, v_from, v_dom);
+                IF NOT (v_shift->>'ok')::boolean THEN RETURN v_shift; END IF;
+                v_pure := (v_shift->>'pure')::boolean;
             END IF;
         END IF;
     END IF;
@@ -350,10 +331,14 @@ BEGIN
     END IF;
 
     -- Wieder aktiv vor den uebrigen UPDATEs: beide Helfer schreiben bei einer Ablehnung nichts, der Rest bleibt so auch ungeschrieben.
-    IF v_status = 'active' THEN
-        v_reopened := finance.fn_recurring_chain_ended(v_rp.id, v_from);
-        v_resume := CASE WHEN v_reopened THEN finance.fn_resume_owned_chain(v_rp.id, false, v_from)
-                         ELSE finance.fn_resume_plan_chain(v_rp.id, v_plan.status <> 'active') END;
+    IF v_status = 'paused' THEN
+        v_resume := finance.fn_plan_pause_reject(v_rp.id, v_from);
+        IF v_resume IS NOT NULL THEN RETURN v_resume; END IF;
+        PERFORM finance.fn_delete_planned_change(finance.fn_plan_restart_pending(v_rp.id));   -- ein eingetragener Neustart faellt mit der Pause weg
+        SELECT recurring_payment_id INTO v_plan.recurring_payment_id FROM finance.savings_plans WHERE id = v_plan.id;
+    ELSIF v_status = 'active' THEN
+        v_reopened := finance.fn_recurring_chain_ended(v_rp.id, v_from) OR v_from > core.fn_today() OR finance.fn_plan_restart_pending(v_rp.id) IS NOT NULL;
+        v_resume := CASE WHEN v_reopened THEN finance.fn_resume_plan_from(v_rp.id, v_from) ELSE finance.fn_resume_plan_chain(v_rp.id, v_plan.status <> 'active') END;
         IF (v_resume->>'ok')::boolean IS DISTINCT FROM true THEN RETURN v_resume; END IF;
     END IF;
 
@@ -419,6 +404,8 @@ BEGIN
             'schedule_interval',    v_cmp.schedule_interval,
             'monthly_amount',       abs(v_cmp.monthly_equivalent),
             'schedule_days',        array_to_string(v_cmp.schedule_days_of_month, ', '))
+            || CASE WHEN v_dom_in IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object('first_due', finance.fn_recurring_first_due(v_new_rp_id),
+                                                                    'last_execution', finance.fn_recurring_last_due(v_new_rp_id))) ELSE '{}'::jsonb END
             -- kuenftiger Stichtag: der neue Betrag ist im Post-State noch nicht aktiv -> kein Fold (der Cron faengt es)
             || CASE WHEN v_from <= CURRENT_DATE THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END,
             -- Bank-Hinweis als letzte Kartenzeile
@@ -440,6 +427,9 @@ BEGIN
                 'previous_rp_id',       (v_resume->>'previous_id')::int,
                 'split',                false,
                 'reopened',             true)
+                -- laeuft er bis dahin noch bis zu einem Ende, gehoert dessen letzte Ausfuehrung dazu, sonst fehlt die Pause auf der Karte
+                || CASE WHEN v_from > core.fn_today() THEN jsonb_strip_nulls(jsonb_build_object('resumes_on', finance.fn_recurring_next_open(v_rp.id, v_from), 'last_execution',
+                       (SELECT max(o.due_date) FROM finance.fn_recurring_due_open(core.fn_today(), v_from - 1) o WHERE o.recurring_payment_id = v_rp.predecessor_id))) ELSE '{}'::jsonb END
                 -- Neustart im Fenster zaehlt sofort in der Monatsrechnung -> Hinweis sofort wie beim Anlegen, spaeter der Cron
                 || CASE WHEN finance.fn_recurring_starts_within_cycle(v_from, v_rp.schedule_interval, v_rp.schedule_unit, CURRENT_DATE)
                         THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END,
@@ -465,7 +455,9 @@ BEGIN
             'recurring_payment_id', v_plan.recurring_payment_id,
             'split',                false)
             -- nur ein Status-Wechsel aendert die laufende Sparrate; reine Notiz-/Anlageklasse-/Person-Edits falten nichts
-            || CASE WHEN v_status IS NOT NULL THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END,
+            || CASE WHEN v_status IS NOT NULL THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END
+            -- wieder aktiv mit einem gesetzten Ende: Es bleibt, die letzte Ausfuehrung steht auf der Karte
+            || CASE WHEN v_status = 'active' THEN jsonb_strip_nulls(jsonb_build_object('last_execution', finance.fn_recurring_last_due(v_rp.id))) ELSE '{}'::jsonb END,
             -- Spar-Deckung + Bank-Hinweis (letzte Zeile) nur bei einem echten Status-Wechsel (derselbe Status + Notiz ist
             -- ein Notiz-Edit; Notiz/Anlageklasse/Person aendern beim Broker nichts)
             CASE WHEN v_status IS NOT NULL AND (v_status IS DISTINCT FROM v_plan.status OR (v_resume->>'resumed')::int > 0)

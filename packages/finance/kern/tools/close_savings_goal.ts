@@ -2,7 +2,7 @@ import { defineWriteTool, withCard } from '../../../../provisioning/kern/src/typ
 import { dbLines, eur, lines, text } from '../lib/card_lines.ts';
 import { refuse } from '../lib/resolve.ts';
 
-interface Goal { target_amount: string | null; target_date: string | null; status: string; reserve: string }
+interface Goal { hit_count: number; target_amount: string | null; target_date: string | null; status: string | null; reserve: string }
 
 export default defineWriteTool({
   description: 'Close a savings goal with a clear OUTCOME (reached is not the same as spent). outcome="completed" = the reserve was SPENT (e.g. the car was bought) and the goal is fulfilled; this is only allowed when the reserve is ~0 (already withdrawn) - otherwise it returns ok:false asking you to withdraw/spend first (set force=true only if the user explicitly confirms closing despite a remaining balance). outcome="cancelled" (the default) = the goal is abandoned; its allocations are freed (the tagged bookings are untagged so the money becomes reassignable, the depot reserve is released, history is kept) - offer to reassign the freed amount to another goal. Smart-close: a goal with NO booked movements is Hard-DELETEd; movements exist -> Soft-Close. The holdings/shares ALWAYS stay (only the goal allocation is released). To only stop contributions while keeping a reached goal full, use tool_set_savings_goal with stop_funders. Call this tool directly - it shows an approve/decline summary first. Required: savings_goal_name. Optional: outcome, force.',
@@ -14,11 +14,12 @@ export default defineWriteTool({
   action: 'the close_savings_goal action',
   write: { fn: 'finance.fn_close_savings_goal', role: 'finance_rw' },
   async params({ savings_goal_name, outcome, force }, ctx) {
-    const goal = await ctx.db.as('finance_rw').one<Goal>(
-      `SELECT g.target_amount, g.target_date::text AS target_date, g.status::text AS status,
+    // Dieselbe Auflösung wie in der fn: das laufende Ziel vor einem alten gleichen Namens. Mehrere Treffer lehnt erst der Probelauf ab, mit den Kandidaten.
+    const goal = (await ctx.db.as('finance_rw').one<Goal>(
+      `SELECT r.hit_count, g.target_amount, g.target_date::text AS target_date, g.status::text AS status,
               COALESCE((SELECT current_amount FROM finance.savings_goal_progress p WHERE p.id = g.id), 0) AS reserve
-         FROM finance.savings_goals g WHERE g.name ILIKE $1 LIMIT 1`, [savings_goal_name]);
-    return goal ? withCard({ savings_goal_name, outcome, force }, goal)
+         FROM finance.fn_resolve_savings_goal($1, NULL) r LEFT JOIN finance.savings_goals g ON g.id = r.id`, [savings_goal_name]))!;
+    return goal.hit_count ? withCard({ savings_goal_name, outcome, force }, goal)
       : refuse(`No savings goal named '${savings_goal_name}' exists. List them via postgres_select on finance.savings_goal_progress and ask the user which one is meant.`);
   },
   card(p, preview, goal) {

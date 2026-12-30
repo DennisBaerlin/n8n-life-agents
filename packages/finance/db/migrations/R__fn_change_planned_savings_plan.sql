@@ -34,11 +34,23 @@ BEGIN
                    || to_char(abs(v_cur.amount), 'FM999999990D00') || ' per execution. Tell the user so; do not offer a change.');
     END IF;
     v_res := finance.fn_change_owned_terms(v_plan.recurring_payment_id, p_eff, sign(v_cur.amount) * p_amount, NULL, NULL, NULL);
-    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
-        RETURN v_res || jsonb_build_object('reason', replace(v_res->>'reason', 'effective_from', 'valid_from'));
+    RETURN finance.fn_plan_correction_answer(v_res, (v_tgt->>'eff')::date, abs(v_cur.amount));
+END;
+$$;
+
+-- ============================================================
+-- fn_plan_correction_answer (READ HELPER, IMMUTABLE) -- Rueckgabe einer an Ort und Stelle korrigierten Sparplan-Rate
+--   Eingabe: p_res (Rueckgabe von fn_change_owned_terms oder fn_change_owned_recurring), p_planned_from (ab wann die Korrektur gilt),
+--   p_previous (Betrag davor, positiv). Rueckgabe: {ok:true, recurring_payment_id, planned_from, previous_amount, earlier_planned?,
+--   later_planned?, card_lines?}; eine Ablehnung unveraendert, nur mit dem Feldnamen des Sparplan-Werkzeugs (valid_from) im Grund.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_plan_correction_answer(p_res jsonb, p_planned_from date, p_previous numeric)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    IF (p_res->>'ok')::boolean IS DISTINCT FROM true THEN
+        RETURN p_res || jsonb_build_object('reason', replace(p_res->>'reason', 'effective_from', 'valid_from'));
     END IF;
-    RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'recurring_payment_id', v_res->'recurring_payment_id', 'planned_from', v_tgt->'eff',
-        'previous_amount', abs(v_cur.amount), 'earlier_planned', v_res->'earlier_planned', 'later_planned', v_res->'later_planned',
-        'card_lines', v_res->'card_lines'));
+    RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'recurring_payment_id', p_res->'recurring_payment_id', 'planned_from', p_planned_from,
+        'previous_amount', p_previous, 'earlier_planned', p_res->'earlier_planned', 'later_planned', p_res->'later_planned', 'card_lines', p_res->'card_lines'));
 END;
 $$;

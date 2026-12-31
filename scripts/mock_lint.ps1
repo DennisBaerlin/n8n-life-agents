@@ -67,8 +67,8 @@ function Get-CaseExpected([object]$Case) {
     return $null
 }
 
-# Orchestrator-Routen-Name -> sanitisierter Tool-Function-Name, wie der Dienst ihn dem Modell anbietet
-# (Call 'agent.finance' -> Call_agent_finance_, mit Unterstrich am Ende). Quelle: scripts/CLAUDE.md *Mock-LLM*.
+# Orchestrator-Routen-Name -> Tool-Name, wie ihn die Szenarien schreiben (Call_agent_finance_, mit Unterstrich am Ende). Der Dienst bietet
+# ihn ohne an, tests/mock_llm/server.js gleicht das ab.
 function ConvertTo-RouteCall([string]$Route) { "Call_agent_${Route}_" }
 
 # C2: was ein Fall als Nutzer-Nachricht schickt. Gespraechsfaelle (conversation_test) schicken je Runde text bzw. caption;

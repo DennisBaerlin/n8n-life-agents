@@ -254,7 +254,7 @@ _ensure_ingress_id_key() {
   ok "Eingangs-Schlüssel erzeugt (core.env) — die Adresse der Übersicht ist je Installation geheim."
 }
 
-# Geheimnis des Dienstes kern: Nur v0.67.0 verlangt es noch beim Start, also fuer den Rueckweg. Einmal erzeugen, nie rotieren.
+# KERN_SECRET: Der Dienst selbst liest es nicht, erst v0.67.0 nach einem Rueckweg. install_kern.sh und doctor bestehen darum darauf. Einmal erzeugen, nie rotieren.
 _ensure_kern_secret() {
   if [ -z "$(read_env_value "$N8N_OWNER_ENV_FILE" KERN_SECRET || true)" ]; then
     env_upsert "$N8N_OWNER_ENV_FILE" KERN_SECRET "$(rand_hex 32)"

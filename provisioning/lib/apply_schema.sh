@@ -30,9 +30,12 @@ DB_SUPERUSER="postgres"
 # das Release, das alle diese Dateien noch enthielt.
 LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
 LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
-# Zweiter Pflicht-Zwischenstand: Diese Version holt offene Karten, Zeitplaene und Kosten aus n8n; danach baut es niemand mehr nach. Ihre Vorab-Fassung
-# kann es auch.
-LA_TAKEOVER_RELEASE='v0.66.0'; LA_TAKEOVER_FROM='v0.66.0-rc.1'
+# Weitere Pflicht-Zwischenversionen, aelteste zuerst: <zwischenversion>:<ab hier erfuellt>. Die erste holt offene Karten, Zeitplaene und Kosten aus n8n; danach
+# baut es niemand mehr nach. v0.66.1 behebt Fehler von v0.66.0, die Vorab-Fassung uebernahm schon.
+LA_STEP_RELEASES='v0.66.1:v0.66.0-rc.1'
+
+# shellcheck source=update_step.sh
+. "$(dirname "${BASH_SOURCE[0]}")/update_step.sh"
 
 # schema_baseline_missing -> installierte Pakete (Leerzeichen-Liste) mit einem Ledger-Eintrag UNTER ihrer Baseline, aber ohne
 #   den Baseline-Eintrag selbst; leer = alles gut, '?' = Stand nicht bestimmbar. Nur unter der Baseline zaehlt: eine frische
@@ -61,16 +64,18 @@ schema_baseline_missing() {
 #   ist oder eine Uebernahme aus n8n offen blieb (Vermerk kern-takeover.<paket>, install_kern.sh); dann ist es nie eine aeltere als die
 #   eingespielte. Frisch (keine VERSION) und dev (nicht vergleichbar) ohne Vermerk laufen durch.
 takeover_step_release() {
-  local have f pkgs
+  local have f pkgs step takeover="${LA_STEP_RELEASES%%:*}"
   have="$(cat "$(lifeagents_version_marker)" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
-  [ "$(release_cmp "$have" "$LA_TAKEOVER_FROM" 2>/dev/null || true)" != -1 ] || { printf '%s' "$LA_TAKEOVER_RELEASE"; return 0; }
+  for step in $LA_STEP_RELEASES; do
+    [ "$(release_cmp "$have" "${step#*:}" 2>/dev/null || true)" != -1 ] || { printf '%s' "${step%%:*}"; return 0; }
+  done
   for f in "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"/kern-takeover.*; do
     [ -e "$f" ] || continue
     installed_needs_n8n || continue
     # Der Zwischenschritt uebernimmt nur Installiertes; der Vermerk eines entfernten Pakets hielte sonst jedes Update fuer immer an.
     ! pkgs="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "${N8N_DB_NAME:-n8n}" -c 'SELECT package FROM core.package_registry' 2>/dev/null)" \
       || grep -qxF "${f##*.}" <<<"$pkgs" || continue
-    if [ "$(release_cmp "$have" "$LA_TAKEOVER_RELEASE" 2>/dev/null || true)" = 1 ]; then printf '%s' "$have"; else printf '%s' "$LA_TAKEOVER_RELEASE"; fi
+    if [ "$(release_cmp "$have" "$takeover" 2>/dev/null || true)" = 1 ]; then printf '%s' "$have"; else printf '%s' "$takeover"; fi
     return 0
   done
   return 1
@@ -82,11 +87,16 @@ takeover_step_release() {
 #   db, denn ein neuer Versuch kann helfen, und der Satz raet dazu. Nach einem master-Wechsel laeuft schon das neue Abbild; dieser
 #   Lauf hat trotzdem nichts geaendert (ein offenes frueheres Update schon: result_untouched), und VERSION nennt den alten Stand,
 #   darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
+#   Meist geht der Zwischenschritt von selbst (update_step.sh step_park): Dann endet der Lauf hier mit 0. Hat er aufgegeben oder kam der Auftrag mit einem
+#   Rueckweg zurueck, ist der Grund unknown: Ein neuer Auftrag beginnt von vorn, der Knopf dafuer muss in der Meldung stehen.
 #   Test: tests/mock_runtime/cases.sh (BL.*).
 schema_baseline_guard() {
-  local miss cli step="$LA_SCHEMA_BASELINE_RELEASE" run='Dein Assistent läuft weiter. '
+  local miss cli step="$LA_SCHEMA_BASELINE_RELEASE" run='Dein Assistent läuft weiter. ' why=master_image
   miss="$(schema_baseline_missing)"
-  [ -n "$miss" ] || step="$(takeover_step_release)" || return 0
+  [ -n "$miss" ] || step="$(takeover_step_release)" || { step_done; return 0; }
+  if [ "$miss" != '?' ]; then
+    if step_park "$step"; then exit 0; elif [ "$?" -eq 2 ]; then why=unknown; fi
+  fi
   ! upgrade_open_backup >/dev/null || run=''   # halb umgebaut: ob er noch ganz laeuft, ist offen
   result_untouched; cli="$(rt_master_cli_hint tty)"
   if [ "$miss" = '?' ]; then
@@ -95,7 +105,7 @@ schema_baseline_guard() {
   fi
   log "Zwischenschritt noetig: ${step} (Datenbank-Grundstand fehlt fuer: ${miss:-nichts}, Baseline ${LA_SCHEMA_BASELINE})."
   result_set step "$step"   # fuer _tell_unchanged
-  die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
+  die_because "$why" "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
 }
 
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,

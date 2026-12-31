@@ -72,7 +72,7 @@ chmod +x "$W/rwbin/docker"
 
 cat > "$RWT/stubs.sh" <<'STUB'
 SWAP_DIR="$RW/swap"; SWAP_STATE="$RW/swap/state"; UPGRADE_STATE_DIR="$RW/state"; UPGRADE_MARKER="$RW/state/upgrade.pending"
-UPGRADE_BACKUP_DIR="$RW/bk"; RB_NOTE="$RW/state/rollback.pending"; UPDATE_TICK_STATE="$RW/state/tick"; N8N_DB_NAME=n8n; LA_COMPOSE_FILE="$RW/compose.yml"
+UPGRADE_BACKUP_DIR="$RW/bk"; RB_NOTE="$RW/state/rollback.pending"; UPDATE_TICK_STATE="$RW/state/tick"; UPDATE_STEP_STATE="$RW/state/update-step.state"; N8N_DB_NAME=n8n; LA_COMPOSE_FILE="$RW/compose.yml"
 lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }
 eval "$(declare -f schema_baseline_guard | sed '1s/schema_baseline_guard/_rw_sperre/')"
 for f in require_root update_lock_acquire load_install_env schema_baseline_guard reach_prepare apply_db_timezone _ask_initial_packages \

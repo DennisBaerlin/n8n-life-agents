@@ -300,6 +300,16 @@ _ur_code_reason() {
   esac
 }
 
+# _ur_latest — fragt GitHub nach der neuesten Version: UR_LATEST (leer = keine Antwort oder keine Angabe), UR_CODE (HTTP), UR_REASON (reason_code
+#   dazu). Ueber Variablen, weil der Aufrufer alle drei braucht.
+_ur_latest() {
+  local work; work="$(mktemp -d)"; UR_LATEST=''
+  UR_CODE="$(_gh_http 'application/vnd.github+json' "${PROVISION_GH_API}/repos/${PROVISION_REPO_SLUG}/releases/latest" "$work/latest.json" 30)"
+  case "$UR_CODE" in 2??) UR_LATEST="$(jq -r '.tag_name // empty' "$work/latest.json" 2>/dev/null || true)" ;; esac
+  UR_REASON="$(_ur_code_reason "$UR_CODE" "$work/latest.json.hdr")"
+  rm -rf -- "$work"
+}
+
 # _ur_outcome <decided|undecided> — meldet dem Tick (UPDATE_CHECK_OUTCOME_FILE, nur dort gesetzt), ob der Check eine Entscheidung
 #   getroffen hat (Karte gesendet, aktuell, schon gemeldet, nicht zustaendig) oder nichts ausrichten konnte (Sperre, Netz, DB,
 #   Karte nicht gesendet, ausserhalb des Erinnerungs-Fensters). Nur im ersten Fall gilt das volle Pruefintervall.
@@ -409,7 +419,7 @@ _ur_last_error() {
 # _ur_run_one <id> <tag> <kind> <installed> — einen uebernommenen Auftrag pruefen, ausfuehren, abschliessen, melden.
 _ur_run_one() {
   local id="$1" tag="$2" kind="$3" installed="$4"
-  local cmp work code latest log rf rc
+  local cmp latest log rf rc
 
   if ! _ur_is_tag "$tag"; then
     _ur_finish "$id" failed preflight unknown false "Ungültiges Tag im Auftrag."; _ur_reports_flush; return 0
@@ -423,14 +433,8 @@ _ur_run_one() {
     _ur_finish "$id" already_current; _ur_reports_flush; return 0
   fi
 
-  work="$(mktemp -d)"
-  code="$(_gh_http 'application/vnd.github+json' "${PROVISION_GH_API}/repos/${PROVISION_REPO_SLUG}/releases/latest" "$work/latest.json" 30)"
-  case "$code" in
-    2??) latest="$(jq -r '.tag_name // empty' "$work/latest.json" 2>/dev/null || true)" ;;
-    *)   _ur_finish "$id" failed download "$(_ur_code_reason "$code" "$work/latest.json.hdr")" false "GitHub: HTTP ${code}"
-         rm -rf -- "$work"; _ur_reports_flush; return 0 ;;
-  esac
-  rm -rf -- "$work"
+  _ur_latest; latest="$UR_LATEST"
+  case "$UR_CODE" in 2??) ;; *) _ur_finish "$id" failed download "$UR_REASON" false "GitHub: HTTP ${UR_CODE}"; _ur_reports_flush; return 0 ;; esac
   if [ "$latest" != "$tag" ]; then
     case "$(_ur_semver_cmp "$latest" "$tag")" in
       1) _ur_finish "$id" superseded '' '' null '' "latest=${latest}"; _ur_reports_flush

@@ -266,7 +266,7 @@ try {
     $tarExe = if ($env:SystemRoot -and (Test-Path (Join-Path $env:SystemRoot 'System32\tar.exe'))) { Join-Path $env:SystemRoot 'System32\tar.exe' } else { 'tar' }
     foreach ($src in @(@{ Tag = $FromTag; Dir = $oldDir }) + @(if ($BelowTag) { @{ Tag = $BelowTag; Dir = $belowDir } })) {
         $tar = Join-Path $stage "$(Split-Path $src.Dir -Leaf).tar"
-        $r = Invoke-Native git @('-C', $RepoRoot, 'archive', '-o', $tar, $src.Tag, 'packages', 'provisioning/lib/apply_schema.sh')
+        $r = Invoke-Native git @('-C', $RepoRoot, 'archive', '-o', $tar, $src.Tag, 'packages', 'provisioning/lib')
         if ($r.Code -ne 0) { throw "git archive $($src.Tag) fehlgeschlagen: $($r.Output -join "`n")" }
         New-Item -ItemType Directory -Path $src.Dir | Out-Null
         $r = Invoke-Native $tarExe @('-xf', $tar, '-C', $src.Dir)
@@ -281,9 +281,8 @@ try {
             $mf = Join-Path $pkg.FullName 'manifest.json'
             if (Test-Path $mf) { Copy-Item $mf $t }
         }
-        New-Item -ItemType Directory -Path (Join-Path $d 'provisioning\lib') -Force | Out-Null
-        Copy-Item (Join-Path $RepoRoot 'provisioning\lib\apply_schema.sh') (Join-Path $d 'provisioning\lib')
-        Copy-Item (Join-Path $RepoRoot 'provisioning\lib\schema_baseline_missing.sql') (Join-Path $d 'provisioning\lib')
+        New-Item -ItemType Directory -Path (Join-Path $d 'provisioning') -Force | Out-Null
+        Copy-Item (Join-Path $RepoRoot 'provisioning\lib') (Join-Path $d 'provisioning') -Recurse   # ganz: apply_schema.sh laedt daraus nach
     }
     # Selbstprobe: die hoechste V-Nummer zuletzt, damit keine spaetere Migration desselben Pakets auf ihr aufbaut.
     $probe = Get-ChildItem (Join-Path $newDir 'packages') -Recurse -File -Filter 'V*.sql' | ForEach-Object {

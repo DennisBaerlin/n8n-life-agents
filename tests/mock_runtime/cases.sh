@@ -20,8 +20,8 @@
 #   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
 #   RA Rueckweg, an jeder Stelle einmal abgebrochen; eigene Datei rollback_abort_cases.sh.
 #   RK Dienst kern bei Rueckweg, Update, Koppeln und Purge; eigene Datei kern_rollback_cases.sh, laeuft mit RW und RA.
-#   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
-#      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
+#   SU Linux-Einrichter provisioning/setup.sh; eigene Datei setup_cases.sh.
+#   US Pflicht-Zwischenversion geht von selbst; eigene Datei update_step_cases.sh.
 #   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, offene Sperre, stiller Abbruch unter pipefail);
 #      eigene Datei shell_trap_cases.sh.
 # Braucht kein n8n, kein Docker und kein Netz.
@@ -2774,8 +2774,8 @@ eq BL.ledger-unbekannt-bricht-ab '1|failed|db|false|unlesbar|' "$(bl_guard 1 '?'
 eq BL.offenes-update-abfrage-fehler '1|failed|db|true|unlesbar|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 FAIL)"
 eq BL.offenes-update-zu-alt '1|failed|master_image|true|satz|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 'core finance')"
 eq BL.offenes-update-verspricht-nichts 0 "$(grep -c 'läuft weiter' "$W/bl.err")"
-# Der zweite Pflicht-Zwischenschritt: Erst v0.66.0 holt offene Karten und Zeitplaene aus n8n. Aelter, oder ein Vermerk kern-takeover.<paket> liegt
-# noch da: Abbruch vor jeder Aenderung, kein Dienst wird angefasst.
+# Der zweite Pflicht-Zwischenschritt (LA_STEP_RELEASES): zu alt, oder ein Vermerk kern-takeover.<paket> liegt noch da. Ohne geerbte Sperre haelt
+# der Lauf vor jeder Aenderung an; von selbst: US.*.
 bl_schritt() (   # bl_schritt <VERSION|-> [vermerk|offen] [baum alt|neu] [stand des Pakets im Vermerk, - = entfernt, FEHLER = nicht lesbar] -> <rc>|<grund>|<changed>|<genannte version>|<docker-aufrufe, die etwas aendern>
   local d="$W/bls" rc=0; rm -rf "$d"; mkdir -p "$d/lib/provisioning/compose" "$d/state"; cp "$W/nn.${3:-alt}" "$d/lib/provisioning/compose/compose.yml"; : > "$STUB_LOG"
   [ "$1" = - ] || echo "$1" > "$d/lib/VERSION"
@@ -2786,16 +2786,17 @@ bl_schritt() (   # bl_schritt <VERSION|-> [vermerk|offen] [baum alt|neu] [stand 
   printf '%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$d/erg" reason_code)" "$(read_env_value "$d/erg" changed)" \
     "$(sed -nE 's/.*„docker exec -it la-x-master lifeagents update --version ([^“]+)“.*/\1/p' "$W/bls.err")" "$(grep -cE '\|(up|start|stop|restart|down)\|' "$STUB_LOG")"
 )
-eq BL.schritt-aeltere-haelt-an '1|master_image|false|v0.66.0|0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.65.0) $(bl_schritt v0.64.0)"
-eq BL.schritt-satz 'Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „docker exec -it la-x-master lifeagents update --version v0.66.0“ ein und starte das Update danach erneut.' "$(grep -o 'Das Update wurde.*' "$W/bls.err")"
+eq BL.schritt-aeltere-haelt-an '1|master_image|false|v0.66.1|0 1|master_image|false|v0.66.1|0' "$(bl_schritt v0.65.0) $(bl_schritt v0.64.0)"
+eq BL.schritt-satz 'Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „docker exec -it la-x-master lifeagents update --version v0.66.1“ ein und starte das Update danach erneut.' "$(grep -o 'Das Update wurde.*' "$W/bls.err")"
 eq BL.schritt-fertig-laeuft-durch '0||||0 0||||0 0||||0' "$(bl_schritt v0.66.0-rc.1) $(bl_schritt v0.66.0) $(bl_schritt v0.66.1)"
-eq BL.schritt-vermerk-haelt-an '1|master_image|false|v0.66.0|0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.66.0-rc.1 vermerk) $(bl_schritt v0.66.0 vermerk)"
-eq BL.schritt-vermerk-nie-rueckwaerts '1|master_image|false|v0.66.1|0' "$(bl_schritt v0.66.1 vermerk)"
+eq BL.schritt-vermerk-haelt-an '1|master_image|false|v0.66.1|0 1|master_image|false|v0.66.1|0' "$(bl_schritt v0.66.0-rc.1 vermerk) $(bl_schritt v0.66.0 vermerk)"
+eq BL.schritt-vermerk-nie-rueckwaerts '1|master_image|false|v0.66.2|0' "$(bl_schritt v0.66.2 vermerk)"
 # Den Vermerk eines entfernten Pakets raeumt auch der Zwischenschritt nicht weg: Er hielte jedes Update fuer immer an.
-eq BL.schritt-vermerk-entferntes-paket '0||||0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.66.0 vermerk alt -) $(bl_schritt v0.66.0 vermerk alt FEHLER)"
+eq BL.schritt-vermerk-entferntes-paket '0||||0 1|master_image|false|v0.66.1|0' "$(bl_schritt v0.66.0 vermerk alt -) $(bl_schritt v0.66.0 vermerk alt FEHLER)"
 eq BL.schritt-frisch-und-entwickler '0||||0 0||||0' "$(bl_schritt -) $(bl_schritt dev-0123abc)"
 eq BL.schritt-schon-ohne-n8n '0||||0' "$(bl_schritt v0.67.0 vermerk neu)"
-eq BL.schritt-offenes-update '1|master_image|true|v0.66.0|0' "$(bl_schritt v0.65.0 offen)"
+eq BL.schritt-offenes-update '1|master_image|true|v0.66.1|0' "$(bl_schritt v0.65.0 offen)"
+. "$(dirname "${BASH_SOURCE[0]}")/update_step_cases.sh"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.
@@ -3056,7 +3057,6 @@ rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 
 # ---------------------------------------------------------------------------- PD: Korrektur-Ordner der n8n-Korrekturen (Verbund)
 . "$(dirname "${BASH_SOURCE[0]}")/patch_dir_cases.sh"
-
 
 # ---------------------------------------------------------------------------- SU: Linux-Einrichter (setup.sh)
 . "$(dirname "${BASH_SOURCE[0]}")/setup_cases.sh"

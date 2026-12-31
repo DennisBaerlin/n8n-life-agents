@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.llm_incidents + agent.llm_held_messages — Pause der KI (Anbieter sperrt oder ist gestoert)
--- Zweck:   Ein Vorfall je Pause: der Gateway sortiert Anbieter-Fehler in feste Codes (/__llm_status), der Fehlerweg der
---          Workflows meldet sie ueber core.fn_llm_incident_note. Die Zeile traegt, was die Texte und die Nachschau brauchen
+-- Zweck:   Ein Vorfall je Pause: der Dienst sortiert Anbieter-Fehler in feste Codes und
+--          meldet sie ueber core.fn_llm_incident_note. Die Zeile traegt, was die Texte und die Nachschau brauchen
 --          (Art, Datum des Anbieters, Owner-Wahl, naechste Probe). Nachrichten, die in der Pause kamen, liegen in
 --          agent.llm_held_messages, bis die Person sie nach der Erholung per Knopf beantworten laesst oder verwirft.
 -- Muster:  PagerDuty dedup_key / Alertmanager-Gruppe: hoechstens ein offener Vorfall, Entwarnung schliesst ihn.

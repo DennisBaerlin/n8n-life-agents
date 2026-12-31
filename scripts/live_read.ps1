@@ -2,19 +2,15 @@
 # live_read.ps1 -- lesender Zugang der Routinen zum Produktiv-System (Docker-Verbund).
 # Der Skill ruft dieses Skript statt eines eigenen ssh-Rezepts; vor jedem Lauf prueft es, dass der Container <projekt>-master
 # laeuft. Zugang: LIVE_INSTANCE_HOST/_USER/_SSH_KEY aus der .env des Haupt-Checkouts, nie DEV_INSTANCE_*.
-# Nur lesend: das SQL laeuft in einer Sitzung mit default_transaction_read_only = on, die Mitschrift per GET.
+# Nur lesend: das SQL laeuft in einer Sitzung mit default_transaction_read_only = on.
 # Usage:
 #   .\scripts\live_read.ps1 -Runtime                      # gibt 'compose' aus, sonst Exit 1 mit Grund
 #   .\scripts\live_read.ps1 -SqlFile <datei.sql>          # SQL lesend; unausgerichtete Zeilen, Spalten per Tab
-#   .\scripts\live_read.ps1 -Usage [-After <id>] [-Limit n]   # Gateway-Mitschrift (/__usage), rohes JSON
 #   Test statt Produktiv-System: -Local [-Project <name>] (lokaler Test-Verbund)
-# Exit-Code: 0 = ok; 1 = Zugang fehlt, Quelle nicht lesbar oder nicht genau eines von -Runtime/-SqlFile/-Usage angegeben.
+# Exit-Code: 0 = ok; 1 = Zugang fehlt, Quelle nicht lesbar oder nicht genau eines von -Runtime/-SqlFile angegeben.
 param(
     [switch]$Runtime,
     [string]$SqlFile,
-    [switch]$Usage,
-    [string]$After = '',
-    [int]$Limit = 5000,
     [switch]$Local,
     [string]$Project = 'lifeagents'
 )
@@ -23,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib\live_read.ps1')
 $u8 = New-Object System.Text.UTF8Encoding($false)
 
-if ((@([bool]$Runtime, [bool]$SqlFile, [bool]$Usage) | Where-Object { $_ }).Count -ne 1) { Write-Host 'Genau eines von -Runtime, -SqlFile, -Usage angeben.' -ForegroundColor Red; exit 1 }
+if ([bool]$Runtime -eq [bool]$SqlFile) { Write-Host 'Genau eines von -Runtime, -SqlFile angeben.' -ForegroundColor Red; exit 1 }
 if ($Local) { $t = New-LiveTarget 'local' $Project }
 else {
     $main = Split-Path ([string](& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)) -Parent
@@ -33,11 +29,10 @@ else {
 }
 try {
     if ($Runtime) { Get-LiveRuntime $t; exit 0 }
-    if ($SqlFile) { $r = Invoke-LiveSql $t ([System.IO.File]::ReadAllText((Resolve-Path $SqlFile).Path, $u8)) }
-    else { $r = Invoke-LiveUsage $t $After $Limit }
+    $r = Invoke-LiveSql $t ([System.IO.File]::ReadAllText((Resolve-Path $SqlFile).Path, $u8))
 } catch { Write-Host "Quelle nicht lesbar: $($_.Exception.Message)" -ForegroundColor Red; exit 1 }
 if ($r.Rc -ne 0) {
-    $why = ''; if ($r.PSObject.Properties['ErrorText'] -and $r.ErrorText) { $why = ": $($r.ErrorText)" }
+    $why = ''; if ($r.ErrorText) { $why = ": $($r.ErrorText)" }
     Write-Host "Quelle nicht lesbar (Exit $($r.Rc), Laufzeit $($r.Runtime))$why." -ForegroundColor Red; exit 1
 }
 $r.Lines

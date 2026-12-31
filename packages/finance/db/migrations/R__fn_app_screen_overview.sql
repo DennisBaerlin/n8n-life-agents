@@ -2,7 +2,7 @@
 -- finance.fn_app_screen_overview(p jsonb) — Mini-App-Bildschirm „Übersicht" (READ, View-Modell v1)
 --   Handler der Registry app_screens (docs/package-contract.md §3.12): core.fn_app_screen ruft ihn mit
 --   {person_id, params} NACH der initData-Pruefung. Liefert Struktur + typisierte Werte (core.fn_ui_tpl/_money/_date),
---   nie Text; die Seite rendert per Get-UiRenderLibJs und rechnet nichts (Summen, Anteile, gap kommen von hier).
+--   nie Text; die Seite rendert per ui_render.js und rechnet nichts (Summen, Anteile, gap kommen von hier).
 --   Frage der Seite (UX-Gesamtkonzept 2026-10-31, 5.1): Was haben wir, was schulden wir? (Die Hinweise oben setzt der
 --   Dispatcher.) Quelle: networth_items (je Anlageart einmal gerundet, Wechselkurs-Luecke); networth_by_asset_class nur fuer die probe. Kontostaende stehen nicht als
 --   Zeilen hier (Heimat: Tab Konten, P2); im Aufklappen einer Anlageart stehen ihre Konten, Depots und Objekte mit Wert

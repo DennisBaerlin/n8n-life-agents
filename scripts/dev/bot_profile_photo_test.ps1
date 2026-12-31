@@ -10,7 +10,7 @@
 # app_intro_cases.sh (_app_intro_announce, einmalige Ankuendigung der Uebersicht).
 # Belegt nicht das Verhalten des echten Telegram (Bot API: setMyProfilePhoto, getUserProfilePhotos mit eigener Kennung).
 # Dazu prueft es, dass jede Test-Installation den Schritt abschaltet (Get-TestDevSwitches BOT_PROFILE_PHOTO=0).
-# Braucht kein n8n, kein Netz und keine enable_mock_*: nur einen laufenden Container mit bash, curl, jq und node.
+# Braucht kein Netz und keine enable_mock_*: nur einen laufenden Container mit bash, curl, jq und node.
 # Usage:  .\scripts\dev\bot_profile_photo_test.ps1 [-Container <name>] [-Port 8082] [-Verbose]
 #   ohne -Container: ein Wegwerf-Container aus dem master-Abbild (N8NTEST_CONTAINER setzen).
 # Exit-Code = Anzahl Fehler.
@@ -38,22 +38,6 @@ $failed = 0
 if ((Get-TestDevSwitches)['BOT_PROFILE_PHOTO'] -ne '0') {
     $failed++
     Write-Host "    [FAIL] Get-TestDevSwitches (scripts/lib/test_install_env.ps1) setzt BOT_PROFILE_PHOTO=0 nicht" -ForegroundColor Red
-}
-
-# Zweite Stelle, an der ein Update wartende Nachrichten verlor (die erste: Fall 10b): n8n meldet den Telegram-Ausloeser ab
-# typeVersion 1.3 mit drop_pending_updates=true an (TelegramTrigger.node.js), und jedes Update meldet ihn neu an.
-foreach ($wfFile in Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json')) {
-    $wfText = [System.IO.File]::ReadAllText($wfFile.FullName)
-    if (-not $wfText.Contains('n8n-nodes-base.telegramTrigger')) { continue }
-    foreach ($n in @(($wfText | ConvertFrom-Json).nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegramTrigger' -and [double]$_.typeVersion -ge 1.3 })) {
-        $failed++
-        Write-Host "    [FAIL] $($wfFile.Name): '$($n.name)' hat typeVersion $($n.typeVersion), n8n loescht damit bei jedem Update wartende Nachrichten (hoechstens 1.2)" -ForegroundColor Red
-    }
-    # Ein Tipp von waehrend des Updates kommt erst danach an; seine Quittung lehnt Telegram dann ab ('query is too old').
-    foreach ($n in @(($wfText | ConvertFrom-Json).nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegram' -and $_.parameters.resource -eq 'callback' -and $_.onError -ne 'continueRegularOutput' })) {
-        $failed++
-        Write-Host "    [FAIL] $($wfFile.Name): '$($n.name)' bricht bei einem alten Knopf-Tipp den Ablauf ab (onError fehlt)" -ForegroundColor Red
-    }
 }
 
 try {

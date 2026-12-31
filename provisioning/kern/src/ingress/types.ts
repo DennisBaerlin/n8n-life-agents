@@ -49,7 +49,7 @@ export interface DeliverDeps extends IngressDeps {
   // name = Rückgabe von agent.fn_claim_persona_sticker. Wirft nie: Fehlt die Datei, bleibt nur der Sticker aus.
   sticker(chatId: string, name: string): Promise<void>;
 }
-// Was in n8n der Build aus den Manifesten einsetzt, einmal beim Start gelesen. Agenten heißen hier und im Runner ohne „agent.“ davor; die
+// Angaben aller Manifeste, einmal beim Start gelesen. Agenten heißen hier und im Runner ohne „agent.“ davor; die
 // Datenbank kennt sie mit.
 export interface ManifestView {
   routed: { name: string; package: string; description: string; audience: 'all' | 'adults'; emptyOk: boolean }[];

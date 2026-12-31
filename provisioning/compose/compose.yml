@@ -1,9 +1,8 @@
 # compose.yml — der Docker-Verbund (LIFEAGENTS_RUNTIME=compose im master), die einzige Betriebsart.
 #
-# POD-MUSTER (wie Kubernetes): `anchor` haelt den Netz-Namensraum, postgres, n8n, gateway, cards, kern und master haengen per
+# POD-MUSTER (wie Kubernetes): `anchor` haelt den Netz-Namensraum, postgres, cards, kern und master haengen per
 # network_mode: service:anchor daran. Dadurch gelten 127.0.0.1:5432 (Postgres), :5678 (Uebersicht, aus kern), :8085 (Bild-Maler)
 # und :8095 (kern, innen) fuer alle Container gleich (lib/runtime.sh). Alle ausser :5678 lauschen nur auf 127.0.0.1.
-# n8n und gateway stehen still (KERN_APP beim Dienst kern): Ihre Eintraege braucht der Installer zum Anhalten vorhandener Container.
 #
 # DER RAND (`edge`, Caddy; beim Tunnel-Weg zusaetzlich `tailscale` in DESSEN Namensraum, beim FritzBox-Weg `wan` mit 80/443
 # und Zertifikat) liegt AUSSERHALB des Pods:
@@ -34,7 +33,6 @@ name: lifeagents
 x-images:
   busybox: &img_busybox busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
   postgres: &img_postgres postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-  n8n: &img_n8n n8nio/n8n:2.50.19@sha256:c13f3d1f5ee1bc65d38d4f6c9b55119e2a2f358af75d80fa4133281cc418ae45
   node: &img_node node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
   caddy: &img_caddy caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
   tailscale: &img_tailscale tailscale/tailscale:stable@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
@@ -58,7 +56,7 @@ x-pod: &pod
   depends_on:
     anchor:
       condition: service_started
-      restart: true   # nur bei Aufrufen ueber Compose, nicht bei `docker restart` (_doctor_compose_pod). Nie `compose restart anchor`: Das startet auch angehaltene Reste (n8n)
+      restart: true   # nur bei Aufrufen ueber Compose, nicht bei `docker restart` (_doctor_compose_pod). Nie `compose restart anchor`: Das startet auch bewusst Angehaltenes
 
 services:
   anchor:
@@ -93,78 +91,9 @@ services:
       timeout: 3s
       retries: 30
 
-  n8n:
-    <<: *pod
-    image: *img_n8n
-    container_name: ${LA_PROJECT:-lifeagents}-n8n
-    mem_limit: 2g
-    depends_on:
-      anchor:
-        condition: service_started
-        restart: true
-      postgres:
-        condition: service_healthy
-    # Wie zwei systemd-EnvironmentFile-Zeilen: n8n.env + core.env bei JEDEM Start frisch lesen (KEY=wert
-    # roh), nicht `env_file:` (das friert beim Anlegen ein) -> nach einer Aenderung genuegt `docker restart`.
-    entrypoint:
-      - tini
-      - --
-      - sh
-      - -c
-      - |
-        for f in /etc/n8n/n8n.env /etc/lifeagents/core.env; do
-          [ -r "$$f" ] || continue
-          while IFS= read -r l || [ -n "$$l" ]; do case "$$l" in ''|'#'*) ;; *=*) export "$$l" ;; esac; done < "$$f"
-        done
-        exec /docker-entrypoint.sh start
-    environment:
-      NODE_OPTIONS: "--dns-result-order=ipv4first"
-    volumes:
-      - n8n_home:/home/node/.n8n
-      - etc_n8n:/etc/n8n:ro
-      - etc_la:/etc/lifeagents:ro
-      - shared:/shared:ro
-      # n8n-Korrekturen (lib/n8n_patches.sh): der master legt eine Kopie des Original-Verzeichnisses samt korrigierter Datei ins
-      # Volume n8n_patches (<id>@<n8n-Version>/); hier liegt sie per Unterpfad schreibgeschuetzt ueber dem Original. Die Version im
-      # Unterpfad bindet den Ordner an das Image, aus dem er gebaut wurde: ein Ordner einer anderen n8n-Fassung wird nie eingehaengt.
-      # Verzeichnis statt Datei: einen Datei-Unterpfad lehnt Docker Engine unter Linux ab. Kein eigenes Image.
-      # Ziel = echter pnpm-Pfad im Image (der npm-Pfad aus n8n_patches.sh ist dort ein Symlink); contract_lint 33.
-      - type: volume
-        source: n8n_patches
-        target: /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/dist/nodes/Telegram/hitl   # lint-ignore: Pfad im n8n-Image, kein Repo-Ordner
-        read_only: true
-        volume:
-          subpath: hitl-chat-no-link-fallback@2.50.19
-      - type: volume
-        source: n8n_patches
-        target: /usr/local/lib/node_modules/n8n/node_modules/.pnpm/@n8n+n8n-nodes-langchain@file++++home+runner+_work+n8n+n8n+packages+@n8n+nodes-langchain/node_modules/@n8n/n8n-nodes-langchain/dist/utils/agent-execution   # lint-ignore: Pfad im n8n-Image, kein Repo-Ordner
-        read_only: true
-        volume:
-          subpath: memory-revive-ai-message@2.50.19
-
-  gateway:
-    <<: *pod
-    image: *img_node
-    container_name: ${LA_PROJECT:-lifeagents}-gateway
-    mem_limit: 256m
-    user: "1000:1000"
-    # Ersatz fuer lifeagents-llm-gateway.service: Env aus gateway.env (vom Installer geschrieben), Code aus gw_code.
-    entrypoint:
-      - sh
-      - -c
-      - |
-        while IFS= read -r l || [ -n "$$l" ]; do case "$$l" in ''|'#'*) ;; *=*) export "$$l" ;; esac; done < /gw/gateway.env
-        exec node /gw/server.js
-    environment:
-      NODE_OPTIONS: "--dns-result-order=ipv4first"
-      STATE_DIRECTORY: /var/lib/lifeagents-llm-gateway
-    volumes:
-      - gw_code:/gw:ro
-      - gw_state:/var/lib/lifeagents-llm-gateway
-
   # Bild-Maler der Bild-Karten (provisioning/card_renderer, lib/install_card_renderer.sh): keine Geheimnisse, kein Netz-Ziel
   # ausser dem Pod (er laedt nichts nach), alles nur lesend. Malt mit einem Kind-Prozess (WASM-Speicher kommt nur mit dessen
-  # Ende frei), darum etwas mehr Speicher als der Gateway. Faellt er aus, kommt die Text-Liste.
+  # Ende frei), darum mehr Speicher als fuer den Dienst allein. Faellt er aus, kommt die Text-Liste.
   cards:
     <<: *pod
     image: *img_node
@@ -218,7 +147,7 @@ services:
       KERN_AGENTS: "career_advisor,estate_advisor,finance,finance_advisor,guide,monitor,paperless_assistant"
       KERN_CRONS: "career.score_jobs,career.refresh_market_signals,estate.remind_case_tasks,finance.refresh_fx_rates,finance.refresh_market_prices,finance.remind_interest,finance.remind_tax_objection,finance.remind_account_short,finance.networth_snapshot,finance.refresh_catchup,core.check_triggers,core.heartbeat_watch,core.learn_context,core.llm_probe,core.morning,core.review"
       KERN_INGRESS: "on"
-      # Der Dienst liefert auch die Uebersicht (Port 5678), n8n und gateway bleiben aus. Woertlich so gesucht (runtime.sh compose_needs_n8n).
+      # Der Dienst liefert auch die Uebersicht (Port 5678). Woertlich so gesucht (runtime.sh compose_needs_n8n).
       KERN_APP: "on"
       KERN_CRONS_READY: ""
     healthcheck:
@@ -241,7 +170,7 @@ services:
     init: true   # raeumt die Kindprozesse der docker-exec-Aufrufe ab (tini)
     # Fluechtige Uebergabe an den Wizard, nur im Arbeitsspeicher (nie auf einer Platte, weg bei jedem Neustart/Neuanlage):
     # Antwort-Datei und die privaten Hinweise der Start-App (hints.env, per `docker exec -i … cat >`), nie als Umgebung —
-    # die stuende dauerhaft in `docker inspect`. 0700 root: n8n (uid 1000, eigener Container) sieht sie ohnehin nicht.
+    # die stuende dauerhaft in `docker inspect`. 0700 root.
     tmpfs: ["/run/lifeagents-wizard:mode=0700,uid=0,gid=0,size=1m"]
     # Der Wizard laeuft im Hintergrund, bis er sich nach "Fertig" selbst beendet (er erkennt den Zustand im Volume
     # wizard_state und endet dann auch nach einem Neustart sofort). Daneben, nicht danach, die Tick-Schleife (Ersatz der
@@ -277,14 +206,10 @@ services:
       LA_PG_SUPERPW: ${LA_PG_SUPERPW:?LA_PG_SUPERPW fehlt}
       LA_MASTER_IMAGE: *img_master
       LA_COMPOSE_FILE: /opt/lifeagents/provisioning/compose/compose.yml
-      LA_N8N_IMAGE: *img_n8n
       LA_PG_IMAGE: *img_postgres       # upgrade_guard: laufendes Postgres-Image != Pin -> erst sichern, dann tauschen
       LA_PROBE_IMAGE: *img_busybox
-      TMPDIR: /shared                  # Dateien fuer `n8n import:*` muessen der n8n-Container unter demselben Pfad sehen
-      LLM_GATEWAY_DIR: /gw
       CARDS_DIR: /cards
       LA_KERN_DIR: /kern               # mit LA_, sonst liesse der Wizard den Namen weg (childEnv)
-      N8N_PATCH_DIR: /opt/n8n-patches
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
     volumes:
@@ -294,12 +219,8 @@ services:
       - etc_la:/etc/lifeagents
       - var_la:/var/lib/lifeagents
       - rt_tree:/usr/local/lib/lifeagents
-      - shared:/shared
-      - gw_code:/gw
-      - gw_state:/var/lib/lifeagents-llm-gateway
       - cards_code:/cards
       - kern_code:/kern
-      - n8n_patches:/opt/n8n-patches
       - wizard_state:/var/lib/lifeagents-wizard   # Fortschritt des Wizards; nur der master sieht ihn
       - reach_conf:/var/lib/lifeagents-reach      # Adresse fuer wan (FritzBox-Weg), lib/reach.sh
 
@@ -446,7 +367,7 @@ services:
   lan:
     # Nur beim eigenen Reverse Proxy im Heimnetz (Profil proxy, nicht beworbene Hintertuer; der master startet ihn gezielt,
     # nachdem der Port frei ist, lib/reach.sh REACH_LAN_PORT). Veroeffentlicht die Pfad-Liste des Rands (edge:8088) als
-    # schlichtes HTTP im Heimnetz; TLS und Zertifikat macht der Proxy des Nutzers. Port 5678 wie n8n der CLI-Installation:
+    # schlichtes HTTP im Heimnetz; TLS und Zertifikat macht der Proxy des Nutzers. Port 5678:
     # ein bestehender Proxy aendert beim Rechnerwechsel nur die Adresse seines Ziels. Vertraut keinem Vorgaenger (wie wan).
     profiles: [proxy]
     image: *img_caddy
@@ -475,6 +396,26 @@ services:
         printf '%s' "$$LA_CADDYFILE" > /tmp/Caddyfile
         exec caddy run --config /tmp/Caddyfile --adapter caddyfile
 
+  # Nur Namen, nie gestartet: Updates aus v0.60 bis v0.66.1 laden mit der Datei des Ziels auch die Abbilder von `n8n` und `gateway`
+  # (rt_target_images dort) und braechen ohne Eintrag ab. Das Abbild des Rands ist ohnehin da. Listen lassen sie aus (_rt_stack_config).
+  n8n:
+    profiles: [abgeloest]
+    image: *img_caddy
+    container_name: ${LA_PROJECT:-lifeagents}-n8n
+    labels: *labels
+    mem_limit: 16m
+    network_mode: none
+    command: ["true"]
+
+  gateway:
+    profiles: [abgeloest]
+    image: *img_caddy
+    container_name: ${LA_PROJECT:-lifeagents}-gateway
+    labels: *labels
+    mem_limit: 16m
+    network_mode: none
+    command: ["true"]
+
 networks:
   internal:
     internal: true
@@ -489,9 +430,6 @@ volumes:
   pgdata:
     external: true
     name: ${LA_PROJECT:-lifeagents}_pgdata
-  n8n_home:
-    external: true
-    name: ${LA_PROJECT:-lifeagents}_n8n_home
   etc_n8n:
     external: true
     name: ${LA_PROJECT:-lifeagents}_etc_n8n
@@ -504,9 +442,6 @@ volumes:
   rt_tree:
     external: true
     name: ${LA_PROJECT:-lifeagents}_rt_tree
-  gw_state:
-    external: true
-    name: ${LA_PROJECT:-lifeagents}_gw_state
   ts_state:
     external: true
     name: ${LA_PROJECT:-lifeagents}_ts_state
@@ -514,15 +449,9 @@ volumes:
     external: true
     name: ${LA_PROJECT:-lifeagents}_wizard_state
   # Abgeleitet (jeder Installer-Lauf schreibt sie neu) -> von Compose verwaltet.
-  shared:
-    labels: *labels
-  gw_code:
-    labels: *labels
   cards_code:
     labels: *labels
   kern_code:
-    labels: *labels
-  n8n_patches:
     labels: *labels
   reach_conf:     # Weg nach aussen: Adresse fuer wan (aus core.env ableitbar)
     labels: *labels

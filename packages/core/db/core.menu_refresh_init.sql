@@ -9,7 +9,7 @@
 --   core.fn_menu_refresh_request (SECURITY DEFINER, EXECUTE je Paket-Rolle via core.fn_provision_package_roles), gerufen
 --   von core.fn_set_onboarding_section (household-Bereich kippt offen<->fertig) und core.fn_reset_onboarding_state.
 --   Jeder Menue-Lauf
---   (provisioning/lib/deploy_workflows.sh _set_bot_menu_buttons: Install, Update, Pairing, Paket-Wechsel und der
+--   (provisioning/lib/telegram_cli.sh _set_bot_menu_buttons: Install, Update, Pairing, Paket-Wechsel und der
 --   minuetliche root-Runner `update --run-requested`) uebernimmt die Generation vorher (core.fn_menu_refresh_claim) und
 --   schliesst sie nur, wenn kein Telegram-Aufruf scheiterte (core.fn_menu_refresh_finish; sonst retry_after 10 Min).
 --   Muster „Daten-Zeile -> root-Timer“ wie core.update_requests (provisioning/CLAUDE.md *Update im Chat*), aber ein
@@ -48,7 +48,7 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
                                    THEN p_meta->'facts'->'persons' ELSE '[]'::jsonb END) e;
 $$;
 
--- AFTER-Trigger aller drei Quellen. SECURITY DEFINER: jeder Schreibweg der Fakten/Config (n8n-Host, CLI, Seeder) darf
+-- AFTER-Trigger aller drei Quellen. SECURITY DEFINER: jeder Schreibweg der Fakten/Config (Dienst, CLI, Seeder) darf
 -- markieren, ohne selbst Rechte auf core.menu_refresh zu brauchen. Ein Upsert auf die eine Zeile.
 CREATE OR REPLACE FUNCTION core.fn_menu_refresh_mark()
 RETURNS trigger

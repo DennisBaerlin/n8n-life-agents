@@ -2,7 +2,7 @@
 -- fn_ui_num (READ-ONLY, IMMUTABLE — typisierter Wert fester Texte)
 --   Eingabe: p_value numeric, p_digits int (Default 0), p_sign boolean (Default false).
 --   Zahl als typisierter Rohwert {kind:'number', value, digits, sign} fuer core.fn_ui_tpl-Parameter (Prozent-
---   punkte, Anteile, Tage); der Workflow formatiert per Intl (feste Nachkommastellen = digits, sign = Vorzeichen
+--   punkte, Anteile, Tage); der Dienst formatiert per Intl (feste Nachkommastellen = digits, sign = Vorzeichen
 --   auch bei Plus). Jahreszahlen sind keine number (Intl gruppiert 2026 -> "2,026"), sondern einfacher Text.
 --   Rueckgabe: {kind:'number', value, digits, sign}
 --   Tests: tests/db/core/test_fn_ui_values.sql

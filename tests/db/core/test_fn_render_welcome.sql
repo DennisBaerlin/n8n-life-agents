@@ -75,7 +75,7 @@ BEGIN
   IF position('lifeagents package install' IN r->>'text') = 0 THEN
     RAISE EXCEPTION 'FAIL (1) Nachinstallations-Hinweis fehlt: %', r->>'text';
   END IF;
-  -- Knopf-Vertrag: workflow_lint prueft die Orchestrator-Knoepfe gegen genau diese Liste.
+  -- Knopf-Vertrag: beide Ziele gehoeren dem Core, gelten also mit jedem Satz Pakete.
   IF (SELECT jsonb_agg(b->>'callback_data') FROM jsonb_array_elements(r->'buttons') b)
      IS DISTINCT FROM '["onboarding:core:household","help:overview"]'::jsonb THEN
     RAISE EXCEPTION 'FAIL (1) Knoepfe falsch: %', r->'buttons';

@@ -3,8 +3,7 @@
 # Zustandsdatei (scripts/lib/n8ntest_state_file.ps1).
 # Ablauf: master-Abbild aus dem Arbeitsstand bauen -> `stack up` ueber den Kern -> Antwort-Datei mit dem Code des Fragebogens
 # (tests/wizard/render_ci_answers.js --profile dev + TEST_*-Werte aus .env) -> `stack install -- --profile dev --packages …`
-# -> Bruecke -> Dienst kern gegen die Attrappen -> Bereitschaft (Datenbank, master, Dienst kern samt Uebersicht; ohne KERN_APP "on" in
-# compose.yml stattdessen n8n) -> Zustandsdatei
+# -> Bruecke -> Dienst kern gegen die Attrappen -> Bereitschaft (Datenbank, master, Dienst kern samt Uebersicht) -> Zustandsdatei
 # (runtime=compose). Nach einer kalten Installation ein Schnappschuss der Daten-Volumes; -Reset spielt ihn zurueck (rund 30 s statt einer Installation), wenn sein Schluessel noch passt (Abbild,
 # Antwort-Datei, compose.yml), sonst kalt neu. Bausteine, Etiketten-Vertrag und Abbau-Regeln: scripts/lib/test_stack.ps1.
 #
@@ -14,8 +13,7 @@
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Reset     # Schnappschuss zurueck (passt er nicht: kalt neu + neuer Schnappschuss)
 #   … .\scripts\dev\bootstrap_test_stack.ps1 -Down      # Verbund, Daten, Schnappschuss, Abbild, Zustandsdatei weg
 #     -Down braucht das gebaute Abbild, solange ein Verbund installiert ist (sonst Abbruch: erst ohne -Down bauen).
-#   -FullDeploy (alle Workflows neu), $env:LLM_GATEWAY_SERIAL_TOOLS (0|1):
-#     Test-Schalter der Installation, Bedeutung in scripts/lib/test_install_env.ps1 Get-TestDevSwitches; -Verbose zeigt die Kern-Ausgabe.
+#   -FullDeploy (alle Seeds neu): Test-Schalter der Installation, Bedeutung in scripts/lib/test_install_env.ps1 Get-TestDevSwitches; -Verbose zeigt die Kern-Ausgabe.
 #   -NoSnapshot: nach einer kalten Installation keinen Schnappschuss (spart Anhalten, Kopie, Start; fuer Wegwerf-Rechner der CI,
 #     run_free_gates.ps1); ein spaeteres -Reset installiert dann kalt neu.
 #   -Reset -Incremental: passt der Schnappschuss nicht (aelterer Stand, z. B. ein Seed-Paket eines frueheren Commits), wird er
@@ -23,7 +21,7 @@
 #     Schnappschuss mit dem neuen Schluessel. Gepruefter Stand = per Update erreicht, nicht kalt: nur fuer feat-Branches der CI
 #     (free-gates.yml stack-seed); unter GITHUB_REF main, Tag oder einer Anfrage nach main bricht der Schalter ab (Waechter scripts/ci_tempo_lint.ps1).
 #     Fehlt ein Schnappschuss ganz, installiert er kalt wie -Reset.
-#   -RealLlm: fuer die bezahlten Suiten. Installiert ohne KI-Weiche (Gateway -> api.anthropic.com) mit TEST_ANTHROPIC_API_KEY aus
+#   -RealLlm: fuer die bezahlten Suiten. Installiert ohne KI-Weiche (Dienst kern -> api.anthropic.com) mit TEST_ANTHROPIC_API_KEY aus
 #     .env; Telegram und Paperless bleiben Attrappen. Nur bei offenem Owner-Fenster (Get-TestStackLlmMode), immer kalt und ohne
 #     Schnappschuss (der echte Schluessel bleibt in keiner Kopie liegen); danach kein enable_mock_llm.ps1. Zurueck zur Attrappe: -Down.
 # Ohne Schalter auf einem vorhandenen Verbund: `stack up` (neues Abbild ersetzt den master) und eine Installation ueber die
@@ -66,7 +64,7 @@ if (-not $env:N8NTEST_CONTAINER -or -not $env:N8NTEST_PORT -or -not $env:N8NTEST
 Enter-TestContainerLock $env:N8NTEST_CONTAINER -Purpose 'bootstrap_test_stack.ps1'   # kein Neubau unter einem laufenden Lauf
 $Names = Get-TestStackNames $env:N8NTEST_CONTAINER
 $Ports = Get-TestStackPorts -Port $env:N8NTEST_PORT -CoreRange $env:N8NTEST_STACK_PORTS
-$N8nUrl = "http://127.0.0.1:$($Ports.Bridge)"
+$AppUrl = "http://127.0.0.1:$($Ports.Bridge)"
 $LogDir = Get-TestStackLogDir $Names.Project
 $BackupDir = Join-Path $LogDir 'backup'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -137,13 +135,13 @@ foreach ($k in @($dotEnv.Keys | Where-Object { $_ -match '^TEST_[A-Z0-9_]+$' }))
 $windowOpen = $false
 if ($RealLlm) { . (Join-Path $RepoRoot '.claude\hooks\lib\grant_window.ps1'); $windowOpen = Test-GrantWindow 'owner_grant.txt' }
 $llm = Get-TestStackLlmMode -RealLlm:$RealLlm -WindowOpen $windowOpen -ApiKey ([string]$envValues['TEST_ANTHROPIC_API_KEY'])
-if ($llm.Real) { Write-Step 'Echte KI (-RealLlm): Gateway ohne Weiche, Owner-Fenster offen.'; $NoSnapshot = $true }
-$extra = ConvertTo-TestStackExtra -Map (Get-TestInstallEnvMap $RepoRoot) -Values $envValues -FullDeploy:$FullDeploy -SerialTools ([string]$env:LLM_GATEWAY_SERIAL_TOOLS) -Override $llm.Answers
+if ($llm.Real) { Write-Step 'Echte KI (-RealLlm): ohne Weiche, Owner-Fenster offen.'; $NoSnapshot = $true }
+$extra = ConvertTo-TestStackExtra -Map (Get-TestInstallEnvMap $RepoRoot) -Values $envValues -FullDeploy:$FullDeploy -Override $llm.Answers
 Assert-TestStackSwitches -Names @($llm.Switches.Keys) -Allowed (Get-TestStackSwitchNames ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\lib\stack_core.sh'), $Utf8NoBom)))
 $answers = Get-TestStackAnswers -RepoRoot $RepoRoot -Names $Names -BackupDir $BackupDir -ExtraText $extra -LogDir $LogDir
 $extra = $null
 $composeText = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\compose\compose.yml'), $Utf8NoBom)
-# Die Weichen landen im installierten Stand (Gateway-Ziel, Telegram-Adresse des n8n-Zugangs): sie gehoeren in den Schluessel.
+# Die Weichen landen im installierten Stand (Ziele des Dienstes kern): sie gehoeren in den Schluessel.
 $switchText = (@($llm.Switches.Keys) | ForEach-Object { "$_=$($llm.Switches[$_])" }) -join "`n"
 # @(if …) statt if … else { @() }: ein leerer else-Zweig liefert $null, und das ValidateSet von -Which lehnt $null ab.
 $mockWhich = @(if ($llm.Real) { 'tg'; 'pl' })
@@ -174,7 +172,7 @@ function Resume-Stack {
 }
 
 $mode = if (-not (Test-StackInstalled)) { 'cold' } elseif ($Reset) { 'reset' } else { 'warm' }
-# Echte KI immer kalt: eine Installation ueber vorhandene Daten oder ein Schnappschuss bringt das Gateway-Ziel der Attrappe mit.
+# Echte KI immer kalt: eine Installation ueber vorhandene Daten oder ein Schnappschuss bringt das Modell-Ziel der Attrappe mit.
 if ($llm.Real -and $mode -ne 'cold') { Write-Step 'Echte KI: vorhandenen Verbund abbauen, kalt neu.'; Remove-OwnStack -WithSnapshot; $mode = 'cold' }
 if ($mode -eq 'reset') {
     $stored = Get-TestStackSnapshotKeyStored $Names $StateVolumes
@@ -222,7 +220,7 @@ if ($mode -eq 'cold') {
     $any = @((Invoke-Native docker @('ps', '-aq', '--filter', "label=io.lifeagents.install=$($Names.Project)")).Output | Where-Object { $_ })
     if ($any.Count) { Resume-Stack } else {
         Start-Stack
-        # `stack up` legt nur die Grund-Dienste an; n8n, Gateway, Tunnel legt sonst die Installation an. Die Liste schrieb
+        # `stack up` legt nur die Grund-Dienste an; kern, Tunnel legt sonst die Installation an. Die Liste schrieb
         # test_stack_seed.ps1 -Import; angelegt wird nur, was nach `stack up` fehlt (nie anchor/master: ihre Neuanlage risse den Pod
         # bzw. diesen docker exec ab), im master mit demselben Aufruf wie der Kern (lib/runtime.sh rt_stack_up: bis zu fünfmal bei kurzem Pull-Fehler).
         $have = @((Invoke-Native docker @('ps', '-a', '--filter', "label=com.docker.compose.project=$($Names.Project)", '--format', '{{.Label "com.docker.compose.service"}}')).Output | Where-Object { $_ })
@@ -266,17 +264,12 @@ if ($mode -eq 'cold') {
 }
 
 Start-TestStackBridge -Names $Names -Ports $Ports -RepoRoot $RepoRoot
-$needsN8n = Test-TestStackNeedsN8n $composeText
-if (-not $needsN8n) {
-    # Mit echtem Modell nur Start-TestKern: Ein Dienst im Leerlauf mit echtem Schluessel koennte Geld ausgeben.
-    if ($llm.Real) { Write-Warning 'Echte KI: Der Dienst kern bleibt aus (keine Uebersicht, kein Bot), bis Start-TestKern ihn einrichtet.' }
-    else { Write-Step 'Dienst kern einrichten (Uebersicht, Bot gegen die Attrappen) ...'; Enable-ShippedKern -Container $Names.Master -RepoRoot $RepoRoot }
-}
-Wait-TestStackReady $Names $(if ($needsN8n) { $N8nUrl })
-$apiKey = Get-TestStackApiKey $Names
-if (-not $apiKey -and $needsN8n) { Write-Warning "Kein N8N_API_KEY in /etc/lifeagents/core.env von $($Names.Master) - die Treiber koennen die REST-API nicht nutzen." }
+# Mit echtem Modell nur Start-TestKern: Ein Dienst im Leerlauf mit echtem Schluessel koennte Geld ausgeben.
+if ($llm.Real) { Write-Warning 'Echte KI: Der Dienst kern bleibt aus (keine Uebersicht, kein Bot), bis Start-TestKern ihn einrichtet.' }
+else { Write-Step 'Dienst kern einrichten (Uebersicht, Bot gegen die Attrappen) ...'; Enable-ShippedKern -Container $Names.Master -RepoRoot $RepoRoot }
+Wait-TestStackReady $Names
 $cid = ((Invoke-Native docker @('inspect', '-f', '{{.Id}}', $Names.Master)).Output -join '').Trim()
-Write-TestN8nState -Runtime compose -Project $Names.Project -Url $N8nUrl -ApiKey $apiKey -Container $Names.Master -ContainerId $cid -StateContainer $Names.Project
+Write-TestN8nState -Runtime compose -Project $Names.Project -Url $AppUrl -Container $Names.Master -ContainerId $cid -StateContainer $Names.Project
 Write-Step "bereit ($mode)"
 # Fuer den Seed-Job sichtbar, welcher Weg lief (free-gates.yml stack-seed liest die Datei in die Job-Zusammenfassung).
 [System.IO.File]::WriteAllText((Join-Path $LogDir 'bootstrap-mode.txt'), $mode, $Utf8NoBom)
@@ -285,7 +278,7 @@ Write-Host ''
 Write-Host '============================================================'
 Write-Host "  Test-Verbund bereit ($mode, $([int]$clock.Elapsed.TotalSeconds) s)"
 Write-Host "  Projekt:  $($Names.Project)   master: $($Names.Master)"
-Write-Host "  $(if ($needsN8n) { 'n8n:      ' } else { 'Eingang:  ' })$N8nUrl   ($(if ($needsN8n) { 'REST + Webhooks' } else { 'Uebersicht im Dienst kern' }) ueber $($Names.Bridge))"
+Write-Host "  Eingang:  $AppUrl   (Uebersicht im Dienst kern ueber $($Names.Bridge))"
 Write-Host "  State:    $StateFile"
 Write-Host "  Abbau:    .\scripts\dev\bootstrap_test_stack.ps1 -Down"
 Write-Host '============================================================'

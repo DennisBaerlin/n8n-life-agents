@@ -23,13 +23,14 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
 
 $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('gcc_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
-    foreach ($d in @('packages\finance\db\migrations', 'packages\finance\workflows', 'docs')) { New-Item -ItemType Directory -Force (Join-Path $dir $d) | Out-Null }
-    $mf = '{ "name": "finance", "config": { "advisor": { "window": { "value": "60", "type": "integer", "minimum": 1, "maximum": 120, "summary": "Fenster in Monaten." }, ' +
+    foreach ($d in @('packages\finance\db\migrations', 'packages\finance\kern\crons', 'docs')) { New-Item -ItemType Directory -Force (Join-Path $dir $d) | Out-Null }
+    $mf = '{ "name": "finance", "runtime": "kern", "config": { "advisor": { "window": { "value": "60", "type": "integer", "minimum": 1, "maximum": 120, "summary": "Fenster in Monaten." }, ' +
           '"mode": { "value": "a|b", "summary": "Art." } }, "schedule": { "x": { "value": "0 6 * * *", "summary": "Plan." } } } }'
     [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\manifest.json'), $mf, $u8)
     [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\db\migrations\R__fn_x.sql'),
         "v := core.fn_config_require('finance','advisor','window')::int;`nw := core.fn_config_require('finance','advisor','mode');", $u8)
-    [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\workflows\a-agent.finance.x.json'), '{ "name": "agent.finance.x", "nodes": [] }', $u8)
+    [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\kern\crons\x.ts'),
+        "export default defineCron({ scheduleKey: 'x', run: (ctx) => modelId(ctx.db.as('host'), 'finance', 'small') });", $u8)
     $out = Join-Path $dir 'docs\config_catalog.md'
 
     & $ps -NoProfile -ExecutionPolicy Bypass -File $gen -Root $dir | Out-Null
@@ -37,7 +38,7 @@ try {
     $text = if (Test-Path $out) { [System.IO.File]::ReadAllText($out, $u8) } else { '' }
     Check 'Zeile mit Standard, Grenzen, Kurztext, Leser' ($text.Contains('| `window` | `60` | integer 1..120 | Fenster in Monaten. | packages/finance/db/migrations/R__fn_x.sql |')) $text
     Check 'senkrechter Strich im Wert maskiert' ($text.Contains('| `mode` | `a\|b` | text | Art. |')) $text
-    Check 'Zeitplan als Bau-Platzhalter' ($text.Contains('| `x` | `0 6 * * *` | text | Plan. | Bau-Platzhalter im Cron-Workflow |')) $text
+    Check 'Zeitplan nennt seine Datei im Dienst' ($text.Contains('| `x` | `0 6 * * *` | text | Plan. | packages/finance/kern/crons/x.ts |')) $text
     Check 'Kopf: generiert, nie hand-editieren' ($text.Contains('GENERIERT') -and $text.Contains('nie hand-editieren')) ''
 
     & $ps -NoProfile -ExecutionPolicy Bypass -File $gen -Root $dir -Verify | Out-Null
@@ -50,17 +51,11 @@ try {
     & $ps -NoProfile -ExecutionPolicy Bypass -File $gen -Root $dir -Verify | Out-Null
     Check '-Verify nach Manifest-Aenderung = 1' ($LASTEXITCODE -eq 1) "Exit $LASTEXITCODE"
 
-    New-Item -ItemType Directory -Force (Join-Path $dir 'packages\finance\kern\crons') | Out-Null
-    [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\kern\crons\x.ts'),
-        "export default defineCron({ scheduleKey: 'x', run: (ctx) => modelId(ctx.db.as('host'), 'finance', 'small') });", $u8)
     $model = '"model": { "small": { "value": "m", "summary": "Klein." }, "big": { "value": "m", "summary": "Gross." } }, "schedule"'
-    foreach ($c in @(@{ rt = 'kern'; plan = 'packages/finance/kern/crons/x.ts'; small = 'packages/finance/kern/crons/x.ts'; big = '-' }   # lint-ignore: erfundener Pfad
-                     @{ rt = 'n8n'; plan = 'Bau-Platzhalter im Cron-Workflow'; small = 'Modell-Knoten (config_test 4b)'; big = 'Modell-Knoten (config_test 4b)' })) {
-        [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\manifest.json'), $mf.Replace('"config"', "`"runtime`": `"$($c.rt)`", `"config`"").Replace('"schedule"', $model), $u8)
-        & $ps -NoProfile -ExecutionPolicy Bypass -File $gen -Root $dir | Out-Null
-        $text = [System.IO.File]::ReadAllText($out, $u8)
-        Check "runtime $($c.rt): Leser von Zeitplan und Modell" ($text.Contains("| Plan. | $($c.plan) |") -and $text.Contains("| Klein. | $($c.small) |") -and $text.Contains("| Gross. | $($c.big) |")) $text
-    }
+    [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\manifest.json'), $mf.Replace('"schedule"', $model), $u8)
+    & $ps -NoProfile -ExecutionPolicy Bypass -File $gen -Root $dir | Out-Null
+    $text = [System.IO.File]::ReadAllText($out, $u8)
+    Check 'Leser eines Modells, ohne Leser ein Strich' ($text.Contains('| Klein. | packages/finance/kern/crons/x.ts |') -and $text.Contains('| Gross. | - |')) $text   # lint-ignore: erfundener Pfad
 } finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
 
 $helpGen = (Resolve-Path (Join-Path $PSScriptRoot '..\build\gen_help_catalog.ps1')).Path

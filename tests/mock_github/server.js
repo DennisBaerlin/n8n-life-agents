@@ -14,13 +14,13 @@
 // private = alles 404 (so zeigt sich ein privates Repo anonym); no_latest = /releases/latest 404 (kein stabiles
 // Release); truncate_asset = "S3" bricht den Tarball nach den Headern ab (curl Exit 18 bei Status 200).
 // Release-Daten: RELEASE_DIR/<tag>/ (Dateien = Assets), neuestes Tag = LATEST_TAG.
-// Bewusst dependency-frei (nur Node-Core); Node ist durch n8n im Container garantiert.
+// Bewusst dependency-frei (nur Node-Core); Node bringt der Container mit.
 'use strict';
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = parseInt(process.env.MOCK_GH_PORT || '8093', 10);   // 8093/8094: frei (8095-8099 = llm_gateway_test)
+const PORT = parseInt(process.env.MOCK_GH_PORT || '8093', 10);
 const S3_PORT = PORT + 1;
 const SLUG = process.env.MOCK_GH_SLUG || 'owner/repo';
 const RELEASE_DIR = process.env.MOCK_GH_RELEASE_DIR || '/tmp/mock_github/releases';

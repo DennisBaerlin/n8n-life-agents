@@ -41,7 +41,7 @@ export interface App {
 type Encoding = 'br' | 'gzip' | null;
 interface Answer { status: number; body: Buffer; headers: http.OutgoingHttpHeaders }
 
-// Wörtlich, wie n8n ihn setzte: Links und das Schließen in Telegram hängen an einzelnen Erlaubnissen. Die Seite hat damit den Ursprung „null“;
+// Nicht kürzen: Links und das Schließen in Telegram hängen an einzelnen Erlaubnissen. Die Seite hat damit den Ursprung „null“;
 // ohne gespiegeltes Access-Control-Allow-Origin bekäme sie ihre eigenen Daten nicht. X-Frame-Options darf nie dazu: Telegram Web zeigt sie im Rahmen.
 const SANDBOX = 'sandbox allow-downloads allow-forms allow-modals allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-scripts allow-top-navigation-by-user-activation allow-top-navigation-to-custom-protocols';
 const JSON_TYPE = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
@@ -73,7 +73,7 @@ export async function loadPage(dir: string): Promise<string> {
   try { [html, renderer] = await Promise.all([readFile(join(dir, 'index.html'), 'utf8'), readFile(join(dir, 'ui_render.js'), 'utf8')]); }
   catch (cause) { throw new KernError('config', 'app_page_missing', { cause }); }
   if (!html.includes(RENDERER_MARK)) throw new KernError('config', 'app_page_invalid');
-  // Als Funktion: In einem Text wären $& und $' im Renderer Platzhalter. Ohne das Zeilenende der Datei wie Get-UiRenderLibJs (scripts/build/lib/build_helpers.ps1).
+  // Als Funktion: In einem Text wären $& und $' im Renderer Platzhalter. Ohne das Zeilenende der Datei, damit hinter dem Renderer keine Leerzeile entsteht.
   return html.replaceAll(RENDERER_MARK, () => renderer.replace(/\n$/, ''));
 }
 

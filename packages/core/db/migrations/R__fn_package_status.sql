@@ -9,12 +9,9 @@
 --   zeigt nur dem Owner den CLI-Hinweis (`lifeagents package install|activate <pkg>`), Mitgliedern ein neutrales
 --   "gerade nicht verfuegbar". Nicht-numerische/fehlende chat_id -> false (Harness-IDs 'test_…'; nie Exception).
 --
---   Zweck: der Core-Verteiler (agent.orchestrator.main_route) ruft Paket-Agenten nur ueber den Core-Sub
---   agent.sub_dispatch_agent (Ausdrucks-Workflow-ID -> n8n prueft bei der Aktivierung keine Paket-Workflows;
---   n8n 2.21.7 workflow-validation.service.ts). Diese fn entscheidet vor dem Aufruf, ob das Paket nutzbar ist —
---   so laeuft der Core ohne jedes Paket und eine Deinstallation bricht den Bot nicht. Das Eingangs-Gate der
---   Paket-Agenten (fn_package_active) bleibt als Absicherung; beide lesen dieselbe Registry-Zeile.
---   Aufrufer: der Vermittler ueber die Write-Credential (n8n-Owner-Rolle) -> SECURITY INVOKER, kein Grant an Lese-Rollen.
+--   Zweck: Der Verteiler fragt sie vor dem Aufruf eines Paket-Agenten, ob das Paket nutzbar ist — so laeuft der
+--   Core ohne jedes Paket und eine Deinstallation bricht den Bot nicht.
+--   Aufrufer: der Vermittler ueber die Host-Rolle -> SECURITY INVOKER, kein Grant an Lese-Rollen.
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_package_status(p jsonb)
 RETURNS jsonb

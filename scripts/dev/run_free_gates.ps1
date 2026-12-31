@@ -97,12 +97,10 @@ $Gates = [ordered]@{
     backup_7      = @{ Min = 3.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '7' } }
     backup_8      = @{ Min = 2.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '8' } }   # Min geschaetzt (eine volle Wiederherstellung), nach dem ersten Lauf messen
     backup_10     = @{ Min = 4.0; Script = 'scripts\dev\backup_test.ps1'; Params = @{ Part = '10' } }   # Min geschaetzt (zwei volle Wiederherstellungen), nach dem ersten Lauf messen
-    n8n_patch     = @{ Min = 0.1; Script = 'scripts\dev\n8n_patch_test.ps1' }   # n8n-Korrektur Bestaetigungs-Karten gegen das n8n aus compose.yml (eigener Container)
     bot_menu      = @{ Min = 0.8; Script = 'scripts\dev\bot_menu_test.ps1' }
     bot_profile_photo = @{ Min = 0.2; Script = 'scripts\dev\bot_profile_photo_test.ps1' }   # Bot-Profilbild gegen Mock-Telegram (nur Container)
     app_endpoint  = @{ Min = 0.1; Script = 'scripts\dev\app_endpoint_test.ps1' }   # Mini-App-Eingang (HTTP, initData, CORS)
     update_chat   = @{ Min = 3.1; Script = 'scripts\dev\update_chat_test.ps1' }   # Update im Chat gegen Mock-GitHub + Mock-Telegram
-    llm_gateway   = @{ Min = 0.9; Script = 'scripts\dev\llm_gateway_test.ps1' }
     # Ablauf-Faelle ueber den Eingang des Dienstes kern samt Laien-Messung (Mock-Modell).
     conversation_1  = @{ Min = 5.0; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '1/3' } }
     conversation_2  = @{ Min = 3.5; Script = 'scripts\conversation_test.ps1'; Params = @{ Shard = '2/3' } }
@@ -113,9 +111,9 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('runtime_1', '|', 'runtime_2', '|', 'backup_5', '|', 'bot_menu', 'update_chat', 'app_endpoint', 'llm_gateway', '|', 'conversation_1', '|', 'conversation_2', '|', 'conversation_3')
+$GroupA = @('runtime_1', '|', 'runtime_2', '|', 'backup_5', '|', 'bot_menu', 'update_chat', 'app_endpoint', '|', 'conversation_1', '|', 'conversation_2', '|', 'conversation_3')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|',
-            'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'n8n_patch', 'bot_profile_photo')
+            'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'bot_profile_photo')
 # Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit der gemessenen Ruestzeit (1,3 bis 2,2 Min je Job) bleibt jeder Job unter der Sperr-Grenze von
 # job-budget (10 Min). Ein Stueck darueber bricht -ListJobs und jeden Lauf ab: dann teilen. -ChunkBudgetMin nur fuer den Selbsttest.
 if (-not $ChunkBudgetMin) { $ChunkBudgetMin = 5.5 }

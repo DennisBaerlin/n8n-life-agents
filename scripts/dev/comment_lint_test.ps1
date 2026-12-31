@@ -212,7 +212,7 @@ try {
     }
     # Pflicht-Koepfe: neue Skripte unter scripts/ (ohne lib/) und neue R__fn_*-Dateien. Pfad zusammengesetzt, sonst haelt doc_lint
     # die erfundenen Dateinamen fuer tote Verweise.
-    $sd = 'scripts'; $pk = 'packages'; $pv = 'provisioning'; $tt = 'tests'
+    $sd = 'scripts'; $pv = 'provisioning'; $tt = 'tests'
     $heads = @(
         @{ id = 'kopf-skript';       rel = "$sd/neu.ps1";      want = 'kopf'; src = "# Macht X.`n`$a = 1`n" }
         @{ id = 'kopf-skript-ok';    rel = "$sd/gut.ps1";      want = '';     src = "# Macht X.`n# Aufruf: .\scripts\gut.ps1`n# Exit-Code 0 = ok.`n`$a = 1`n" }
@@ -227,10 +227,9 @@ try {
         @{ id = 'kopf-fn-keys-marke'; rel = 'm/R__fn_marke.sql';   want = '';     src = "-- fn_marke (WRITE)`n--   Schreibt etwas.`nCREATE FUNCTION x.fn_marke(p_id int, p jsonb) RETURNS jsonb LANGUAGE sql AS `$f`$ SELECT p->>'intern' -- comment-lint: ok kein Eingabe-Key, Feld der Zwischenzeile`n `$f`$;`n" }
         # Nummern von Pruefschritten in Test-Dateien sind Adressen, keine Arbeits-Marken.
         @{ id = 'marke-test-datei';  rel = "$tt/db/x/test_iso.sql"; want = '';    src = "-- (B1) x darf lesen`nSELECT 1;`n" }
-        # Build-Defs, Installer-Bibliotheken und Top-Skripte des Installers; "Dot-gesourct von" nur mit vorhandener Datei.
-        @{ id = 'kopf-def';          rel = "$pk/x/build/workflows/neu.ps1";  want = 'kopf'; src = "# Baut X.`nfunction Build-X { 1 }`n" }
-        @{ id = 'kopf-def-ok';       rel = "$pk/x/build/workflows/gut.ps1";  want = '';     src = "# Baut X: Ausloeser Y, Ausgang {ok}.`n# Dot-gesourct von build.ps1.`nfunction Build-X { 1 }`n" }
-        @{ id = 'kopf-def-quelle';   rel = "$pk/x/build/workflows/tot.ps1";  want = 'kopf'; src = "# Baut X: Ausloeser Y, Ausgang {ok}.`n# Dot-gesourct von gibt_es_nicht_helfer.ps1.`nfunction Build-X { 1 }`n" }
+        # Installer-Bibliotheken und Top-Skripte des Installers; "Dot-gesourct von" nur mit vorhandener Datei.
+        @{ id = 'kopf-quelle-ok';    rel = 'm/lib/gut.ps1';      want = '';     src = "# Helfer fuer X.`n# Dot-gesourct von comment_lint.ps1.`nfunction Get-X { 1 }`n" }
+        @{ id = 'kopf-quelle';       rel = 'm/lib/tot.ps1';      want = 'kopf'; src = "# Helfer fuer X.`n# Dot-gesourct von gibt_es_nicht_helfer.ps1.`nfunction Get-X { 1 }`n" }
         @{ id = 'kopf-lib-sh';       rel = "$pv/lib/neu.sh";     want = 'kopf'; src = "# Helfer fuer X.`nfoo() { :; }`n" }
         @{ id = 'kopf-lib-sh-ok';    rel = "$pv/lib/gut.sh";     want = '';     src = "# shellcheck disable=SC2034  # Grund`n# gut.sh $([char]0x2014) Helfer fuer X.`n# Gesourct von provision.sh.`nfoo() { :; }`n" }
         @{ id = 'kopf-top-sh';       rel = "$pv/neu_top.sh";     want = 'kopf'; src = "#!/usr/bin/env bash`n# Macht X.`necho x`n" }

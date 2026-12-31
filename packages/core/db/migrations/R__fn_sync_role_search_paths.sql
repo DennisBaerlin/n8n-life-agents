@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_sync_role_search_paths (ATOMIC WRITE, privilegiert — Rollen-search_path Desired-State-Recompute)
---   Setzt den Default-search_path einer host-weiten Rolle (core_ro / n8n-Owner) generisch aus dem
+--   Setzt den Default-search_path einer host-weiten Rolle (core_ro / Host-Rolle n8n) generisch aus dem
 --   Ist-Zustand der installierten Pakete: Basis `pg_catalog, agent, core` + ein Tail-Eintrag je Paket,
 --   dessen Schema physisch existiert (`to_regnamespace(package) IS NOT NULL`), sortiert. Full-Replace
 --   (ein `ALTER ROLE … SET search_path = <ganze Liste>`) — kein rolconfig-Parsing, kein Append.

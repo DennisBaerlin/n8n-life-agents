@@ -1,6 +1,6 @@
 -- tests/db/core/test_fn_ui_values.sql
 -- Struktur-Bausteine fester Texte: core.fn_ui_tpl / fn_ui_money / fn_ui_num / fn_ui_date / fn_ui_month
---   liefern die HITL-Form, die der Workflow-Renderer (Get-UiRenderLibJs) in der Empfaenger-Sprache rendert.
+--   liefern die HITL-Form, die der Dienst in der Empfaenger-Sprache rendert.
 BEGIN;
 
 DO $$

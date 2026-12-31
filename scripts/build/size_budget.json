@@ -1,8 +1,7 @@
 {
-  "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). max_files_<bereich>: Hoechstzahl der Dateien, sinkt nur. rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
+  "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). max_files_<bereich>: Hoechstzahl der Dateien, sinkt nur. rules: Grenzen fuer Neues. files und agents: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
   "headroom_pct": 10,
-  "sticky_chars": 4000,
-  "max_files_scripts": 399,
+  "max_files_scripts": 374,
   "max_files_claude": 33,
   "max_files_config": 20,
   "max_files_github": 17,
@@ -58,7 +57,7 @@
 
     { "path": "CLAUDE.md", "bytes": 4210 },
 
-    { "path": "packages/CLAUDE.md", "bytes": 11126 },
+    { "path": "packages/CLAUDE.md", "bytes": 7700 },
 
     { "path": "packages/career/CLAUDE.md", "bytes": 2492 },
 
@@ -94,13 +93,13 @@
 
     { "path": "packages/paperless/CLAUDE.md", "bytes": 1724 },
 
-    { "path": "provisioning/CLAUDE.md", "bytes": 13524 },
+    { "path": "provisioning/CLAUDE.md", "bytes": 10374 },
 
     { "path": "provisioning/desktop/CLAUDE.md", "bytes": 9926 },
 
     { "path": "provisioning/lib/backup_cli.sh", "lines": 2203 },
 
-    { "path": "provisioning/lib/common.sh", "lines": 1673 },
+    { "path": "provisioning/lib/common.sh", "lines": 1507 },
 
     { "path": "provisioning/lib/pkg_lifecycle.sh", "lines": 1266, "_reason": "Paket C Zweitlauf (Plan r4-verbund); P6a+b kuerzt danach" },
 
@@ -108,11 +107,9 @@
 
     { "path": "provisioning/lib/seed_data.sh", "lines": 1173, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + Paket C Zweitlauf (Plan r4-verbund); P6a+b kuerzt danach" },
 
-    { "path": "scripts/CLAUDE.md", "bytes": 10683 },
+    { "path": "scripts/CLAUDE.md", "bytes": 9361 },
 
-    { "path": "scripts/build/CLAUDE.md", "bytes": 1317 },
-
-    { "path": "scripts/contract_lint.ps1", "lines": 3304, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + R4-n8n Check 33 Patch-Mount-Regeln (subpath <id>@<N8N_VERSION>)" },
+    { "path": "scripts/contract_lint.ps1", "lines": 2501, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },
 
     { "path": "scripts/dev/test_n8n_state.ps1", "lines": 1359 },
 
@@ -144,6 +141,5 @@
     { "agent": "agent.orchestrator.main_route / Orchestrator agent", "tools": 7, "description_chars": 7250, "longest_description": 1648 },
 
     { "agent": "agent.paperless_assistant / Document Agent", "tools": 4, "description_chars": 966, "longest_description": 299 }
-  ],
-  "stickies": []
+  ]
 }

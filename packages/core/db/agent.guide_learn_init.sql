@@ -6,8 +6,8 @@
 --            owner-gegatete Approve-fn (Per-Eintrag-HITL). target_kind 'fact' (strukturierter
 --            metadata.facts-Merge) | 'note' (Prosa-Notiz unter "## Gelernt"). Queue:
 --            pending -> approved | rejected | expired.
---          * agent.guide_learn_watermark — per-Quelltabelle Cursor: n8n besitzt die
---            agent.<agent>_chat_memory-Tabellen mit je eigener id-Sequenz -> ein Cursor je agent_name.
+--          * agent.guide_learn_watermark — per-Quelltabelle Cursor: Die
+--            agent.<agent>_chat_memory-Tabellen haben je eine eigene id-Sequenz -> ein Cursor je agent_name.
 --          Beide sind ephemerer Loop-State -> bewusst nicht im Backup-Block (manifest .backup).
 -- Schreibpfade: Cron (Haupt-Owner-Credential) -> guide_learn_* via agent.fn_record_learn_candidates
 --          (atomar, Watermark-Vorschub in derselben Tx); Orchestrator-Callback -> Status-Transition

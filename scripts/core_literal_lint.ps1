@@ -18,9 +18,9 @@
 #     als Praefix von agent.<name>.tool_x) und, wenn der Name ein '_' traegt, bar ('finance_advisor'); wortgrenzen-genau
 #     (agent.finance_chat_memory / finance_advisor_instructions sind keine Treffer). Bares 'finance' bleibt der Quoted-Klasse
 #     (englisches Wort in Prosa). Ein Treffer innerhalb eines schon von der Quoted-Klasse gezaehlten Literals zaehlt nicht doppelt.
-#   - Segment (Bau-Engine scripts/build/**/*.ps1, statt der obigen): jedes Identifier-Wort ([A-Za-z0-9_]+) wird an '_' und
+#   - Segment (scripts/build/**/*.ps1, statt der obigen): jedes Identifier-Wort ([A-Za-z0-9_]+) wird an '_' und
 #     Klein->Gross-Wechseln zerlegt, jedes Segment case-insensitiv gegen die Nicht-Core-Paketnamen verglichen (faengt
-#     Build-EstateCreateCase, $CRED_FINANCE_RW, 'finance\finance_cases.json', tool_extract_finance_document). Die Engine kennt
+#     Get-EstateCases, $FinanceDir, 'finance\finance_cases.json', tool_extract_finance_document). Die Generatoren kennen
 #     kein Paket; Allowlist-Eintraege dort nur mit reason 'doc:...'. Bewusst textbasiert statt AST (ein Lint fuer
 #     .ps1/.sql/.json/.md; Import-Graph-Tools passen nicht, das Leck ist ein Literal).
 #   - Segment fuer Test-Treiber (jedes scripts/- bzw. scripts/dev/-Skript, das scripts/dev/test_n8n_state.ps1 dot-sourct, der
@@ -29,7 +29,7 @@
 #     Attrappe eines externen Paket-Dienstes) oder 'doc:...'. Scope-Selbst-Asserts brechen ab, wenn die Treiber-Erkennung
 #     nichts mehr findet.
 # Selbst-Asserts (synthetisches Paket 'zzp') laufen vor jedem Scan; stirbt die Erkennung still, bricht der Lint.
-# Scope: packages/core/build/**/*.ps1 + packages/core/db/**/*.sql + packages/core/manifest.json (alle Klassen), steht core im
+# Scope: packages/core/db/**/*.sql + packages/core/manifest.json (alle Klassen), steht core im
 #   Dienst kern (Manifest "runtime": "kern") dazu packages/core/kern/**/*.ts und provisioning/kern/src/**/*.ts,
 #   packages/core/contexts/*.md (nur die ungequoteten Klassen, Prosa-Prompts), scripts/build/**/*.ps1 und die Test-Treiber
 #   (nur Segment; die Lint-Allowlist-JSONs in scripts/build sind Unterdrueckungs-Daten).
@@ -69,7 +69,7 @@ foreach ($p in $pkgNames) {
     }
     foreach ($n in @($mj.protected_contexts)) { if ($n) { [void]$litSet.Add([string]$n) } }
 }
-# Agent-Namen der Nicht-Core-Pakete (Extraktion wie build.ps1/lib/agent_routing.ps1)
+# Agent-Namen der Nicht-Core-Pakete (Extraktion wie scripts/build/lib/agent_routing.ps1)
 $agentNames = @()
 foreach ($p in $pkgNames) {
     $mfPath = Join-Path $RepoRoot "packages\$p\manifest.json"
@@ -101,13 +101,12 @@ function Get-CodePart {
 
 # --- In-Scope-Dateien sammeln ---
 $targets = @()
-$targets += Get-ChildItem (Join-Path $RepoRoot 'packages\core\build') -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue
 $targets += Get-ChildItem (Join-Path $RepoRoot 'packages\core\db')    -Recurse -Filter '*.sql' -ErrorAction SilentlyContinue
 $targets += Get-Item (Join-Path $RepoRoot 'packages\core\manifest.json') -ErrorAction SilentlyContinue
 $targets += Get-ChildItem (Join-Path $RepoRoot 'packages\core\contexts') -Filter '*.md' -ErrorAction SilentlyContinue
-$targets += Get-ChildItem (Join-Path $RepoRoot 'scripts\build') -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue   # Bau-Engine
-# Test-Treiber = jedes Skript unter scripts/ bzw. scripts/dev/, das den gemeinsamen n8n-Test-Helfer
-# scripts/dev/test_n8n_state.ps1 dot-sourct (jeder n8n-Tier muss das: Verbindung + Container-DB), plus der Helfer
+$targets += Get-ChildItem (Join-Path $RepoRoot 'scripts\build') -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue
+# Test-Treiber = jedes Skript unter scripts/ bzw. scripts/dev/, das den gemeinsamen Test-Helfer
+# scripts/dev/test_n8n_state.ps1 dot-sourct (jeder Test am Substrat muss das: Verbindung + Container-DB), plus der Helfer
 # selbst und scripts/llm_suite_advice.ps1. Inhalts- statt Namens-Kriterium: Lints wie config_test.ps1 tragen
 # andere Ratchets und gehoeren nicht hierher. Scope-Selbst-Asserts: der Helfer existiert und je Verzeichnis
 # findet sich >= 1 Treiber, sonst stirbt der Schutz still beim Verschieben/Umbenennen.
@@ -147,7 +146,7 @@ function New-AgentRx([string[]]$Names) {
 $tokenRx = New-TokenRx $pkgNames
 $agentRx = New-AgentRx $agentNames
 
-# Segment-Klasse (Bau-Engine, Test-Treiber): liefert je Identifier-Wort mit Paket-Segment das Wort selbst.
+# Segment-Klasse (scripts/build, Test-Treiber): liefert je Identifier-Wort mit Paket-Segment das Wort selbst.
 function Get-SegmentHits([string]$Code, [string[]]$Pkgs) {
     $set = @{}; foreach ($p in $Pkgs) { $set[$p.ToLowerInvariant()] = $true }
     $hits = New-Object System.Collections.Generic.List[string]
@@ -263,7 +262,7 @@ $allow = @{}
 foreach ($e in $al.allow) {
     $key = "$([string]$e.file)|$([string]$e.literal)"
     if ([string]::IsNullOrWhiteSpace([string]$e.reason)) { Fail "allowlist: Eintrag '$key' ohne reason (jede Ausnahme braucht eine Begruendung)" }
-    if ([string]$e.file -like 'scripts/build/*' -and [string]$e.reason -notlike 'doc:*') { Fail "allowlist: Engine-Eintrag '$key' -- in scripts/build/ ist nur eine Doku-Erwaehnung erlaubt (reason 'doc:…'); Paket-Wissen gehoert ins Manifest/die Paket-Defs" }
+    if ([string]$e.file -like 'scripts/build/*' -and [string]$e.reason -notlike 'doc:*') { Fail "allowlist: Eintrag '$key' -- in scripts/build/ ist nur eine Doku-Erwaehnung erlaubt (reason 'doc:…'); Paket-Wissen gehoert ins Manifest" }
     if ((Test-IsDriver ([string]$e.file)) -and [string]$e.reason -notlike 'fixture:*' -and [string]$e.reason -notlike 'doc:*') { Fail "allowlist: Treiber-Eintrag '$key' -- in Test-Treibern nur reason 'fixture:…' (Default-Ziel/Fall-Szenario) oder 'doc:…'; Agenten-Listen leitet Get-TestRouteAgent aus Manifest/DB ab" }
     if ($allow.ContainsKey($key)) { Fail "allowlist: doppelter Eintrag '$key'"; continue }
     $allow[$key] = [int]$e.count

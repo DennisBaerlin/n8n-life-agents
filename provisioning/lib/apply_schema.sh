@@ -30,9 +30,9 @@ DB_SUPERUSER="postgres"
 # das Release, das alle diese Dateien noch enthielt.
 LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
 LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
-# Zweiter Pflicht-Zwischenstand: Diese Version holt offene Karten, Zeitplaene und Kosten aus n8n; danach baut es niemand mehr nach. Ihre Vorab-Fassung
-# kann es auch.
-LA_TAKEOVER_RELEASE='v0.66.0'; LA_TAKEOVER_FROM='v0.66.0-rc.1'
+# Weitere Pflicht-Zwischenstaende, der aelteste zuerst, je <version>:<ab hier erfuellt> (ihre Vorab-Fassung kann es auch). v0.66.0 holt offene
+# Karten, Zeitplaene und Kosten aus n8n. v0.67.0 nimmt n8n ausser Betrieb; nur auf sie fuehrt der Rueckweg, das Abbild von n8n laedt niemand mehr.
+LA_STEP_RELEASES='v0.66.0:v0.66.0-rc.1 v0.67.0:v0.67.0-rc.1'
 
 # schema_baseline_missing -> installierte Pakete (Leerzeichen-Liste) mit einem Ledger-Eintrag UNTER ihrer Baseline, aber ohne
 #   den Baseline-Eintrag selbst; leer = alles gut, '?' = Stand nicht bestimmbar. Nur unter der Baseline zaehlt: eine frische
@@ -57,21 +57,13 @@ schema_baseline_missing() {
   printf '%s\n' "$out" | tr -d '\r' | sed -n 's/^baseline-missing: *//p' | tail -n1 | tr -d '\n'
 }
 
-# takeover_step_release -> der Zwischenschritt, der vor dieser Version noch fehlt; rc 1 = keiner. Er fehlt, wenn die eingespielte Version aelter
-#   ist oder eine Uebernahme aus n8n offen blieb (Vermerk kern-takeover.<paket>, install_kern.sh); dann ist es nie eine aeltere als die
-#   eingespielte. Frisch (keine VERSION) und dev (nicht vergleichbar) ohne Vermerk laufen durch.
-takeover_step_release() {
-  local have f pkgs
+# step_release_missing -> der aelteste Zwischenstand, der vor dieser Version noch fehlt; rc 1 = keiner. Frisch (keine VERSION) und dev (nicht
+#   vergleichbar) laufen durch.
+step_release_missing() {
+  local have step
   have="$(cat "$(lifeagents_version_marker)" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
-  [ "$(release_cmp "$have" "$LA_TAKEOVER_FROM" 2>/dev/null || true)" != -1 ] || { printf '%s' "$LA_TAKEOVER_RELEASE"; return 0; }
-  for f in "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"/kern-takeover.*; do
-    [ -e "$f" ] || continue
-    installed_needs_n8n || continue
-    # Der Zwischenschritt uebernimmt nur Installiertes; der Vermerk eines entfernten Pakets hielte sonst jedes Update fuer immer an.
-    ! pkgs="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "${N8N_DB_NAME:-n8n}" -c 'SELECT package FROM core.package_registry' 2>/dev/null)" \
-      || grep -qxF "${f##*.}" <<<"$pkgs" || continue
-    if [ "$(release_cmp "$have" "$LA_TAKEOVER_RELEASE" 2>/dev/null || true)" = 1 ]; then printf '%s' "$have"; else printf '%s' "$LA_TAKEOVER_RELEASE"; fi
-    return 0
+  for step in $LA_STEP_RELEASES; do
+    [ "$(release_cmp "$have" "${step#*:}" 2>/dev/null || true)" != -1 ] || { printf '%s' "${step%%:*}"; return 0; }
   done
   return 1
 }
@@ -86,7 +78,7 @@ takeover_step_release() {
 schema_baseline_guard() {
   local miss cli step="$LA_SCHEMA_BASELINE_RELEASE" run='Dein Assistent läuft weiter. '
   miss="$(schema_baseline_missing)"
-  [ -n "$miss" ] || step="$(takeover_step_release)" || return 0
+  [ -n "$miss" ] || step="$(step_release_missing)" || return 0
   ! upgrade_open_backup >/dev/null || run=''   # halb umgebaut: ob er noch ganz laeuft, ist offen
   result_untouched; cli="$(rt_master_cli_hint tty)"
   if [ "$miss" = '?' ]; then
@@ -98,7 +90,7 @@ schema_baseline_guard() {
   die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
 }
 
-# _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,
+# _schema_psql … — psql als postgres-Superuser gegen die App-DB. Peer-Auth am Socket,
 # kein Passwort. ON_ERROR_STOP=1 + -X (ignoriert ~/.psqlrc des postgres-Users).
 _schema_psql() {
   pg_su_psql -v ON_ERROR_STOP=1 -X -d "$N8N_DB_NAME" "$@"
@@ -194,8 +186,8 @@ _emit_core_role_phase() {
   done
   printf '\n-- ===== runtime write-role grants core (%s) =====\n' "$N8N_DB_USER"
   printf 'GRANT USAGE ON SCHEMA agent, core TO %s;\n' "$N8N_DB_USER"
-  # CREATE auf schema agent: der n8n-Memory-Node (memoryPostgresChat) legt agent.<agent>_chat_memory
-  # zur Laufzeit selbst an -> ohne CREATE faellt der erste Agent-Turn mit "permission denied for schema agent".
+  # CREATE auf schema agent: agent.fn_memory_append legt agent.<agent>_chat_memory
+  # zur Laufzeit an -> ohne CREATE faellt der erste Agent-Turn mit "permission denied for schema agent".
   printf 'GRANT CREATE ON SCHEMA agent TO %s;\n' "$N8N_DB_USER"
   printf 'GRANT ALL ON ALL TABLES IN SCHEMA agent, core TO %s;\n' "$N8N_DB_USER"
   printf 'GRANT ALL ON ALL SEQUENCES IN SCHEMA agent, core TO %s;\n' "$N8N_DB_USER"

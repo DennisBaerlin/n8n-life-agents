@@ -2,14 +2,14 @@
 -- core.heartbeats + core.heartbeat_observer — Lebenszeichen des Hintergrund-Teils und ihr Waechter
 --   Anwenden via: db_apply.ps1 -File packages\core\db\core.heartbeats_init.sql
 --
--- Zweck: der root-Teil (Update-Pruefung, Auftraege aus dem Chat, Sicherung) laeuft ausserhalb von n8n und kann still
+-- Zweck: der root-Teil (Update-Pruefung, Auftraege aus dem Chat, Sicherung) laeuft ausserhalb des Dienstes und kann still
 --   stehen bleiben (Schleife im master des Docker-Verbunds). Jeder Lauf schreibt sein Lebenszeichen
---   ueber core.fn_heartbeat_record (root per pg_su_psql, provisioning/lib/common.sh heartbeat_record); der n8n-Zeitgeber
+--   ueber core.fn_heartbeat_record (root per pg_su_psql, provisioning/lib/common.sh heartbeat_record); der Zeitplan
 --   core.cron_heartbeat_watch zaehlt je Lauf die beobachtete Zeit (core.fn_heartbeat_claim) und meldet dem Owner,
 --   wenn ein Signal zu lange schweigt. Eine Uhr: now() der DB; einzige Ausnahme ist notified_at (Zeitpunkt der letzten
 --   eigenen Sicherungs-Meldung, vom root-Teil mitgegeben).
 --   Bei uns anders als ein externer Heartbeat-Dienst (Healthchecks/Uptime Kuma): kein fremder Dienst (Owner-Entscheid);
---   was der Waechter nicht sehen kann (n8n oder PostgreSQL steht, Rechner aus), meldet der Rueckblick nach der Luecke.
+--   was der Waechter nicht sehen kann (Dienst oder PostgreSQL steht, Rechner aus), meldet der Rueckblick nach der Luecke.
 --
 -- Ephemer (Betriebs-Zustand, keine Nutzerdaten) -> nicht im backup-Block des Manifests; nach Wiederherstellen oder
 --   Neuinstallation beginnt alles mit dem ersten Beat neu.
@@ -57,5 +57,5 @@ CREATE TABLE IF NOT EXISTS core.heartbeat_observer (
     fail_count     int NOT NULL DEFAULT 0 CHECK (fail_count >= 0),
     CONSTRAINT heartbeat_observer_lookback CHECK ((lookback_from IS NULL) = (lookback_gap_s IS NULL))
 );
--- Rechte: root schreibt als Superuser, n8n ueber die Laufzeit-Grants auf core (apply_schema.sh Phase 4); core_ro liest
+-- Rechte: root schreibt als Superuser, der Dienst ueber die Laufzeit-Grants auf core (apply_schema.sh Phase 4); core_ro liest
 -- die Tabellen nicht (nicht auf der Erlaubnisliste in util_create_core_ro.sql).

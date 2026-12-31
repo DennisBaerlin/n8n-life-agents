@@ -15,13 +15,11 @@
 #   [todo]     TODO/FIXME ohne Ausloeser: erlaubt sind "TODO(<Ausloeser>)" oder "TODO wenn/sobald/nach/falls/bei ...".  comment-lint: ok Regeltext
 #   [caps]     Betonung in Grossbuchstaben (feste Wortliste; Abkuerzungen wie JSON, NULL, HITL treffen nicht).
 #   [kopf]     Pflichtteile tragender Koepfe neuer Dateien: scripts/**/*.ps1 (ohne lib/) mit Aufruf-Beispiel und Exit-Code;
-#              R__fn_*.sql mit Titelzeile "-- fn_<name>" und mindestens einer Beschreibungszeile; packages/*/build/**/*.ps1 mit
-#              mindestens zwei Kopfzeilen; provisioning/lib/*.sh mit erster Zeile "<datei> — <Zweck>" und wer sie sourct;
+#              R__fn_*.sql mit Titelzeile "-- fn_<name>" und mindestens einer Beschreibungszeile; provisioning/lib/*.sh mit erster Zeile "<datei> — <Zweck>" und wer sie sourct;
 #              provisioning/*.sh mit Aufruf und Exit-Code. "Dot-gesourct von <datei>.ps1" im Kopf verlangt, dass es die Datei gibt.
 #              Dazu in jeder R__fn_*.sql: liest eine neue oder geaenderte Zeile einen Eingabe-Key aus p, steht er in einem Kommentar.
 # Ausnahme je Zeile: "comment-lint: ok <Grund>" im selben Kommentar (Lint-Marker, bleibt stehen).
-# Nicht geprueft (bewusst): generierte Dateien (packages/*/workflows/, docs/site/public/), node_modules/, jsCode in Build-Defs
-# (liegt in PowerShell-Here-Strings).
+# Nicht geprueft (bewusst): generierte Dateien (docs/site/public/), node_modules/.
 # Aufruf:
 #   .\scripts\comment_lint.ps1                     # Arbeitsbaum gegen merge-base mit origin/main (Fallback main)
 #   .\scripts\comment_lint.ps1 -Staged             # nur der gestagte Diff (prek-Hook)
@@ -39,7 +37,7 @@ $u8 = New-Object System.Text.UTF8Encoding($false)
 $Files = @($Files | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
 # --- Dateiauswahl ----------------------------------------------------------------------------------------------
-$excludeRx = '^(packages/[^/]+/workflows/|docs/site/public/)|(^|/)node_modules/'
+$excludeRx = '^docs/site/public/|(^|/)node_modules/'
 function Get-Lang([string]$Path) {
     if ($Path -match '\.ps1$') { return 'ps' }
     if ($Path -match '\.sql$') { return 'sql' }
@@ -262,9 +260,6 @@ function Get-HeadGaps([string]$Path, [string]$Lang, $Comments) {
     }
     # Inhaltszeilen des Kopfs: ohne Leerzeilen, #Requires und shellcheck-Direktiven.
     $headLines = @($Comments | Where-Object { $_.Head } | ForEach-Object { $_.Text } | Where-Object { $_.Trim() -and $_ -notmatch '^\s*(Requires|shellcheck)\b' })
-    if ($Lang -eq 'ps' -and $Path -match '(^|/)packages/[^/]+/build/') {
-        if ($headLines.Count -lt 2) { $gaps += 'Kopf mit mindestens zwei Zeilen (was die Datei baut; Ausloeser und Ausgang)' }
-    }
     if ($Lang -eq 'sh' -and $Path -match '(^|/)provisioning/lib/([^/]+\.sh)$') {
         $base = $Matches[2]
         if ($headLines.Count -eq 0 -or $headLines[0] -notmatch ('^\s*' + [regex]::Escape($base) + '\s+(—|--|-)\s+\S')) { $gaps += "erste Zeile '# $base — <Zweck>'" }

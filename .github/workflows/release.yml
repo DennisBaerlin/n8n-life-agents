@@ -12,7 +12,7 @@
 #
 # "Was kommt ins Release" = eine Wahrheit: die git-archive-Pathspec unten (provisioning packages
 # .gitattributes) — genau die Pfade, die provision.sh zur Laufzeit liest (REPO_ROOT/packages = Core-Paket +
-# Pakete inkl. packages/<pkg>/workflows und packages/<pkg>/db, Schema/Migrationen paket-relativ;
+# Pakete inkl. packages/<pkg>/kern und packages/<pkg>/db, Schema/Migrationen paket-relativ;
 # provisioning/ = der Kern, provision.sh inklusive). `git archive` ist deterministisch
 # (mtime = Commit-Zeit) und nimmt nur
 # getrackte Dateien -> gitignorte Secrets (.env/.local/.claude) koennen strukturell nicht hinein;

@@ -92,19 +92,6 @@ Test-Case 'Commit-Pruefungen mit pwsh und anderen Programmen sind gruen' @{
     $C = "        # entry: powershell -File alt`n        entry: pwsh -File x`n        entry: prek run shellcheck`n"  # ps-edition: muster
 } $false ''
 
-# Auch der Workflow-Bau startet pwsh: kein Sonderweg mehr.
-Test-Case 'Workflow-Bau in powershell ist rot' @{
-    $S = $ok
-    $C = "        entry: powershell -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n"  # ps-edition: muster
-} $true 'pwsh'
-Test-Case 'Workflow-Bau-Test in powershell ist rot' @{
-    $S = $ok
-    $C = "        entry: powershell -NoProfile -File $D/dev/workflow_drift_test.ps1`n"  # ps-edition: muster
-} $true 'pwsh'
-Test-Case 'Workflow-Bau in pwsh ist gruen' @{
-    $S = $ok
-    $C = "        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File $D/build/build.ps1 -VerifyWorkflows`n        entry: pwsh -NoProfile -File $D/dev/workflow_drift_test.ps1`n"
-} $false ''
 # Hooks in settings.json starten pwsh, auch ihr Test laeuft dort.
 $hookTest = { param($shell) "      - id: g`n        entry: $shell -NoProfile -File $D/dev/owner_window_hook_test.ps1`n        always_run: true`n" }
 foreach ($row in @(@('powershell', $true), @('powershell.exe', $true), @('pwsh', $false))) {  # ps-edition: muster

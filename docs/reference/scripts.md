@@ -1,6 +1,6 @@
-# Referenz zu `scripts/CLAUDE.md`, `scripts/build/CLAUDE.md` und `tests/CLAUDE.md`
+# Referenz zu `scripts/CLAUDE.md` und `tests/CLAUDE.md`
 
-On-demand lesen; **keine Regeln** (die stehen in den drei `CLAUDE.md`). Hier steht nur, was Code und Kopf-Kommentare nicht sagen: Gründe, Fallen, Entscheide, Handgriffe. Mechanik → Kopf des Skripts; Gate-Stufen → `CONTRIBUTING.md` *The enforcement gates*.
+On-demand lesen; **keine Regeln** (die stehen in den beiden `CLAUDE.md`). Hier steht nur, was Code und Kopf-Kommentare nicht sagen: Gründe, Fallen, Entscheide, Handgriffe. Mechanik → Kopf des Skripts; Gate-Stufen → `CONTRIBUTING.md` *The enforcement gates*.
 
 ## Zugang zu GitHub
 
@@ -17,7 +17,7 @@ Claude erreicht GitHub nur über die App `life-agents-claude` (`scripts/lib/gith
 Mechanik (Zustandsdatei, Wegwerf-Container, `Suspend-TestTimers`): `scripts/lib/test_stack.ps1`; Zuordnung der `.env`-Keys: `scripts/lib/test_install_env.ps1` und `.env.example`.
 
 - **Eingang:** Eine Nachricht legt der Test in die Telegram-Attrappe (`POST /__push`), der Dienst `kern` holt sie dort ab wie bei Telegram. Die Kennungen (`update_id`) müssen steigen: Ein Abruf bestätigt alles darunter, eine kleinere käme nie an.
-- **Mock-LLM:** Weil nur der Upstream des LLM-Gateways umgestellt ist, testet der Gratis-Tier die Gateway-Haltepunkte mit (der Stub loggt sie als `markers`).
+- **Mock-LLM:** Weil nur das Ziel der KI-Anfragen des Dienstes kern umgestellt ist (`KERN_MODEL_URL`), testet der Gratis-Tier seine Marken für den Zwischenspeicher mit (der Stub loggt sie als `markers`).
 - **Test-Dokumente** (`tests/mock_telegram/docs/`): Ihre Werte sind die der Mock-Szenarien und Routing-Fixtures.
 
 ## Entwickler-Instanz vs. Produktiv-System (`DEV_INSTANCE_*` / `LIVE_INSTANCE_*`)
@@ -30,10 +30,6 @@ Das Reset-Skript der Entwickler-Instanz ist stillgelegt; seine Ziel-Sperre bleib
 ## Entscheidungen (bei uns anders — belegt)
 
 - **Layout-/Doku-Enforcement als PowerShell-local-Hooks** (doc_lint Check 8/8b + `layout_lint`) statt OSS-Tools: ls-lint liest keine Datei-Inhalte; pygrep/semgrep können weder zeilen-genaue Ratchet-Suppression noch pfad-abgeleitete Erwartungswerte; lychee/MD051/remark erfassen nur echte `[text](file#anchor)`-Links, nicht die deutsche Prosa-Pointer-Form. Kipp-Kriterien → privates Backlog.
-
-## Bau-Engine
-
-- Core unterscheidet sich von den anderen Paketen nur per Manifest als Host (`privileged:true`); ein Repo ohne Domänen-Pakete baut.
 
 ## DB-Tests an festen Kalendertagen
 

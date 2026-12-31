@@ -6,8 +6,8 @@
 --   Handler zu rufen), danach derselbe Weg wie ein Chat-Knopf: core.fn_dispatch_callback (Member-Gate) -> Registry-
 --   Handler. Idempotent wie der Knopf (der letzte Tipp gilt), darum kein Idempotenz-Schluessel.
 --   Nur der Toast des Handlers geht zurueck; owner_notice/choice_card/message verwirft der App-Weg.
---   Ausnahme Prefix open (core.fn_handle_open_cb): Der Tipp holt eine wartende Sache in den eigenen Chat. Senden kann nur der Workflow,
---   darum steht in send, was core.main_app_serve verschickt, bevor er antwortet: {kind:'prompt', chat_id} (die eben zurueckgeholte
+--   Ausnahme Prefix open (core.fn_handle_open_cb): Der Tipp holt eine wartende Sache in den eigenen Chat. Senden kann nur der Dienst,
+--   darum steht in send, was er (src/app.ts) verschickt, bevor er antwortet: {kind:'prompt', chat_id} (die eben zurueckgeholte
 --   Frage) oder {kind:'message', messages:[…]} (Form core.sub_send_messages), dazu failed_toast fuer einen gescheiterten Versand. send geht
 --   nie an die Seite. close:true = die Seite schliesst sich, der Chat dahinter zeigt die Sache.
 --   Nie RAISE (Notnetz -> core.fn_app_refusal('error')).

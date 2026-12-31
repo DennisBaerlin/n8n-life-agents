@@ -34,13 +34,6 @@ function Get-LiveSqlCommand([string]$Project) {
     return "docker exec -i -u postgres $Project-postgres psql -X -q -v ON_ERROR_STOP=1 -d n8n"
 }
 
-# Befehl fuer die Gateway-Mitschrift (GET /__usage, nur lesend); der master teilt den Netz-Namensraum des Pods.
-function Get-LiveUsageCommand([string]$Project, [string]$After = '', [int]$Limit = 5000) {
-    if ($After -and $After -notmatch '^[A-Za-z0-9_.-]+$') { throw 'after: nur Buchstaben, Ziffern, _ . -' }
-    $q = "limit=$Limit"; if ($After) { $q = "after=$After&$q" }
-    return "docker exec $Project-master curl -fsS 'http://127.0.0.1:8090/__usage?$q'"
-}
-
 # Das SQL beginnt immer lesend; jede Sitzung ueber diesen Weg kann nicht schreiben.
 # search_path: der gehaertete Datenbank-Pfad (pg_catalog, agent, core) kennt public nicht, dort liegen die n8n-Tabellen
 # (execution_entity, workflow_entity, execution_data) -> public hinten anhaengen statt den Pfad zu ersetzen (Paket-Schwaenze
@@ -148,10 +141,4 @@ function Invoke-LiveSql($Target, [string]$Sql) {
     $rt = Get-LiveRuntime $Target
     $r = Invoke-LiveRemote $Target (Get-LiveSqlCommand $Target.Project) (Get-LiveReadOnlySql $Sql)
     [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt; ErrorText = (Get-LiveSqlErrorText $r.Err) }
-}
-
-function Invoke-LiveUsage($Target, [string]$After = '', [int]$Limit = 5000) {
-    $rt = Get-LiveRuntime $Target
-    $r = Invoke-LiveRemote $Target (Get-LiveUsageCommand $Target.Project $After $Limit)
-    [pscustomobject]@{ Lines = $r.Lines; Rc = $r.Rc; Runtime = $rt }
 }

@@ -1,5 +1,5 @@
 # master.Dockerfile — das eine eigene Image des Docker-Verbunds: darin laeuft provision.sh (LIFEAGENTS_RUNTIME=compose,
-# compose.yml). Kein Datenbank-, n8n- oder Gateway-Server, nur die Werkzeuge des Installers + Docker-CLI mit Compose-Plugin,
+# compose.yml). Kein Datenbank-Server, nur die Werkzeuge des Installers + Docker-CLI mit Compose-Plugin,
 # um die anderen Container des Verbunds zu steuern (lib/runtime.sh, Positivliste).
 #
 # Bau-Kontext = der Release-Baum, genau wie das Release-Asset (`git archive`, nur getrackte Dateien, LF laut .gitattributes):
@@ -18,11 +18,11 @@ FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash jq curl gnupg ca-certificates openssl util-linux procps iproute2 zlib1g \
  && rm -rf /var/lib/apt/lists/*
-# Node (glibc-Build, Hauptversion 24 = NODE_MAJOR-Pin) fuer die n8n-Korrektur, die DNS-Probe und den Wizard (wizard/server.js); Docker-CLI ist statisch.
+# Node (glibc-Build, Hauptversion 24 = NODE_MAJOR-Pin) fuer die DNS-Probe und den Wizard (wizard/server.js); Docker-CLI ist statisch.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
-# uid/gid 1000 = Nutzer "node" in den n8n-/Gateway-Images: Dateien root:n8n 0640 in den geteilten Volumes bleiben dort lesbar.
+# uid/gid 1000 = Nutzer "node" im Node-Abbild (Dienst kern, Bild-Maler): Dateien root:n8n 0640 in den geteilten Volumes bleiben dort lesbar.
 RUN groupadd -g 1000 n8n && useradd -u 1000 -g 1000 -M -d /nonexistent -s /usr/sbin/nologin n8n
 COPY provisioning /opt/lifeagents/provisioning
 COPY packages /opt/lifeagents/packages

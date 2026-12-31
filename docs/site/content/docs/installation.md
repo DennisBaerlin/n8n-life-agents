@@ -108,10 +108,10 @@ Wählst du **Über meine FritzBox**, prüft die Einrichtung zuerst, ob dein Ansc
 
 Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Nur bei ihr kommen auch die Telegram-Nachrichten über den Proxy. Das kannst du tun: auf einen frischen Rechner umziehen, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
 
-- Leite **ausschließlich** diese Adress-Pfade an n8n weiter, alles andere soll der Proxy abweisen:
+- Leite **ausschließlich** diese Adress-Pfade an das System weiter, alles andere soll der Proxy abweisen:
   - `/webhook/*`, `/webhook-waiting/*`, `/webhook-waiting-telegram`
   - `/webhook-waiting/*` und `/webhook-waiting-telegram` sind **Pflicht**: Darüber laufen die Bestätigungs-Knöpfe. Mit `/webhook-waiting-telegram` antworten die Knöpfe direkt im Chat (ein Tipp, kein Browserfenster); fehlt die Route, öffnen sie stattdessen eine Webseite. Ob alles passt, zeigt `lifeagents doctor`.
-- Reiche die Header `X-Forwarded-For`, `X-Forwarded-Host` und `X-Forwarded-Proto` an n8n durch (Caddy macht das automatisch).
+- Reiche die Header `X-Forwarded-For`, `X-Forwarded-Host` und `X-Forwarded-Proto` durch (Caddy macht das automatisch).
 - Sorge für ein gültiges HTTPS-Zertifikat (zum Beispiel Let's Encrypt) auf deiner Domain.
 
 Die fertige Konfiguration für deinen Proxy zeigt `lifeagents proxy show` (sie liegt auch in `/etc/lifeagents/reverse-proxy.caddyfile`); steht dein Proxy auf einem anderen Rechner, stellst du mit `lifeagents proxy set <IP>` um. Datei und Umstell-Befehl gibt es nur bei diesen alten Installationen. Läuft der Bot nach einer Änderung nicht, prüft `lifeagents doctor`.

@@ -1,5 +1,5 @@
 # install_pg.sh — PostgreSQL im Docker-Verbund (offizieller postgres-Container, Hauptversion PG_VERSION per Image-Pin)
-# mit n8n-DB und -Rolle. Gesourct von provision.sh. Definiert install_postgres (Container + DB/Rolle), require_utf8_db,
+# mit App-DB und -Rolle. Gesourct von provision.sh. Definiert install_postgres (Container + DB/Rolle), require_utf8_db,
 # apply_db_timezone. Liest Globals (provision.sh setzt Defaults): PG_VERSION, N8N_DB_NAME, N8N_DB_USER, N8N_DB_PASSWORD,
 # TIMEZONE (nur install_postgres).
 
@@ -8,7 +8,7 @@ _pg_super() { pg_su_exec "$@"; }
 
 # require_utf8_db — UTF-8 ist Gesetz (provisioning/CLAUDE.md): eine bestehende Nicht-UTF8-App-DB (angelegt auf einem
 # System mit LANG="C", Proxmox-Vorlage) speichert Umlaute nur als Bytes. Nie still weiter, nie automatisch
-# loeschen. Laeuft zweimal: in preflight() (vor upgrade_prepare -> ein Update haelt n8n gar nicht erst an) und nach
+# loeschen. Laeuft zweimal: in preflight() (vor upgrade_prepare -> ein Update haelt den Dienst kern gar nicht erst an) und nach
 # createdb in install_postgres. Fehlt die DB (oder PG), ist nichts zu pruefen.
 require_utf8_db() {
   local enc

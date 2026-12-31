@@ -1,9 +1,8 @@
 ﻿#Requires -Version 7.6
-# Test von scripts/config_fallback_lint.ps1: je Fall ein Wegwerf-Baum (Manifest, eine SQL-Datei, ein Workflow, ein Shell-Skript,
-# Allowlist). Gruen: jede Einstellung ueber fn_config_require bzw. Ausdruck ohne Rueckfall gelesen, jeder Manifest-Key hat einen Leser.
+# Test von scripts/config_fallback_lint.ps1: je Fall ein Wegwerf-Baum (Manifest, eine SQL-Datei, eine Quelle im Dienst kern, ein Shell-Skript,
+# Allowlist). Gruen: jede Einstellung ueber fn_config_require gelesen, jeder Manifest-Key hat einen Leser.
 # Rot: Rueckfall im Code (auch gleich dem Manifest), fn_config_get ohne begruendeten Eintrag, Key ohne Manifest-Zeile, falsches
-# Paket, Manifest-Key ohne Leser, unpassender, veralteter oder falsch gezaehlter Allowlist-Eintrag. -Ts = Paket im Dienst kern: eine .ts-Datei
-# statt des Workflows.
+# Paket, Manifest-Key ohne Leser, unpassender, veralteter oder falsch gezaehlter Allowlist-Eintrag.
 # Aufruf: .\scripts\dev\config_fallback_lint_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -13,7 +12,7 @@ $ps = (Get-Process -Id $PID).Path
 $fails = 0
 
 $manifest = @'
-{ "name": "finance", "config": {
+{ "name": "finance", "runtime": "kern", "config": {
   "advisor": { "window": { "value": "60" }, "buffer": { "value": "0.10" } },
   "feature": { "gate": { "value": "true" } },
   "cron_enable": { "remind": { "value": "true" } },
@@ -28,30 +27,23 @@ w := core.fn_config_require('finance','advisor','buffer')::numeric;
 x := finance.fn_config_eur_in_currency('fee_eur', v_cur, v_day);
 SELECT COALESCE(core.fn_config_get('finance','cron_enable','remind') = 'true', false);
 '@
-$goodQuery = "SELECT core.fn_config_require('finance','feature','gate') = 'true' AS gate_on"
-$goodExpr = "={{ `$('Load Config').item.json.general.voice }}"
+$goodTs = @'
+// COALESCE(core.fn_config_get('finance','feature','gate'), 'x') steht hier nur im Kommentar
+export default defineCron({ scheduleKey: 'remind', enableKey: 'remind', run: (ctx) => ctx.db.as('host').one(
+  `SELECT core.fn_config_require('finance', 'feature', 'gate') AS gate, core.fn_config_require('finance', 'general', 'voice') AS voice`) });
+'@
 $goodShell = "v=`"`$(psql -tAc `"SELECT core.fn_config_get('finance','general','tag')`")`""
 
 # Run-Case <name> <erwartete Fehler> ... <Teil der Meldung>
-function Run-Case([string]$Name, [int]$Want, [string]$Sql = $goodSql, [string]$Query = $goodQuery, [string]$Expr = $goodExpr,
-    [string]$Shell = $goodShell, [string]$Allow = '', [string]$Says = '', [string]$Ts = '', [string]$Runtime = 'kern', [switch]$NoWorkflow) {
+function Run-Case([string]$Name, [int]$Want, [string]$Sql = $goodSql, [string]$Ts = $goodTs, [string]$Shell = $goodShell, [string]$Allow = '', [string]$Says = '', [string]$Mf = $manifest) {
     $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('cfl_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
-        foreach ($d in @('packages\finance\db\migrations', 'packages\finance\workflows', 'scripts\build', 'provisioning\lib')) { New-Item -ItemType Directory -Force (Join-Path $dir $d) | Out-Null }
-        $mf = if ($Ts) { $manifest.Replace('"name": "finance",', "`"name`": `"finance`", `"runtime`": `"$Runtime`",") } else { $manifest }
-        [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\manifest.json'), $mf, $u8)
+        foreach ($d in @('packages\finance\db\migrations', 'packages\finance\kern\crons', 'scripts\build', 'provisioning\lib')) { New-Item -ItemType Directory -Force (Join-Path $dir $d) | Out-Null }
+        [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\manifest.json'), $Mf, $u8)
         [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\db\migrations\R__fn_x.sql'), $Sql, $u8)
         # Eingefrorene Migrationen zaehlen nicht, auch mit Rueckfall.
         [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\db\migrations\V001__old.sql'), "SELECT COALESCE(core.fn_config_get('finance','advisor','window'), '1');", $u8)
-        $wf = [ordered]@{ name = 'agent.finance.x'; nodes = @(
-                [ordered]@{ name = 'Read'; type = 'n8n-nodes-base.postgres'; parameters = [ordered]@{ query = $Query; options = [ordered]@{ v = $Expr } } }
-                [ordered]@{ name = 'Doc'; type = 'n8n-nodes-base.stickyNote'; parameters = [ordered]@{ content = "core.fn_config_get(finance,x,y)" } }) }
-        if ($Ts) {
-            $wf.nodes = @()
-            New-Item -ItemType Directory -Force (Join-Path $dir 'packages\finance\kern\crons') | Out-Null
-            [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\kern\crons\x.ts'), $Ts, $u8)
-        }
-        if (-not $NoWorkflow) { [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\workflows\a-agent.finance.x.json'), (ConvertTo-Json -InputObject $wf -Depth 10), $u8) }
+        [System.IO.File]::WriteAllText((Join-Path $dir 'packages\finance\kern\crons\x.ts'), $Ts, $u8)
         [System.IO.File]::WriteAllText((Join-Path $dir 'provisioning\lib\x.sh'), $Shell, $u8)
         [System.IO.File]::WriteAllText((Join-Path $dir 'scripts\build\config_fallback_allowlist.json'), "{ `"allow`": [ $Allow ] }", $u8)
         $out = (& $ps -NoProfile -ExecutionPolicy Bypass -File $lint -Root $dir | Out-String)
@@ -72,8 +64,6 @@ $sameSql = $goodSql -replace "v := core.fn_config_require\('finance', 'advisor',
 Run-Case 'Rueckfall gleich dem Manifest ist rot' 1 -Sql $sameSql -Says "advisor.window Rueckfall '60'"
 Run-Case 'cron_enable fail-closed bleibt erlaubt' 0 -Sql ($goodSql + "`nSELECT COALESCE(core.fn_config_get('finance','cron_enable','remind'), 'false');")
 Run-Case 'Rueckfall ueber Variable ist rot' 1 -Sql ($goodSql + "`nv_w := core.fn_config_require('finance','advisor','window')::int;`nRETURN COALESCE(v_w, 12);") -Says "advisor.window Rueckfall '12'"
-Run-Case 'Workflow-SQL mit Rueckfall ist rot' 1 -Query "SELECT COALESCE((SELECT value FROM core.config WHERE category='feature' AND key='gate'),'true') AS gate_on" -Says "agent.finance.x / Read: feature.gate Rueckfall 'true'"
-Run-Case 'Ausdrucks-Rueckfall ist rot' 1 -Expr "={{ `$('L').item.json.general.voice || 'a' }}" -Says "general.voice Rueckfall 'a'"
 Run-Case 'Rueckfall eines spaeteren Befehls zaehlt nicht' 0 -Sql ($goodSql + "`nIF core.fn_config_require('finance','advisor','window')::int > 5 THEN x := 1; END IF;`nSELECT 1 INTO v_cnt;`nRETURN COALESCE(v_cnt, 60);")
 # R2 Pflicht-Getter
 $getNoFb = $goodSql + "`nIF core.fn_config_get('finance','feature','gate') IS DISTINCT FROM 'true' THEN"
@@ -89,21 +79,15 @@ Run-Case 'nicht lesbarer Schluessel wird gemeldet' 1 -Sql ($goodSql + "`nSELECT 
 Run-Case 'fn_config_require mit unbekanntem Key' 1 -Sql ($goodSql + "`nv := core.fn_config_require('finance','advisor','windwo');") -Says 'steht in keinem Manifest'
 Run-Case 'falsches Paket' 1 -Sql ($goodSql + "`nv := core.fn_config_require('core','advisor','window');") -Says "liest Paket 'core'"
 # R4 rueckwaerts
-Run-Case 'Manifest-Key ohne Leser' 1 -Expr '={{ 1 }}' -Says 'general.voice hat keinen Leser'
+$noVoice = $goodTs.Replace("'voice'", "'tag'")
+Run-Case 'Manifest-Key ohne Leser' 1 -Ts $noVoice -Says 'general.voice hat keinen Leser'
 Run-Case 'Shell-Leser zaehlt' 1 -Shell 'echo nichts' -Says 'general.tag hat keinen Leser'
-Run-Case 'unread: haelt einen Key ohne Leser' 0 -Expr '={{ 1 }}' -Allow (Entry $mfWhere 'general.voice' '-' 'unread: nur fuer die Anzeige')
+Run-Case 'unread: haelt einen Key ohne Leser' 0 -Ts $noVoice -Allow (Entry $mfWhere 'general.voice' '-' 'unread: nur fuer die Anzeige')
 Run-Case 'unread: an einer Lese-Stelle ist rot' 1 -Sql $getNoFb -Allow (Entry $sqlWhere 'feature.gate' '-' 'unread: falsch') -Says 'braucht reason'
-# Paket im Dienst kern
+# Dienst kern
 $kernSql = $goodSql -replace "SELECT COALESCE\(core\.fn_config_get\('finance','cron_enable','remind'\).*", ''
-$goodTs = @'
-// COALESCE(core.fn_config_get('finance','feature','gate'), 'x') steht hier nur im Kommentar
-export default defineCron({ scheduleKey: 'remind', enableKey: 'remind', run: (ctx) => ctx.db.as('host').one(
-  `SELECT core.fn_config_require('finance', 'feature', 'gate') AS gate, core.fn_config_require('finance', 'general', 'voice') AS voice`) });
-'@
-Run-Case 'Dienst: SQL-Text und enableKey sind Leser' 0 -Sql $kernSql -Ts $goodTs
-Run-Case 'Dienst ohne einen einzigen Ablauf ist gruen' 0 -Sql $kernSql -Ts $goodTs -NoWorkflow
-Run-Case 'weder Ablauf noch Dienst-Quelle: Scan tot' 3 -NoWorkflow -Says 'Scan tot'
-Run-Case 'Zwilling eines Pakets in n8n ist kein Leser' 3 -Sql $kernSql -Ts $goodTs -Runtime 'n8n' -Says 'cron_enable.remind hat keinen Leser'
+Run-Case 'Dienst: SQL-Text und enableKey sind Leser' 0 -Sql $kernSql
+Run-Case 'Paket ohne runtime kern hat keine Quellen: Scan tot' 3 -Mf ($manifest.Replace('"runtime": "kern", ', '')) -Says 'Scan tot'
 Run-Case 'Dienst: Rueckfall im SQL-Text ist rot' 1 -Sql $kernSql -Ts $goodTs.Replace("core.fn_config_require('finance', 'general', 'voice')", "COALESCE(core.fn_config_get('finance', 'general', 'voice'), 'a')") -Says "packages/finance/kern/crons/x.ts: general.voice Rueckfall 'a'"   # lint-ignore: erfundener Pfad
 Run-Case 'Dienst: enableKey ohne Manifest-Zeile' 2 -Sql $kernSql -Ts $goodTs.Replace("enableKey: 'remind'", "enableKey: 'remnid'") -Says 'cron_enable.remnid steht in keinem Manifest'
 # Allowlist-Pflege

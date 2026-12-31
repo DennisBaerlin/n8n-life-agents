@@ -217,11 +217,12 @@ test('Konto wird knapp: offene Frage als Bild an den Owner, jede Lage einmal', a
 
 // ---- Zinsen -------------------------------------------------------------------------------------------------------
 test('Zinsen: Wer selbst bucht, bekommt jede Periode einmal gebucht, ohne Nachricht; nach dem anderen Konto fragt die Morgen-Nachricht (ctf02)', async () => {
+  // Tageszinsen nach echten Kalendertagen: 30E/360 gibt für den 31. nichts, dann fehlte an diesen Tagen eine Periode.
   for (const [name, days, unit, auto] of [['Kern Tagesgeld', 40, 'month', false], ['Kern Täglich', 3, 'day', true], ['Kern Gesperrt', 3, 'day', true]] as const) {
     await many(`WITH a AS (INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ($1, 'cash', 'EUR', 'active') RETURNING id),
         t AS (INSERT INTO finance.transactions (account_id, amount, transaction_date, category) SELECT id, 12000, current_date - 100, 'other' FROM a)
       INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, day_count_convention, valid_from, auto_post)
-      SELECT id, 2.4, 1, $2, '30E/360', current_date - $3::int, $4 FROM a`, [name, unit, days, auto]);
+      SELECT id, 2.4, 1, $2, $5, current_date - $3::int, $4 FROM a`, [name, unit, days, auto, unit === 'day' ? 'ACT/365' : '30E/360']);
   }
   const booked = async (name: string) => (await many("SELECT t.id FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = $1 AND t.category = 'interest'", [name])).length;
   const [{ id: locked }] = (await many("SELECT id FROM finance.accounts WHERE name = 'Kern Gesperrt'")) as [{ id: number }];

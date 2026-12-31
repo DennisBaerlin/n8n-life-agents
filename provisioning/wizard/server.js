@@ -3,7 +3,7 @@
 // WAS: sammelt im Fenster der Start-App die Antworten, die die CLI im Terminal fragt, und fährt danach den vorhandenen
 //   Installer `provision.sh --unattended`. Er ersetzt keine Installer-Logik: Fragen und Prüfregeln kommen über
 //   bridge.sh aus derselben Quelle wie die CLI (release_inputs.sh, Manifeste), der Ablauf steht in flow.js.
-// Schutz: Er läuft im `master`, im selben Netz-Namensraum wie n8n. Darum
+// Schutz: Er läuft im `master`, im selben Netz-Namensraum wie der Dienst kern. Darum
 //   - Einmal-Wert nur im Arbeitsspeicher, ausgestellt über einen Unix-Socket, den nur root im master erreicht
 //     (`node ctl.js issue`, die App ruft das per `docker exec`); jeder neue Wert macht den alten ungültig;
 //   - strenge Host- und Origin-Prüfung (gegen DNS-Rebinding und fremde Seiten), Sitzungs-Cookie HttpOnly +
@@ -14,7 +14,7 @@
 //     unter /run, und wird nach dem Lauf gelöscht; ihr Format (KEY=wert roh, Positivliste) liest release_inputs.sh ohne Ausführen;
 //   - der Fehlerbericht entsteht aus festen Feldern (Positivliste) und dem gefilterten Abschluss-Protokoll, nie aus anderem Log-Text;
 //   - nach „Fertig“ (`ctl.js finish`) löscht er Fortschritt und Schlüssel und beendet sich.
-// Bewusst dependency-frei (nur Node-Core) wie das LLM-Gateway: kein npm install, keine Lieferkette.
+// Bewusst dependency-frei (nur Node-Core): kein npm install, keine Lieferkette.
 'use strict';
 const http = require('http');
 const net = require('net');
@@ -31,7 +31,7 @@ const VERSION = '1';
 const PORT = parseInt(process.env.WIZARD_PORT || '8091', 10);
 // Docker-Betrieb (LIFEAGENTS_RUNTIME=compose): der Rand `edge` veröffentlicht nur 127.0.0.1:${LA_WIZARD_PORT} des Rechners
 // und reicht an anchor:8091 weiter — darum im Pod auf 0.0.0.0 lauschen, Host/Origin = die veröffentlichte Adresse (Caddy
-// reicht Host unverändert durch). Schutz bleibt Einmal-Wert + Host/Origin + CSRF (n8n im selben Namensraum sieht den Port).
+// reicht Host unverändert durch). Schutz bleibt Einmal-Wert + Host/Origin + CSRF (der Dienst kern im selben Namensraum sieht den Port).
 const COMPOSE = process.env.LIFEAGENTS_RUNTIME === 'compose';
 const BIND = process.env.WIZARD_BIND || (COMPOSE ? '0.0.0.0' : '127.0.0.1');
 const DEFAULT_ORIGIN = /^\d{1,5}$/.test(process.env.LA_WIZARD_PORT || '') ? `http://127.0.0.1:${process.env.LA_WIZARD_PORT}`
@@ -64,7 +64,7 @@ const UI_DIR = path.join(__dirname, 'ui');
 const PROGRESS = path.join(STATE_DIR, 'progress.json');
 const LOG_FILE = path.join(STATE_DIR, 'provision.log');
 const FINALIZE_LOG = path.join(STATE_DIR, 'finalize.log');
-// Abschluss nach dem Pairing: ein Lauf spielt alle Workflows neu ein und braucht auf langsamen Rechnern viele Minuten.
+// Abschluss nach dem Pairing: ein Lauf startet den Dienst neu und braucht auf langsamen Rechnern Minuten.
 const FINALIZE_TIMEOUT_MS = Math.max(100, parseInt(process.env.WIZARD_FINALIZE_TIMEOUT_MS || String(20 * 60 * 1000), 10));
 const FINALIZE_RETRY_MS = Math.max(0, parseInt(process.env.WIZARD_FINALIZE_RETRY_MS || '20000', 10));
 const FINALIZE_TRIES = 3;
@@ -99,8 +99,7 @@ function rnd(n = 32) { return crypto.randomBytes(n).toString('base64url'); }
 // Umgebung für Kind-Prozesse: nur, was sie brauchen (der Wizard selbst hat keine Geheimnisse in seiner Env).
 function childEnv(extra) {
   const keep = ['PATH', 'LANG', 'LC_ALL', 'HOME', 'REPO_ROOT', 'LIFEAGENTS_LIB', 'LIFEAGENTS_TELEGRAM_API', 'LIFEAGENTS_RUNTIME',
-    'COMPOSE_PROJECT_NAME', 'COMPOSE_FILE', 'TZ',
-    'LLM_GATEWAY_DIR'];   // install_kern liest nach dem Koppeln dort die Test-Adressen
+    'COMPOSE_PROJECT_NAME', 'COMPOSE_FILE', 'TZ'];
   const env = {};
   for (const k of keep) if (process.env[k] !== undefined) env[k] = process.env[k];
   for (const k of Object.keys(process.env)) if (k.startsWith('LA_') || k.startsWith('WIZARD_FAKE_')) env[k] = process.env[k];
@@ -223,7 +222,7 @@ function cursor() {
 // Platzhalter): <pkg>.wizard.* (eigene Texte für das Fenster der App, „Rechner“ statt „Server“, ohne Terminal-Befehle),
 // <pkg>.package.name/summary, core.persona.name.*. Fehlt ein Key, gilt Deutsch, dann der CLI-Text der Frage.
 const PKG_DIR = path.join(__dirname, '..', '..', 'packages');
-// Sticker des Charakters fürs Handy-Bild: genau die Datei, die der Bot in Telegram schickt (install_llm_gateway kopiert sie
+// Sticker des Charakters fürs Handy-Bild: genau die Datei, die der Bot in Telegram schickt (install_kern kopiert sie
 // aus demselben Ordner), ohne Kopie im Wizard. Abgesichert von tests/wizard/durchlauf.test.js (Auslieferung byte-gleich).
 function stickerFile(code) {
   return /^[a-z_]{1,32}$/.test(String(code)) ? path.join(PKG_DIR, 'core', 'build', 'stickers', `${code}_hallo.webp`) : null;
@@ -681,7 +680,7 @@ function reviewRows() {
 // Fortschritt der Installation: die Schritt-Codes aus provision.sh (ui_step <text> <stage>) in sechs Gruppen.
 const STAGE_GROUPS = [
   ['check', ['preflight']],
-  ['programs', ['base', 'n8n', 'gateway']],
+  ['programs', ['base', 'gateway']],
   ['database', ['backup', 'postgres', 'schema']],
   ['access', ['access']],
   ['bot', ['workflows', 'packages', 'cli', 'backup_dir']],   // backup_dir = Sicherungsordner + erste Sicherung (provision.sh _setup_backup_folder)

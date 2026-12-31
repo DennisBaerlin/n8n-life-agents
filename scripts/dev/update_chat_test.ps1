@@ -11,7 +11,7 @@
 # Fall-Runner am Ende zurueck. Der Fall-Runner startet seine Telegram-Attrappe auf Port 8101 und gibt den Fake-Releases die
 # compose.yml des laufenden master-Abbilds mit; der master-Wechsel ist nicht Gegenstand.
 # Usage:  .\scripts\dev\update_chat_test.ps1 [-Port 8086] [-Verbose]   (belegt Port, Port+1 und 8101; frei neben 8088 mock_llm,
-#         8089 mock_telegram, 8090 llm_gateway, 8092 mock_paperless, 8093/8094 release_fetch, 8094-8099 + 8102-8104 llm_gateway_test)
+#         8089 mock_telegram, 8092 mock_paperless, 8093/8094 release_fetch, 8095 kern)
 # Exit-Code = Anzahl Fehler.
 param([int]$Port = 8086, [switch]$Verbose)
 $ErrorActionPreference = 'Stop'

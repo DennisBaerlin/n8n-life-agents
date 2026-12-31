@@ -153,7 +153,7 @@ BEGIN
   RAISE NOTICE 'PASS fn_stated_date [leer/heute nur ohne anderen Tag im Nutzertext]';
 
   -- ---------- Grundsatz: ein Satz des Bots ohne Bildunterschrift nennt keinen Wert des Nutzers ----------
-  -- Die Saetze stehen woertlich wie in packages/core/build/workflows/agent.orchestrator.ps1 (Get-NoCaptionJs); die Anzahl
+  -- Die Saetze stehen woertlich wie im Dienst (provisioning/kern/src/ingress/update.ts); die Anzahl
   -- der Dateien tragen nur die Marker, die fn_user_text abschneidet (Ziffern in der file_id zaehlen nicht).
   DECLARE
     v_caption TEXT;

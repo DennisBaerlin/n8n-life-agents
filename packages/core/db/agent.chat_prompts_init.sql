@@ -4,12 +4,12 @@
 --
 -- Eine Mechanik fuer alles, was der Bot per Knopf vom Nutzer wissen will (Antwort-Knoepfe, Themen-Karten, Prüfpunkte,
 --   Hinweise): stellen -> Tipp oder Text -> erledigt oder ersetzt. Allgemeine Form von "Knopf statt Karte"
---   (docs/reference/packages.md): kein geparkter n8n-Lauf, keine Chat-Sperre, kein Ablauf; Text erreicht den Agenten der
+--   (docs/reference/packages.md): kein geparkter Lauf, keine Chat-Sperre, kein Ablauf; Text erreicht den Agenten der
 --   Frage (Router-Flag open_prompt_agent, core.fn_advisor_pins). Was ein Tipp speichert, steht in payload derselben Zeile,
 --   die die Karte zeigt (gespeichert wird genau das Gezeigte). Ein Hinweis speichert nichts und
 --   altert: core.fn_advisor_hint_refresh holt vor jedem Zeigen und Tipp die heutigen Werte oder zieht ihn zurueck.
--- Bei uns anders: kein Anhalten des Laufs wie bei LangGraph-HITL (das n8n-Gate parkt die
---   Kette und sperrt den Chat); Antwort-Knoepfe kommen aus dem Text-Marker CHOICES statt aus einem Werkzeug (keine Extra-
+-- Bei uns anders: kein Anhalten des Laufs wie bei LangGraph-HITL (eine Freigabe-Karte parkt den
+--   Lauf und sperrt den Chat); Antwort-Knoepfe kommen aus dem Text-Marker CHOICES statt aus einem Werkzeug (keine Extra-
 --   Iteration, ein choice-Tipp schreibt nichts); alles Speichernde laeuft ueber Werkzeuge mit Probelauf; kein Spaeter-Knopf
 --   ausser bei Hinweisen.
 --

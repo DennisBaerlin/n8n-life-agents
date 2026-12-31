@@ -75,14 +75,9 @@ else
   err "Tunnel-Teil übersprungen: kein Tailscale-Zugang (TEST_TS_OAUTH_CLIENT_ID/SECRET) in diesem Lauf."
 fi
 
-# Owner-Passwort je Lauf (Policy: 8–64, Ziffer, Grossbuchstabe); erfundene Owner-Daten.
-pw="La1$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom 2>/dev/null | head -c 16 || true)"
-mask "$pw"
 umask 077
 tmp="$(mktemp "${out}.XXXXXX")"
 {
-  printf "N8N_OWNER_EMAIL='install-test@example.com'\n"
-  printf "N8N_OWNER_PASSWORD='%s'\n" "$pw"
   printf "OWNER_FIRST_NAME='CI'\nOWNER_LAST_NAME='Runner'\nOWNER_BIRTH_DATE='1990-01-01'\nOWNER_LANGUAGE='de'\n"
   printf "TELEGRAM_BOT_TOKEN='%s'\n" "$TEST_TELEGRAM_BOT_TOKEN"
   printf "ANTHROPIC_API_KEY='%s'\n" "$TEST_ANTHROPIC_API_KEY"

@@ -2,8 +2,8 @@
 --   Grund: die Signatur eines Denkblocks gilt nur fuer den unveraenderten Gespraechsanfang (Anthropic "preserved thinking");
 --   das Memory-Fenster und ein neu gerenderter System-Prompt aendern ihn -> 400 beim Zurueckspielen. Text und Tool-Bloecke
 --   bleiben. Die laufende Tool-Schleife liest aus dem Lauf selbst, nicht aus dieser Tabelle (saveToMemory erst nach der Antwort).
---   Die Sperre sitzt in der DB statt im prüfsummengebundenen n8n-Patch: sie gilt fuer jeden Schreiber und ueberlebt einen n8n-Pin-Wechsel.
---   Der n8n-Knoten legt die Tabellen zur Laufzeit an -> Event-Trigger; das Init haengt den Trigger an alle schon vorhandenen.
+--   Die Sperre sitzt in der DB statt im Dienst: sie gilt fuer jeden Schreiber.
+--   agent.fn_memory_append legt die Tabellen zur Laufzeit an -> Event-Trigger; das Init haengt den Trigger an alle schon vorhandenen.
 CREATE SCHEMA IF NOT EXISTS agent;
 
 CREATE OR REPLACE FUNCTION agent.fn_strip_thinking_blocks(p_message jsonb)
@@ -32,7 +32,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION agent.fn_chat_memory_strip_thinking() FROM public;
 
--- Nur Tabellen mit jsonb-Spalte message: ein Fehler hier wuerde das CREATE TABLE des n8n-Knotens und damit den Agenten-Lauf abbrechen.
+-- Nur Tabellen mit jsonb-Spalte message: ein Fehler hier wuerde das CREATE TABLE in agent.fn_memory_append und damit den Agenten-Lauf abbrechen.
 CREATE OR REPLACE FUNCTION agent.fn_chat_memory_attach_guard(p_table regclass)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
@@ -48,7 +48,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION agent.fn_chat_memory_attach_guard(regclass) FROM public;
 
--- DEFINER: der Knoten legt die Tabelle mit der n8n-Rolle an, die weder diese Funktionen noch ein Recht auf Trigger anderer Rollen hat.
+-- DEFINER: der Dienst legt die Tabelle mit der Host-Rolle an, die weder diese Funktionen noch ein Recht auf Trigger anderer Rollen hat.
 CREATE OR REPLACE FUNCTION agent.fn_chat_memory_guard_ddl()
 RETURNS event_trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp

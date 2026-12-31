@@ -13,13 +13,10 @@ $script:TestInventedBotToken = '1000001:inventedTokenForTheMockTelegram00'
 $script:TestOwnerTelegramUid = 880055071
 
 # Get-TestInstallEnvMap <repo> -- feste Liste + je Paket die env-Namen aus manifest.json credentials (§3.8, env[] = der
-# Kern-Env-Name; das Substrat reicht TEST_<name> -> <name>, _inject_manifest_credentials liest env-override-first). doc_lint 7b
+# Kern-Env-Name; das Substrat reicht TEST_<name> -> <name>). doc_lint 7b
 # prueft die abgeleiteten TEST_*-Schluessel gegen .env.example mit derselben Ableitung.
 function Get-TestInstallEnvMap([string]$RepoRoot) {
     $map = [ordered]@{
-        'TEST_N8N_OWNER_EMAIL'    = 'N8N_OWNER_EMAIL'
-        'TEST_N8N_OWNER_PASSWORD' = 'N8N_OWNER_PASSWORD'
-        'TEST_N8N_ENCRYPTION_KEY' = 'N8N_ENCRYPTION_KEY'
         'TEST_PG_PASSWORD'        = 'N8N_DB_PASSWORD'
         'TEST_TELEGRAM_BOT_TOKEN' = 'TELEGRAM_BOT_TOKEN'
         'TEST_TELEGRAM_CHAT_ID'   = 'OWNER_CHAT_ID'
@@ -38,7 +35,7 @@ function Get-TestInstallEnvMap([string]$RepoRoot) {
         if ($null -eq $mf.credentials) { continue }
         foreach ($credProp in ($mf.credentials.PSObject.Properties | Where-Object { $_.Name -notlike '_*' })) {
             if ($null -eq $credProp.Value.env) { continue }
-            # Property-NAME = der Kern-Env-Key (z. B. ADZUNA_APP_ID); .field ist das n8n-Credential-Datenfeld, nicht der Env-Name.
+            # Property-NAME = der Kern-Env-Key (z. B. ADZUNA_APP_ID); nicht der Eintrag selbst.
             foreach ($envKeyProp in $credProp.Value.env.PSObject.Properties) {
                 if (-not $map.Contains("TEST_$($envKeyProp.Name)")) { $map["TEST_$($envKeyProp.Name)"] = [string]$envKeyProp.Name }
             }
@@ -48,18 +45,17 @@ function Get-TestInstallEnvMap([string]$RepoRoot) {
 }
 
 # Get-TestDevSwitches -- feste Schalter jeder Test-Installation, Reihenfolge = Zeilen-Reihenfolge der Zusatz-Zeilen:
-#   LIFEAGENTS_DEPLOY_FULL              1 nur mit -FullDeploy (Not-Schalter, sonst nur neue/geaenderte Workflows).
+#   LIFEAGENTS_DEPLOY_FULL              1 nur mit -FullDeploy (Not-Schalter, sonst nur geaenderte Seeds).
 #   LLM_GATEWAY_KEEPALIVE_HOURS=0       ein stundenlang laufendes Substrat stupste sonst bis zu 24 h den Cache auf dem
-#                                       Entwickler-Schluessel an (kostet ohne Nutzen); die Mechanik prueft llm_gateway_test (k).
-#   LLM_GATEWAY_SERIAL_TOOLS            nur wenn gesetzt (0|1): Probelauf parallele Werkzeug-Aufrufe; ungesetzt = Standard an.
+#                                       Entwickler-Schluessel an (kostet ohne Nutzen); die Mechanik prueft provisioning/kern/test/keepalive.test.ts.
 #   BOT_PROFILE_PHOTO=0                 eine Installation mit echtem Test-Bot setzte ihm sonst ein Bild (bot_profile_photo_test
 #                                       prueft die Mechanik gegen den Mock).
 #   TELEGRAM_WEBHOOK_TAKEOVER=1         der Test-Bot ist vom vorigen oder einem parallelen Substrat noch verbunden; ohne den
 #                                       Schalter bricht die Erstinstallation vor jeder Aenderung ab (telegram_webhook_preflight).
-#   CRON_DISABLE=refresh_fx_rates …     Liste von cron_enable-Schluesseln, die der Seed auf false setzt. Der Wechselkurs-Cron holt 30 s nach dem
-#                                       n8n-Start Feed und 5 Jahre EZB aus dem echten Netz: ~160 Waehrungen und ~38000 Kurse in jedem
+#   CRON_DISABLE=refresh_fx_rates …     Liste von cron_enable-Schluesseln, die der Seed auf false setzt. Der Wechselkurs-Cron holt kurz nach dem
+#                                       Start Feed und 5 Jahre EZB aus dem echten Netz: ~160 Waehrungen und ~38000 Kurse in jedem
 #                                       Substrat, Faelle mit eigenen Kursen (ON CONFLICT DO NOTHING) liefen gegen Zufallswerte. Der Seed setzt den
-#                                       Wert, bevor das Paket seine Workflows bekommt (ein `config set` danach kaeme zu spaet); ein Fall, der den
+#                                       Wert, bevor das Paket seine Zeitplaene bekommt (ein `config set` danach kaeme zu spaet); ein Fall, der den
 #                                       Abruf braucht, schaltet ihn selbst ein und danach wieder aus. Der Marktpreis-Abruf
 #                                       bleibt per cron_enable an: tool_book_stock_buy ruft ihn beim Kauf als Sofort-Abruf, die e2e-Faelle nutzen
 #                                       das. Der Substrat-Unterschied zur Auslieferung (Kurs-Abruf aus) ist gewollt; fn_fx_feed_gap und die
@@ -69,13 +65,11 @@ function Get-TestInstallEnvMap([string]$RepoRoot) {
 #   CRON_DISABLE=… backup_telegram_copy Die Tick-Schleife schickt sonst bei der ersten faelligen Tages-Sicherung die Kopie in den Chat des
 #                                       gepaarten Test-Owners, mitten in eine Suite.
 function Get-TestDevSwitches {
-    param([switch]$FullDeploy, [string]$SerialTools = '')
-    if ($SerialTools -and $SerialTools -notin @('0', '1')) { throw "LLM_GATEWAY_SERIAL_TOOLS nur 0 oder 1, nicht '$SerialTools'." }
+    param([switch]$FullDeploy)
     $s = [ordered]@{
         'LIFEAGENTS_DEPLOY_FULL'      = $(if ($FullDeploy) { '1' } else { '0' })
         'LLM_GATEWAY_KEEPALIVE_HOURS' = '0'
     }
-    if ($SerialTools) { $s['LLM_GATEWAY_SERIAL_TOOLS'] = $SerialTools }
     $s['BOT_PROFILE_PHOTO'] = '0'
     $s['TELEGRAM_WEBHOOK_TAKEOVER'] = '1'
     $s['CRON_DISABLE'] = 'refresh_fx_rates backup_telegram_copy'

@@ -92,7 +92,7 @@ BEGIN
         UPDATE agent.chat_prompts SET status = 'open', sent_at = clock_timestamp() WHERE id = v_row.id;
     END IF;
     -- Reservierter Knopf text („Als Text zeigen“ am Foto einer Frage mit Bild): einmal je Zeile; die Frage bleibt offen und kommt als
-    -- Text neu (Orchestrator then:'text' -> core.sub_send_chat_prompt text_only). Die Zeile core.prompt.show_text_done ersetzt die
+    -- Text neu (then:'text', der Dienst kern sendet sie). Die Zeile core.prompt.show_text_done ersetzt die
     -- Bildunterschrift samt Frage (mode replace), damit die Frage nur dort steht, wo man sie beantworten kann.
     IF v_key = 'text' THEN
         IF COALESCE(v_row.payload->>'photo', '') <> 'true' OR v_row.payload ? 'text_shown_at' THEN

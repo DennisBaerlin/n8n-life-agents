@@ -23,8 +23,8 @@ DO $$ BEGIN
 END $$;
 
 -- ============================================================
--- agent.fn_get_hitl_card_message(p) — Sende-Daten einer offenen Karte (READ), fuer core.sub_hitl_send
---   Empfaenger, Text-Fassung, Knoepfe und Bild stehen nur in der Zeile, die das Gate angelegt hat; der Sende-Workflow bekommt allein das
+-- agent.fn_get_hitl_card_message(p) — Sende-Daten einer offenen Karte (READ), fuer den Versand
+--   Empfaenger, Text-Fassung, Knoepfe und Bild stehen nur in der Zeile, die das Gate angelegt hat; der Versand bekommt allein das
 --   Token und kann so weder Ziel noch Inhalt vorgeben. Die Weck-Adresse gehoert nicht dazu.
 --   Eingabe p: {token}. Rueckgabe {token, stage, card_chat_id, for_asker, lang, caption, picture, card_parts, buttons};
 --   for_asker = der Empfaenger hat selbst gefragt (dann klingelt die Karte auch nachts, sie ist seine Antwort).

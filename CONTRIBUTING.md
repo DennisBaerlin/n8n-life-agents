@@ -75,7 +75,7 @@ scripts/install_git_hooks.ps1        # wire up the git hooks
 ### Required for editing `*.ps1`: `PSScriptAnalyzer`
 
 The `ps-lint` hook (manual stage: CI and `scripts/pre_push_check.ps1 -Branch`, not every commit) runs [PSScriptAnalyzer](https://github.com/PowerShell/PSScriptAnalyzer)
-over `scripts/**/*.ps1` and `packages/*/build/**/*.ps1` (rules curated in [config/PSScriptAnalyzerSettings.psd1](config/PSScriptAnalyzerSettings.psd1)).
+over `scripts/**/*.ps1` (rules curated in [config/PSScriptAnalyzerSettings.psd1](config/PSScriptAnalyzerSettings.psd1)).
 It is a PowerShell **module**, not a binary `prek` can fetch, so it runs as a `language: system` hook —
 which means it needs the module in **both** places (locally *and* in CI, where it is preinstalled on `windows-latest`).
 Install it once locally, from PowerShell 7 (`pwsh`, the host of the git hooks):
@@ -119,8 +119,8 @@ prek run --all-files                 # all stages
 prek run --all-files --hook-stage pre-commit --show-diff-on-failure   # the fast, deterministic gates (exactly what CI runs)
 ```
 
-For database / stack work you also need `.env` filled in (there is no live prod anymore, so **no**
-`N8N_*`/`PG_*` keys — just `OWNER_CHAT_ID`, `ANTHROPIC_API_KEY` (judge_eval) and the `TEST_*` substrate keys; gitignored)
+For database / stack work you also need `.env` filled in (`OWNER_CHAT_ID`, `ANTHROPIC_API_KEY` for judge_eval and the
+`TEST_*` substrate keys; gitignored)
 and the PostgreSQL client `psql` on PATH. Layout: [.env.example](.env.example). See
 [scripts/CLAUDE.md](scripts/CLAUDE.md).
 
@@ -254,9 +254,9 @@ the owner's own plan.
 
 The **free substrate suites** (`scripts/dev/app_endpoint_test.ps1`, `bot_menu_test.ps1`) run against the mock
 Telegram/LLM in your own Docker substrate; agents, tools, crons, buttons and routing are covered by the service tests
-(`provisioning/kern/test.ps1`, mock model and a throwaway database, no n8n);
-`release_fetch_test.ps1` tests the anonymous release download against a mock GitHub in a container (no n8n
-needed), `reachability_test.ps1` the installer/doctor reachability check (IPv4/IPv6, FritzBox trap) against mock
+(`provisioning/kern/test.ps1`, mock model and a throwaway database);
+`release_fetch_test.ps1` tests the anonymous release download against a mock GitHub in a
+container, `reachability_test.ps1` the installer/doctor reachability check (IPv4/IPv6, FritzBox trap) against mock
 endpoints in a container, `runtime_test.ps1` the installer's runtime seam (Docker stack wrappers, the
 `--unattended` answer reader that never executes, the Telegram webhook check) against stubs in a container,
 `backup_test.ps1` backup and restore with the emergency sheet (key adoption, nothing changed on any failure, no key
@@ -265,7 +265,7 @@ in output or the process list) against the substrate's real PostgreSQL,
 Telegram in a container. They are not
 gates either (they need the substrate); run the one matching the surface you touched, or all of them at once, on GitHub with [free-gates.yml](.github/workflows/free-gates.yml) (a partial run by hand sets `suites`; on a developer machine `scripts/dev/run_free_gates.ps1` stops before the first container like the other full runs above, an exception needs the owner's word; `-ListSuites` prints the complete list locally, the suites above are only the most common ones).
 
-[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`). Invented values instead of secrets. **On feature branches and pull requests** the run is lighter, and `main` and tags always get the full, cold run: only the suites the branch touches since it left `main` run (`config/ci_suite_paths.json`, guarded by `scripts/ci_suite_paths_lint.ps1`), the stack is installed as an update over the newest older seed instead of cold (the job summary says `seed: Treffer`, `kalt` or `inkrementell`), and `free-gates` and `genericity` queue feature runs so two full sets never share the 40 runners (`scripts/ci_tempo_lint.ps1`). In the maintainers' flow the pull request to `main` starts `ci` (its own concurrency group, no queue) and the full set; a push without a pull request starts none of these three, and the run after the push to `main` skips its test jobs when that commit, or a commit with the same tree (the merge commit of a pull request), already passed (job `seen`). A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`, and on every pull request to `main`; there the step `gate` of the job `seen` applies the same push filter and skips the test jobs (`scripts/lib/ci_required_run.ps1`), so a docs-only pull request runs nothing heavy and still reports. The closing job `free-gates-result` (in `genericity`: `genericity-result`) is the required check: green when every job passed or was skipped, red on any failure. A partial run by hand (`suites` set) reports it as `free-gates-partial`, so it never counts as the required check. Start it by hand with `gh workflow run free-gates.yml --ref <branch>`. **Only a local run covers** the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
+[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`). Invented values instead of secrets. **On feature branches and pull requests** the run is lighter, and `main` and tags always get the full, cold run: only the suites the branch touches since it left `main` run (`config/ci_suite_paths.json`, guarded by `scripts/ci_suite_paths_lint.ps1`), the stack is installed as an update over the newest older seed instead of cold (the job summary says `seed: Treffer`, `kalt` or `inkrementell`), and `free-gates` and `genericity` queue feature runs so two full sets never share the 40 runners (`scripts/ci_tempo_lint.ps1`). In the maintainers' flow the pull request to `main` starts `ci` (its own concurrency group, no queue) and the full set; a push without a pull request starts none of these three, and the run after the push to `main` skips its test jobs when that commit, or a commit with the same tree (the merge commit of a pull request), already passed (job `seen`). A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`, and on every pull request to `main`; there the step `gate` of the job `seen` applies the same push filter and skips the test jobs (`scripts/lib/ci_required_run.ps1`), so a docs-only pull request runs nothing heavy and still reports. The closing job `free-gates-result` (in `genericity`: `genericity-result`) is the required check: green when every job passed or was skipped, red on any failure. A partial run by hand (`suites` set) reports it as `free-gates-partial`, so it never counts as the required check. Start it by hand with `gh workflow run free-gates.yml --ref <branch>`. **Only a local run covers** the real Telegram test bot, the real Anthropic API and the LLM-cost suites.
 
 **No Docker Hub in CI.** Docker Hub limits anonymous pulls per runner address, so CI jobs never pull from it.
 [mirror-images.yml](.github/workflows/mirror-images.yml) is the only place that reaches it. It runs weekly, on a push that touches an
@@ -344,7 +344,7 @@ db functions).
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with
    `db_test.ps1 -Filter '*<subject>*'`.
-5. Test agents, tools and crons with `provisioning/kern/test.ps1`; build workflows via `build.ps1`; deploy to the ephemeral Docker stack via
+5. Test agents, tools and crons with `provisioning/kern/test.ps1`; deploy to the ephemeral Docker stack via
    `scripts/dev/bootstrap_test_stack.ps1` (no live prod sync — prod is a deploy-only target via
    `lifeagents update`); verify against the real stack.
 6. Before pushing a phase or a blast-radius change, run the built-in `/code-review high` on the diff

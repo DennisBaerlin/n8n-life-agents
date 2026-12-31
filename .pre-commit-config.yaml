@@ -5,7 +5,7 @@
 # Our domain linters live as `local` system hooks below (same commands as CI). The remote
 # hooks are the recognizable OSS-standard layer. EOL is governed by .gitattributes, so no
 # mixed-line-ending hook here. Mutating hygiene hooks deliberately skip *.ps1 (LF,
-# owned by the ps-lint hook below) and packages/*/workflows/ (generated — only via build.ps1).
+# owned by the ps-lint hook below).
 
 minimum_pre_commit_version: "3.0.0"
 
@@ -59,18 +59,18 @@ repos:
         priority: 10
       - id: detect-private-key
         priority: 10
-      # docs/site/public/ ist build_site.ps1-generierter Hugo-Output (wie workflows/*.json): eine
+      # docs/site/public/ ist build_site.ps1-generierter Hugo-Output: eine
       # Hook-Mutation braeche das -Verify-Regenerat-Diff (Output != frischer Build). Ebenso
       # provisioning/card_renderer/vendor/ (Pruefsummen in vendor.lock.json, build_card_renderer.ps1 -Verify).
       - id: end-of-file-fixer
         priority: 0
         stages: [pre-commit]
-        exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
+        exclude: '(?i)(\.ps1$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
       - id: trailing-whitespace
         priority: 1
         args: [--markdown-linebreak-ext=md]
         stages: [pre-commit]
-        exclude: '(?i)(\.ps1$|(^|[/\\])workflows[/\\].*\.json$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
+        exclude: '(?i)(\.ps1$|^docs/site/public/|^provisioning/card_renderer/vendor/)'
 
   # --- GitHub Actions lint + supply-chain audit (our own CI) ----------------------
   - repo: https://github.com/rhysd/actionlint
@@ -206,7 +206,7 @@ repos:
 
       - id: config-fallback-lint
         priority: 10
-        name: config_fallback_lint (a setting has one default, the manifest one - no fallback in SQL, workflows or kern sources, every manifest key has a reader; reasoned shrink-only allowlist)
+        name: config_fallback_lint (a setting has one default, the manifest one - no fallback in SQL or kern sources, every manifest key has a reader; reasoned shrink-only allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_fallback_lint.ps1
         pass_filenames: false
@@ -231,16 +231,6 @@ repos:
         # read-ok: provisioning, provisioning/kern/src -- config_reads.ps1 liest dort nur fuer config_fallback_lint; dieser Haken nutzt allein Get-KernSources mit -Part, ohne den Rahmen.
         files: ^(packages|scripts|tests)/
 
-      - id: workflow-lint
-        priority: 10
-        # skip-lib: scripts/lib/version_pins.ps1 -- nur Get-RuntimePins (provision.sh, steht im Filter); der Baum-Abgleich gehoert doc_lint.
-        name: workflow_lint (error-notify + cross-cutting workflow laws + expression syntax)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/workflow_lint.ps1
-        pass_filenames: false
-        files: ^(packages/|provisioning/kern/src/|scripts/(build/|workflow_lint\.ps1$|lib/version_pins\.ps1$|lib/config_reads\.ps1$|lib/workflow_lint_tap_exit\.ps1$|lib/workflow_lint_node_refs\.ps1$|lib/lint_allowlist\.ps1$|lib/ci_retry\.ps1$|ci/hub_mirror\.sh$)|provisioning/provision\.sh$)
-        stages: [manual]
-
       - id: locale-lint
         priority: 10
         name: locale_lint (text catalog per language - completeness, placeholders, real umlauts)
@@ -262,7 +252,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/contract_lint.ps1
         pass_filenames: false
-        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer, Bau-Engine samt Allowlists,
+        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Lints geaendert ist (Pakete, Installer, Generatoren samt Allowlists,
         # Release-Image-Helfer, View-Test, Agent-Faelle der Werkzeug-Abdeckung, Workflows der CI-Test-Zugaenge).
         # Voller Lauf: CI (--all-files).
         files: ^(packages/|provisioning/|scripts/(build/|.*\.(sh|sql|tpl|conf|ps1)$)|tests/db/finance/test_view_column_hints\.sql|tests/agent/|\.github/workflows/|\.gitattributes$)
@@ -270,7 +260,7 @@ repos:
 
       - id: approval-lint
         priority: 10
-        name: approval_lint (HITL approval_tier matrix vs built workflows, fail-closed)
+        name: approval_lint (HITL approval_tier matrix vs the tools of the kern, fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/approval_lint.ps1
         pass_filenames: false
@@ -279,7 +269,7 @@ repos:
 
       - id: command-lint
         priority: 10
-        name: command_lint (manifest commands registry vs Command router + /help catalog, fail-closed)
+        name: command_lint (manifest commands registry vs the kern commands + /help catalog, fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/command_lint.ps1
         pass_filenames: false
@@ -305,12 +295,12 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/core_literal_lint.ps1
         pass_filenames: false
         # Nur wenn eine Datei im Umfang des Lints gestagt ist (Core-Build/-DB/-Kontexte/-Manifest, Dienst, Manifeste der Pakete = Literal-Quelle,
-        # Bau-Engine samt Allowlist, Test-Treiber); die Aussage des Ratchets bleibt baumweit, die CI (--all-files) faehrt ihn voll.
+        # Generatoren samt Allowlist, Test-Treiber); die Aussage des Ratchets bleibt baumweit, die CI (--all-files) faehrt ihn voll.
         files: ^(packages/core/(build|db|contexts|kern)/|provisioning/kern/src/|packages/core/manifest\.json|packages/[^/]+/manifest\.json|scripts/(build/|dev/[^/]+\.ps1|lib/config_reads\.ps1|[^/]+\.ps1))
 
       - id: ui-literal-lint
         priority: 10
-        name: ui_literal_lint (no new fixed German user text in workflows, kern sources, R__ fns, init and V__ SQL, no fixed word in installer Telegram texts; ratchet allowlist)
+        name: ui_literal_lint (no new fixed German user text in kern sources, R__ fns, init and V__ SQL, no fixed word in installer Telegram texts; ratchet allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
         pass_filenames: false
@@ -328,7 +318,7 @@ repos:
 
       - id: role-test-lint
         priority: 10
-        name: role_test_lint (published DEFINER read-bridge fn with a _ro EXECUTE grant needs a SET-LOCAL-ROLE perspective test; every fn a workflow or a kern source calls under a narrow role has one or sits on the shrink-only gap list; fail-closed)
+        name: role_test_lint (published DEFINER read-bridge fn with a _ro EXECUTE grant needs a SET-LOCAL-ROLE perspective test; every fn a kern source calls under a narrow role has one or sits on the shrink-only gap list; fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/role_test_lint.ps1
         pass_filenames: false
@@ -338,7 +328,7 @@ repos:
       - id: role-gap-lint-test
         priority: 10
         stages: [manual]
-        name: role_gap_lint_test (call pairs of workflows and kern sources, role-test segments and the shrink-only gap list; a stale or unexplained entry turns role_test_lint red; no Docker)
+        name: role_gap_lint_test (call pairs of the kern sources, role-test segments and the shrink-only gap list; a stale or unexplained entry turns role_test_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/role_gap_lint_test.ps1
         pass_filenames: false
@@ -529,7 +519,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/next_step_marker_test.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/(build/|manifest\.json$)|provisioning/compose/compose\.yml$|tests/db/core/test_handover_line_rule\.sql$|scripts/(lib/(next_step_marker|choices_marker|judge_prompt)|dev/next_step_marker_test|build/lib/(build_helpers|agent_routing)|n8n_test)\.ps1$)
+        files: ^(packages/[^/]+/(build/|manifest\.json$)|provisioning/compose/compose\.yml$|tests/db/core/test_handover_line_rule\.sql$|scripts/(lib/(next_step_marker|choices_marker|judge_prompt)|dev/next_step_marker_test|build/lib/agent_routing|n8n_test)\.ps1$)
 
       - id: choices-marker-test
         priority: 10
@@ -538,7 +528,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/choices_marker_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(choices_marker|next_step_marker|judge_prompt)|dev/choices_marker_test|build/lib/(build_helpers|agent_routing)|n8n_test|e2e_test)\.ps1$
+        files: ^scripts/(lib/(choices_marker|next_step_marker|judge_prompt)|dev/choices_marker_test|build/lib/agent_routing|n8n_test|e2e_test)\.ps1$
 
       - id: case-teardown-test
         priority: 10
@@ -583,7 +573,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/router_history_test.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/(build/workflows/|kern/agents/|manifest\.json$)|tests/agent/(core/orch_cases[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|config_reads|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|conversation_test|e2e_test)\.ps1$)
+        files: ^(packages/[^/]+/(kern/agents/|manifest\.json$)|tests/agent/(core/orch_cases[^/]*|finance/finance_cases_handover)\.json$|scripts/(lib/(router_history|config_reads|next_step_marker|choices_marker)|dev/router_history_test|build/lib/agent_routing|conversation_test|e2e_test)\.ps1$)
 
       - id: lay-metrics-test
         priority: 10
@@ -620,14 +610,6 @@ repos:
         pass_filenames: false
         files: ^(tests/|scripts/test_iban_lint\.ps1$)
 
-      - id: derived-input-lint
-        priority: 10
-        name: derived_input_lint (no write tool takes a derived quantity as a model input - peak, alert level, balance, EUR conversion, age - or tells the model to compute one; reasoned allowlist, shrink-only)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/derived_input_lint.ps1
-        pass_filenames: false
-        files: ^(packages/[^/]+/(workflows/.*\.json|manifest\.json)|scripts/(derived_input_lint\.ps1|build/derived_input_allowlist\.json|build/lib/approval_matrix\.ps1))$
-
       - id: threshold-literal-lint
         priority: 10
         # read-ok: packages -- liest nur packages/*/db/*_init.sql und packages/*/db/migrations/R__*.sql, beide im files-Filter.
@@ -648,14 +630,14 @@ repos:
 
       - id: account-label-lint
         priority: 10
-        # read-ok: packages -- liest nur packages/*/db/**/*.sql, packages/*/build/**/*.ps1, packages/*/manifest.json und packages/*/kern/**/*.ts, alle im files-Filter.
+        # read-ok: packages -- liest nur packages/*/db/**/*.sql, packages/*/manifest.json und packages/*/kern/**/*.ts, alle im files-Filter.
         # read-ok: scripts/build -- lint_allowlist.ps1 liest dort nur scripts/build/account_label_allowlist.json (im Filter).
         # read-ok: provisioning -- Get-KernSources liest dort nur kern/src (im Filter); den Rest von config_reads.ps1 nutzt nur config_fallback_lint.
         name: account_label_lint (an account reaches users or the model only with its sign - fn_account_label or a *_label/symbol sibling; reasoned shrink-only allowlist)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/account_label_lint.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/db/.*\.sql|packages/[^/]+/build/.*\.ps1|packages/[^/]+/(manifest\.json|kern/.*\.ts)|provisioning/kern/src/.*\.ts|tests/db/finance/test_account_label_canary\.sql|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/(lint_allowlist|config_reads)\.ps1))$
+        files: ^(packages/[^/]+/db/.*\.sql|packages/[^/]+/(manifest\.json|kern/.*\.ts)|provisioning/kern/src/.*\.ts|tests/db/finance/test_account_label_canary\.sql|scripts/(account_label_lint\.ps1|build/account_label_allowlist\.json|lib/(lint_allowlist|config_reads)\.ps1))$
 
       - id: account-label-lint-test
         priority: 10
@@ -665,15 +647,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/account_label_lint_test.ps1
         pass_filenames: false
         files: ^scripts/(account_label_lint|dev/account_label_lint_test|lib/test_common)\.ps1$
-
-      - id: derived-input-lint-test
-        priority: 10
-        stages: [manual]
-        name: derived_input_lint_test (derived field, compute instruction and stale or unexplained allowlist entry turn derived_input_lint red; no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/derived_input_lint_test.ps1
-        pass_filenames: false
-        files: ^scripts/(derived_input_lint|dev/derived_input_lint_test|lib/test_common)\.ps1$
 
       - id: standin-lint-test
         priority: 10
@@ -1049,15 +1022,6 @@ repos:
         pass_filenames: false
         files: ^scripts/(skill_ref_lint|dev/skill_ref_lint_test|lib/test_common)\.ps1$
 
-      - id: workflow-lint-node-refs-test
-        priority: 10
-        stages: [manual]
-        name: workflow_lint_node_refs_test (node.first() without an output number - red on two ways from X or a variable name, green with one way or a number; no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_lint_node_refs_test.ps1
-        pass_filenames: false
-        files: ^scripts/(dev/workflow_lint_node_refs_test|lib/workflow_lint_node_refs)\.ps1$
-
       - id: ci-wait-test
         priority: 10
         stages: [manual]
@@ -1156,14 +1120,6 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/db_test_full_run_test.ps1
         pass_filenames: false
         files: ^scripts/(db_test|lib/local_runs|dev/db_test_full_run_test)\.ps1$
-      - id: n8n-workflows-test
-        priority: 10
-        stages: [manual]
-        name: n8n_workflows_test (the workflow list of an n8n instance is read over all API pages, and no script reads it with a single page - tests and installer; fake API, no network)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8n_workflows_test.ps1
-        pass_filenames: false
-        files: \.(ps1|sh|tpl)$
       - id: gate-timing-test
         priority: 10
         stages: [manual]
@@ -1236,7 +1192,7 @@ repos:
       - id: cron-toggle-lint-test
         priority: 10
         stages: [manual]
-        name: cron_toggle_lint_test (a sending cron without budget path, a dangling or computed button and an unclassified message turn it red, in workflows and in kern sources; no Docker)
+        name: cron_toggle_lint_test (a sending cron without budget path, a dangling or computed button and an unclassified message turn it red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/cron_toggle_lint_test.ps1
         pass_filenames: false
@@ -1412,35 +1368,6 @@ repos:
         files: ^(packages/|scripts/build/(gen_help_catalog|lib/agent_cases)\.ps1$|tests/agent/)
         stages: [manual]
 
-      - id: workflow-verify
-        priority: 10
-        name: build.ps1 -VerifyWorkflows (a generated workflow JSON that differs from a fresh build)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build/build.ps1 -VerifyWorkflows
-        pass_filenames: false
-        # Stufe manual: im Branch-Lauf nur, wenn eine Eingabe des Baus (oder ein generiertes JSON) geaendert ist. Reine Loeschungen
-        # sieht der Filter nicht; sie faengt der volle Lauf (CI mit --all-files).
-        files: ^(packages/|scripts/(build/|lib/(dotenv|next_step_marker|choices_marker|ordinal)\.ps1))
-        stages: [manual]
-
-      - id: workflow-drift-test
-        priority: 10
-        stages: [manual]
-        name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red; throwaway repo, no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
-        pass_filenames: false
-        files: ^scripts/(build/build\.ps1|build/lib/workflow_lifecycle\.ps1|dev/workflow_drift_test\.ps1|lib/(git_sandbox|ordinal)\.ps1)$
-
-      - id: js-json-escape-test
-        priority: 10
-        stages: [manual]
-        name: js_json_escape_test (JSON written into a JS text never carries a raw quote, angle bracket or ampersand from a value; the build calls ConvertTo-Json only through ConvertTo-JsJson; no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/js_json_escape_test.ps1
-        pass_filenames: false
-        files: ^(scripts/(build/|dev/js_json_escape_test\.ps1)|packages/[^/]+/build/)
-
       - id: fn-catalog
         priority: 10
         name: gen_fn_catalog -Verify (fn catalog drift; every SECURITY DEFINER function in packages/*/db pins search_path and has its own REVOKE FROM PUBLIC)
@@ -1451,32 +1378,32 @@ repos:
 
       - id: config-catalog
         priority: 10
-        # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, gebaute Workflows, kern/*.ts und contexts.
+        # read-ok: packages -- der Scanner liest dort nur Manifeste, Datenbank-SQL, kern/*.ts und contexts.
         name: gen_config_catalog -Verify (settings overview drift)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_config_catalog.ps1 -Verify
         pass_filenames: false
-        files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/workflows/.*\.json|packages/[^/]+/kern/.*\.ts|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
+        files: ^(packages/[^/]+/manifest\.json|packages/[^/]+/db/.*\.sql|packages/[^/]+/kern/.*\.ts|packages/[^/]+/contexts/.*\.md|provisioning/|docs/config_catalog\.md|scripts/(gen_config_catalog|lib/config_reads|lib/ordinal)\.ps1)
 
       - id: gen-config-catalog-test
         priority: 10
         stages: [manual]
-        name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; bot help byte-equal without any workflow, red on drift, a missing text or an example without a case; a SECURITY DEFINER function without its own REVOKE or search_path turns gen_fn_catalog red; no Docker)
+        name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; bot help byte-equal, red on drift, a missing text or an example without a case; a SECURITY DEFINER function without its own REVOKE or search_path turns gen_fn_catalog red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen_config_catalog_test.ps1
         pass_filenames: false
         files: ^scripts/(gen_config_catalog|gen_fn_catalog|dev/gen_config_catalog_test|lib/(config_reads|git_sandbox|ordinal)|build/gen_help_catalog|build/lib/agent_cases)\.ps1$
 
-      # PowerShell static analysis (PSScriptAnalyzer) over scripts/**/*.ps1 and packages/*/build/**/*.ps1.
+      # PowerShell static analysis (PSScriptAnalyzer) over scripts/**/*.ps1.
       # language:system because PSScriptAnalyzer is a module, not a binary: preinstalled on windows-latest CI, locally in
       # $HOME/.local/psmodules (see CONTRIBUTING.md / ps_lint.ps1) — so it runs in both points (no CI
       # SKIP, unlike dotenv-linter). Curated rules in config/PSScriptAnalyzerSettings.psd1. Stage manual (CI and
       # pre_push_check.ps1 -Branch, ~2 min): with nothing staged it scans the whole tree (cross-file dot-source awareness).
       - id: ps-lint
         priority: 10
-        # read-ok: packages, scripts -- liest nur *.ps1.
+        # read-ok: scripts -- liest nur *.ps1.
         # read-ok: config/PSScriptAnalyzerSettings.psd1 -- ohne Gestagtes prueft ps_lint den ganzen Baum mit diesen Regeln.
-        name: ps_lint (PSScriptAnalyzer on scripts/ and packages/*/build/)
+        name: ps_lint (PSScriptAnalyzer on scripts/)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ps_lint.ps1 -Staged
         files: '(?i)\.ps1$'

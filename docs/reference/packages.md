@@ -1,6 +1,6 @@
 # Referenz zu `packages/CLAUDE.md` — Gründe, Fallen, Entscheidungen
 
-On-demand lesen; **keine Regeln** (die stehen in `packages/CLAUDE.md`, DB-Gesetze in `.claude/rules/sql.md`). Hier steht nur, was Code und Köpfe nicht sagen. Paket-Vertrag (Manifest, Registries, Katalog, Befehle, Services) → `docs/package-contract.md`; fn-Verträge → `docs/fn_catalog.md` (generiert); Build-Mechanik → Köpfe in `scripts/build/lib/`.
+On-demand lesen; **keine Regeln** (die stehen in `packages/CLAUDE.md`, DB-Gesetze in `.claude/rules/sql.md`). Hier steht nur, was Code und Köpfe nicht sagen. Paket-Vertrag (Manifest, Registries, Katalog, Befehle, Services) → `docs/package-contract.md`; fn-Verträge → `docs/fn_catalog.md` (generiert); Mechanik des Dienstes → `provisioning/kern/README.md`.
 
 ## Migrations-Modell
 
@@ -32,12 +32,10 @@ Vertrag → `docs/package-contract.md` §4; Rollen → Köpfe von `util_create_c
 - **Cross-Paket-Read Oberfläche A** (stehende Plan-Zeile): Die provider-fn bleibt eine einfache STABLE-fn ohne Grant, weil sie im DEFINER-Kontext von `core.fn_fetch_context` gelesen wird; so entsteht kein neues Fenster. **Oberfläche C** (Werkzeug unter `<pkg>_ro`): `SECURITY DEFINER` + Grant beim Provider, nie in core.
 - **Offen:** Das Chat-Memory der Agenten läuft über das Haupt-Credential statt über eine Paket-Rolle.
 
-## Workflow-Lifecycle
-
-Mechanik → Köpfe von `scripts/build/lib/workflow_lifecycle.ps1`, `builder_discovery.ps1` und `scripts/build/build.ps1`.
+## Berater und Dienst-Namen
 
 - **Zwei Onboarding-Tore im finance-Berater:** Das Core-first-Tor (`gates.coreOnboarding`) ist der Boden, das per Config schaltbare Tor des Beraters (`refuse`, `feature.onboarding_gate`) danach die strengere Stufe. career leitet dort nicht um, sondern ergänzt einen Prompt-Abschnitt: Der career_advisor ist selbst der Onboarding-Agent.
-- **`core.services` ist kein Build-Input:** Der Lader des Dienstes und `build.ps1` lösen Aliase aus Manifest und Dateinamen auf, ohne Datenbank; die Tabelle füllt erst der Seed.
+- **`core.services` liest der Dienst nicht:** Sein Lader löst Aliase aus Manifest und Dateinamen auf, ohne Datenbank; die Tabelle füllt der Seed.
 
 ## Command-Registry
 
@@ -49,20 +47,8 @@ Vertrag → `docs/package-contract.md` §2 (`commands`), Abdeckung → Kopf von 
 
 Kurzform = Checkliste in `packages/CLAUDE.md` *Build-Gotchas*; hier Symptome und Gründe.
 
-- **IF-Operator:** n8n veröffentlicht unbekannte Operatoren (`largerEqual`) und wertet sie zur Laufzeit still als false. So feuerten alle Dubletten-Backstops der `create_*`-Werkzeuge nie; unbemerkt, weil der True-Zweig nur bei echter Dublette läuft.
-- **`queryReplacement` droppt leere Werte:** Ein einziger leerer Wert ergibt `there is no parameter $1`; ein leerer Wert zwischen anderen verschiebt die Parameter (`invalid input syntax for type integer: "<Folgewert>"`). Ein JSON-Objekt ist nie leer und wird nicht zerteilt, darum der eine `jsonb`-Parameter.
-- **Input nur, wenn deklariert:** `executeWorkflowTrigger` gibt nur deklarierte `workflowInputs` weiter; ein anderer kommt ohne Meldung als `undefined` an.
-- **Veröffentlichen:** `Cannot publish workflow … references workflow … which is not published` heißt Aufrufer vor Aufgerufenem; `import:workflow` setzt `active` nicht.
-- **Ausdrücke:** `Text + Bedingung ? a : b` liest JavaScript als `(Text + Bedingung) ? a : b`; das Ergebnis ist dann nur `a`, eine Karte bestand so allein aus ihrem Warn-Satz. `workflow_lint` prüft nur die Syntax, diese Rangfolge fällt nicht auf. `}}` beendet einen Ausdruck auch innerhalb eines String-Literals; das fängt der Lint, weil er wie n8n am ersten `}}` zerlegt.
-- **Export-JSON:** Einfache Anführungszeichen stehen dort als Sequenz `\u0027`. Das Edit-Werkzeug dekodiert vorher und findet die Stelle nicht → in PowerShell literal ersetzen (`[char]92 + 'u0027'`) oder beim Neuschreiben echte `'` nehmen.
-- **Telegram-Entities:** Die n8n-Signatur hängt als Link-Entity an, ihr Byte-Offset stimmt bei Mehrbyte-Zeichen nicht (`can't parse entities … at byte offset N`). Im Legacy-Markdown bricht ein einzelnes `_`, `*` oder `[` aus DB-Werten oder Workflow-Namen den Send, gepaarte Unterstriche werden still kursiv (`agent.toolhumanapproval`). Das trifft auch den Fehler-Alarm, wenn der gemeldete Workflow so heißt.
-- **Telegram-Send hängt 3–5 Min (KNOWN ISSUE):** Modell und Tool sind schnell fertig, die Nachricht kommt erst Minuten später; nur am Telegram-Node, nach einem n8n-Neustart weg, `curl` zur Telegram-API ist schnell. Ursache: Node.js ab 19 hält Verbindungen offen (`keepAlive:true`); schließt Telegram einen ruhenden Socket, bleibt er im Pool → `ECONNRESET` oder Hänger bis zum Zeitlimit. Kein IPv6-, DNS- oder Ressourcen-Problem. Wir warten auf n8n (GH #24007, #18762, #14310): Der Telegram-Node hat keinen Schalter dafür. Betroffen sind nur noch die Helfer der Übersicht und der Fehler-Alarm; der Dienst kern sendet selbst, mit Zeitlimit.
 - **Free-SQL (`postgres_select`):** Das Modell rät Spaltennamen; `column "…" does not exist` geht darum als Ergebnis an das Modell zurück, dann korrigiert es sich in einer Runde. Der Spickzettel `packages/finance/kern/lib/view_hints.ts` ist die Ausnahme von „keine Spaltenliste im Prompt“: Fehlabfragen kommen fast nur von geratenen Namensspalten. Eine Lese-Funktion wurde verworfen, ihr Zusatzaufruf kostet denselben Schritt wie der Fehlversuch.
 - **HITL-Gate:** `owner_only` ist doppelt gesichert, im Gate und in der DB-fn (`fn_advisor_save_section`, `fn_advisor_publish_plan`, `fn_set_context_facts`). Einen Test-Bypass gibt es nicht, alle Tiers tippen die Karte über den echten Eingang. Der `test_e2e`-Schalter (`__e2e_finance__`, `__e2e_monitor__`) bleibt: Er trennt Schreibtests von echten Daten.
-- **Array-Form:** Kollabiert PowerShell ein einzelnes Array-Element zum Objekt, meldet n8n beim Veröffentlichen `Error validating node parameters` bzw. beim PUT `connections.X.main (invalid_type): Expected array, received object`.
-- **Vergessener `$nodes`-Akkumulator:** `build.ps1` prüft nicht, ob jede Verbindung einen Knoten hat; erst `import:workflow` meldet `unknown_connection_target`. `workflow_lint` fängt es vorher.
-- **`chat_id` ist produktiv eine Zahl:** Mit String-chat_ids im Test bricht es erst im Betrieb (`Wrong type: '…' is a number but was expecting a string` am IF, TypeError bei `.startsWith`). Im Dienst kern ist sie Text.
-- **Code-Node-Shape:** Ein Array aus `runOnceForEachItem` ergibt `A 'json' property isn't an object [item 0]`. Das traf ausgerechnet `core.sub_error_notify`: Die Fehler-Sicherheitsleine stellte keinen Alarm zu.
 
 ## Scheduled Workflows
 
@@ -90,7 +76,7 @@ Laien-Gerüst jeder Bestätigungskarte; Grenzen und Wortliste → `scripts/local
 
 ## Knopf-Ausgang
 
-Gilt für jeden Knopf, Owner-Vorgabe „immer einheitlich“. Mechanik → Köpfe von `provisioning/kern/src/tapped.ts` und `core.fn_tap_line`; Feldvertrag → `docs/package-contract.md` §2 (`callback_handlers`); Wächter → `workflow_lint` und `contract_lint` 44.
+Gilt für jeden Knopf, Owner-Vorgabe „immer einheitlich“. Mechanik → Köpfe von `provisioning/kern/src/tapped.ts` und `core.fn_tap_line`; Feldvertrag → `docs/package-contract.md` §2 (`callback_handlers`); Wächter → `contract_lint` 44.
 
 - **Nach dem Tipp** bleibt die alte Nachricht stehen, ihre Knöpfe verschwinden, darunter steht in der Vergangenheit, was geschehen ist („✅ Bestätigt“ statt „Bestätigen“): die Ergebnis-Zeile des Handlers (`edit.append`), sonst der Text `<key>_done`; ein Knopf ohne Katalog-Text zeigt „Gewählt: <Knopftext>“.
 - **Nichts doppelt** (Owner-Grundsatz): Die Bestätigung kommt nie als neue Nachricht, auch wenn sie länger ist. Neu darunter kommt nur, was darüber hinausgeht (Rückfrage, Agenten-Antwort, Menü, Liste, Hinweis an den Owner); braucht ein Knopf eine neue Nachricht, beginnt sie mit dem Neuen.
@@ -122,8 +108,8 @@ Bei uns anders als üblich; nicht ohne neuen Beleg neu öffnen.
 
 - **Listen im Chat (`chat_lists`, Vertrag §3.13):** Listen-Schlüssel ohne Paket-Präfix (Home Assistant und MCP präfixieren), weil `contract_lint` 43 die Eindeutigkeit prüft. Das Bild-Feld heißt `picture` wie `provides.pictures`, nicht `render_template`. Das Werkzeug gibt dem Modell nur `count` und `gaps`: Im bezahlten Lauf nannte es mit einer Kopie der Zeilen die Einträge noch einmal. Ein Eintrag der gesendeten Liste ins Gesprächs-Gedächtnis ist vertagt.
 - **Verb `replace_`:** `replace_holding_lots` tauscht eine Bestandsübernahme gegen eingetippte Einzelkäufe in einem atomaren Schritt. Bei „erst stornieren, dann neu eintippen“ fehlte die Position, sobald der zweite Schritt scheiterte. Stufe `owner_approval` wie `void_`/`set_`: `book_` wäre für einen Storno-Austausch zu schwach, `set_` ist ein partielles UPDATE ohne neue Buchungen.
-- **Verben `record_`, `cancel_`, `export_`:** `record_` statt `create_`, weil „nur Neues + Dubletten-Node“ einem UPSERT widerspricht. `cancel_` statt `delete_` (Historie bleibt) und statt `close_` (das ist der erfolgreiche Abschluss; `close_case` mit `owner_info` bräche zudem die Mindest-Stufe des Verbs). `export_` heißt wie bei Google AIP-136 und AWS.
-- **Break-Glass:** Die Notfallmappe steht auf `owner_info`, weil der überlebende Partner sie auch bei abwesendem Owner ziehen muss (Muster NIST/HIPAA Break-the-Glass). `create_case_task` kommt ohne Dubletten-Node und Karte aus: eine wegwerfbare Unterzeile, kaum mehr als ein Fortschritts-Haken.
+- **Verben `record_`, `cancel_`, `export_`:** `record_` statt `create_`, weil „nur Neues + Dubletten-Prüfung“ einem UPSERT widerspricht. `cancel_` statt `delete_` (Historie bleibt) und statt `close_` (das ist der erfolgreiche Abschluss; `close_case` mit `owner_info` bräche zudem die Mindest-Stufe des Verbs). `export_` heißt wie bei Google AIP-136 und AWS.
+- **Break-Glass:** Die Notfallmappe steht auf `owner_info`, weil der überlebende Partner sie auch bei abwesendem Owner ziehen muss (Muster NIST/HIPAA Break-the-Glass). `create_case_task` kommt ohne Dubletten-Prüfung und Karte aus: eine wegwerfbare Unterzeile, kaum mehr als ein Fortschritts-Haken.
 - **`tool_`-Präfix für KI-Namen** (üblich wäre `verb_noun`): Der Name steht so im Manifest und ist damit im Repo auffindbar; alle Finance-Namen zu kürzen wäre teuer und riskant. Ohne Präfix bleiben nur Namen, die das Modell aus dem Training kennt (`web_search`, `postgres_select`, `load_context`, `expert_panel`). Geteilte Tools tragen fachliche KI-Namen: `tool_set_household_facts` (Guide) → `agent.tool_set_context_facts`; `tool_set_profile_facts`/`tool_set_career_preferences` (career) → `agent.tool_set_own_context_facts`.
 - **View-Familie in einer Sammeldatei** (`R__<pkg>_views.sql`): `DROP … CASCADE` und die Prüfsumme je Datei zusammen verlören bei einem Split abhängige Views auf bestehenden Systemen still.
 - **`core_ro` behält die Paket-Schemata im search_path:** `agent.monitor` und `agent.guide` schreiben freies SQL ohne Schema-Namen.

@@ -288,7 +288,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [10 Zeile]'; END IF;
   r := core.fn_queue_package_prompt(jsonb_build_object('kind', 't_pkgkind', 'chat_id', '222', 'agent', 'agent.finance', 'options', '[]'::jsonb));
   IF r->>'reason' <> 'busy' THEN RAISE EXCEPTION 'FAIL [10 busy wartend]: %', r; END IF;
-  -- senden (wie der Cron ueber core.sub_send_chat_prompt), dann antwortet der Bot auf etwas anderes -> superseded (Core-Art)
+  -- senden (wie der Cron mit ctx.duePrompt), dann antwortet der Bot auf etwas anderes -> superseded (Core-Art)
   r := core.fn_next_chat_prompt(jsonb_build_object('chat_id', '222'));
   IF (r->>'prompt_id')::bigint IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL [10 senden]: %', r; END IF;
   PERFORM core.fn_chat_prompt_sent(jsonb_build_object('prompt_id', v_id, 'message_id', 4711));

@@ -152,7 +152,7 @@ function Get-RouterFailClass([object[]]$Rows, [string]$Symptom = '') {
     return 'X'
 }
 
-# Block-Arten des Felds blocks; dieselbe Liste (ohne other) ist BLOCK_TYPES in provisioning/llm_gateway/server.js, llm_gateway_test (s10).
+# Block-Arten des Felds blocks, feste Liste: ein fremder Schluessel heisst invalid.
 $script:UsageBlockKinds = @('thinking', 'redacted_thinking', 'text', 'server_tool_use', 'other')
 function Format-UsageShapeRow($Row) {
     $v = { param($N) $x = Get-UsageRowField $Row $N; if ($null -eq $x) { 'missing' } elseif ($x -is [string]) { if ($x -cmatch '^[a-z_]{1,40}$') { $x } else { 'invalid' } } else { [string]$x } }

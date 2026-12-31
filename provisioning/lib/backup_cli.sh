@@ -4,7 +4,7 @@
 # die internen RI-(FK-)Trigger abschaltet (-> keine Topo-Sort/Saldo-Recompute noetig).
 #
 # Architektur: Standard-Werkzeug pg_dump. Gesichert wird nur die echte Nutzerdaten-Teilmenge (der Rest ist Code aus dem Repo,
-# n8n-Interna, verschluesselte Geheimnisse, Wegwerf-Logs), deklariert allein im manifest.json (`backup`-Block, je Paket).
+# verschluesselte Geheimnisse, Wegwerf-Logs), deklariert allein im manifest.json (`backup`-Block, je Paket).
 #   * schema_dump-Pakete (finance): das ganze Schema via pg_dump -a --disable-triggers -Fc (materialisierte
 #     Tabellen 1:1, kein Recompute), exclude_tables raus.
 #   * full_tables (agent.advisor_plans/guide_onboarding_state): ganz, via pg_dump -t.

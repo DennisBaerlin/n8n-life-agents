@@ -282,7 +282,7 @@ SELECT t.id,
 
     # --- gruen -------------------------------------------------------------------------------------------------------
     Test-Case 'neue Datei ohne Kopie' -Before @{ 'one.ps1' = (New-PsBlock $A) } -After @{ 'two.sql' = (New-SqlBlock $B) }
-    Test-Case 'erzeugte Datei und vendor' -Before @{ 'one.mjs' = (New-JsBlock $A) } -After @{ "$Pk/demo/workflows/x.js" = (New-JsBlock $A); "$Dc/site/public/y.js" = (New-JsBlock $A); "$Ts/x/vendor/z.js" = (New-JsBlock $A) }
+    Test-Case 'erzeugte Datei und vendor' -Before @{ 'one.mjs' = (New-JsBlock $A) } -After @{ "$Dc/site/public/y.js" = (New-JsBlock $A); "$Ts/x/vendor/z.js" = (New-JsBlock $A) }
     $block = "/* ui-copy:begin ui.steps.js (kopiert) */`n$(New-JsBlock $A)`n/* ui-copy:end */`n"
     Test-Case 'ui-copy-Block laut Generator-Register' -Before @{ 'config/ui.steps.js' = (New-JsBlock $A) } -After @{ 'provisioning/desktop/ui/app.js' = $block }
     Test-Case 'ui-copy-Marker ausserhalb des Registers zaehlt nicht als erzeugt' -Before @{ 'config/ui.steps.js' = (New-JsBlock $A) } -After @{ 'other.js' = $block } -Want 1

@@ -3,8 +3,7 @@
 # der Workflow bekommt keine Secrets). Nur in CI: verweigert sich ohne $env:CI und ueberschreibt nie eine vorhandene .env,
 # damit ein versehentlicher lokaler Aufruf die echte Datei nicht zerstoert.
 # Owner = der fiktive Golden-Owner (Assert-GoldenHousehold in test_n8n_state.ps1).
-# TEST_ANTHROPIC_API_KEY=ci-dummy-key: ohne Wert legt inject_credentials die Credential nicht an; llm_gateway_test
-# ueberspringt bei genau diesem Wert seinen Fall gegen die echte API.
+# TEST_ANTHROPIC_API_KEY=ci-dummy-key: an genau diesem Wert erkennt -RealLlm einen Platzhalter und bricht ab (Get-TestStackLlmMode).
 # Usage:  $env:CI = '1'; .\scripts\dev\new_ci_env.ps1   (schreibt <Repo>\.env; kein Container noetig)
 # Exit-Code: 0 = .env angelegt; Abbruch per throw (kein $env:CI oder .env existiert schon) = ungleich 0.
 $ErrorActionPreference = 'Stop'

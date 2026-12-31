@@ -27,16 +27,16 @@
 # Allowlist: scripts/build/role_test_lint_allowlist.json {fn, reason}, Ratchet wie core_literal. Mit dem
 # DEFINER-Filter bleibt sie leer; ein Orphan-Eintrag ist ein Fehler.
 #
-# Gegenrichtung (C): jeder core./agent.-Aufruf eines gebauten Workflow-Knotens oder im Dienst kern unter einer engen Rolle
+# Gegenrichtung (C): jeder core./agent.-Aufruf im Dienst kern unter einer engen Rolle
 # muss fuer diese Rolle ausfuehrbar sein (PUBLIC-Default oder Grant), Details am Block unten.
 #
-# Zweig (D): jede fn, die ein Workflow oder ein Paket im Dienst kern unter einer engen Rolle aufruft (auch _rw), hat einen SET-ROLE-Test in tests/db oder
+# Zweig (D): jede fn, die der Dienst kern unter einer engen Rolle aufruft (auch _rw), hat einen SET-ROLE-Test in tests/db oder
 # steht in scripts/build/role_test_gap_allowlist.json (Deckel 0 Eintraege, Orphan = Fehler); die Rolle/fn-Paare stehen erzeugt in
 # tests/db/cross/test_role_catalog_exec.sql (Ausfuehrungsrechte samt Helfern) und test_role_call_probe.sql (Aufruf unter der
 # Rolle, Tabellenrechte im Koerper); eine veraltete Paar-Liste ist ein Fehler, -WriteCatalog schreibt sie neu (nur ohne andere
 # Fehler).
 #
-# Parser-Selbst-Asserts: 0 fns im Scope, 0 Rollen-Segmente, 0 REVOKE-FROM-public-fns oder 0 Workflow-Aufrufe sind ein Fehler.
+# Parser-Selbst-Asserts: 0 fns im Scope, 0 Rollen-Segmente, 0 REVOKE-FROM-public-fns oder 0 Aufrufe sind ein Fehler.
 # Aufruf: .\scripts\role_test_lint.ps1 [-Verbose] [-WriteCatalog]
 # Kein LLM, kein Netz, kein Substrat. Exit-Code = Anzahl Fehler.
 param([switch]$Verbose, [switch]$WriteCatalog)
@@ -210,11 +210,10 @@ foreach ($k in ($allow.Keys | Sort-Object)) {
     }
 }
 
-# --- (C) Gegenrichtung: jeder Workflow-Aufruf unter einer engen Rolle braucht ein Ausfuehrungsrecht ---
-# Symptom ohne diese Pruefung: ein Postgres-Knoten unter core_ro ruft core.fn_ui_texts_for (REVOKE PUBLIC,
+# --- (C) Gegenrichtung: jeder Aufruf unter einer engen Rolle braucht ein Ausfuehrungsrecht ---
+# Symptom ohne diese Pruefung: der Dienst ruft unter core_ro core.fn_ui_texts_for (REVOKE PUBLIC,
 # Grant nur an die Paket-Rollen) und scheitert zur Laufzeit mit permission denied; db_test (Superuser) und (A)/(B)
-# oben (Grant -> Test) sehen es nicht. Statisch je gebautem Knoten: Rolle aus dem Platzhalter
-# __CRED_POSTGRES_<ROLLE>_RO|RW__ (WRITE = Owner-Cred -> skip), Aufrufe core.fn_x( / agent.fn_x( aus der Query.
+# oben (Grant -> Test) sehen es nicht. Rolle und fn je Aufruf aus Get-KernRoleCalls (host = Owner-Rolle, ausgenommen).
 # Erlaubt, wenn das Schema fuer die Rolle sichtbar ist (Paket-Rollen: nur core) und entweder die fn ihren
 # PUBLIC-Default behaelt (kein REVOKE ... FROM public in packages/*/db; context_ro bekommt nie etwas ueber PUBLIC)
 # oder ein Grant die Rolle deckt (util_create_<rolle>.sql literal; fn_provision_package_roles 'TO %I, %I' = rw+ro,
@@ -241,17 +240,7 @@ foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -Filter 
     foreach ($m in $revokeRx.Matches($code)) { $revoked[$m.Groups[1].Value] = $true }
 }
 if ($revoked.Count -lt 1) { Fail "(C) keine REVOKE-FROM-public-fn gefunden -- REVOKE-Parser kaputt? (erwartet >=1)" }
-$callRx = [regex]'\b(core|agent)\.(fn_[a-z0-9_]+)\s*\('
-$calls = @(foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
-    $wf = [System.IO.File]::ReadAllText($wfFile.FullName, $u8) | ConvertFrom-Json
-    foreach ($n in @($wf.nodes)) {
-        if (-not $n.credentials -or -not $n.credentials.postgres) { continue }
-        if ([string]$n.credentials.postgres.id -notmatch '^__CRED_POSTGRES_([A-Z0-9_]+)_(RO|RW)__$') { continue }
-        $role = ($Matches[1] + '_' + $Matches[2]).ToLower()
-        foreach ($m in $callRx.Matches([string]$n.parameters.query)) { @{ Role = $role; Fn = "$($m.Groups[1].Value).$($m.Groups[2].Value)"; Where = "$($wf.name) / '$($n.name)'" } }
-    }
-})
-foreach ($d in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) { $calls += @(Get-KernRoleCalls $d.FullName) }
+$calls = @(foreach ($d in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) { Get-KernRoleCalls $d.FullName })
 $nCalls = 0
 foreach ($c in $calls) {
     $role = $c.Role; $fn = $c.Fn; $where = "$($c.Where) (Rolle $role)"
@@ -269,16 +258,16 @@ foreach ($c in $calls) {
         Fail "(C) $where ruft $fn ohne Ausfuehrungsrecht (REVOKE PUBLIC, kein Grant an $role) -> zur Laufzeit permission denied. Grant am Rollen-Ort ergaenzen (+ Rollen-Test) ODER eine fuer $role freigegebene fn nutzen."
     }
 }
-if ($nCalls -lt 1) { Fail "(C) keine core./agent.-Aufrufe unter engen Rollen gefunden -- Workflow-Parser kaputt? (erwartet >=1)" }
+if ($nCalls -lt 1) { Fail "(C) keine core./agent.-Aufrufe unter engen Rollen gefunden -- Parser kaputt? (erwartet >=1)" }
 if ($Verbose) { Write-Host "  (C) $nCalls Aufruf(e) unter engen Rollen geprueft" -ForegroundColor DarkGray }
 
-# --- (D) jede fn, die ein Workflow oder der Dienst kern unter enger Rolle aufruft: Rollen-Test oder Eintrag in der schrumpfenden Liste ---
+# --- (D) jede fn, die der Dienst kern unter enger Rolle aufruft: Rollen-Test oder Eintrag in der schrumpfenden Liste ---
 # Rollen-Perspektiv-Pflicht (sql.md): die Liste scripts/build/role_test_gap_allowlist.json ({entries: {schema.fn: Grund}})
 # ist leer und hat den Deckel aus Compare-RoleGap; eine Ausnahme braucht dort einen angehobenen Wert. Die Paar-Liste
 # (Rolle, fn) steht erzeugt in tests/db/cross/test_role_catalog_exec.sql (Ausfuehrungsrechte, auch der Helfer); -WriteCatalog
 # schreibt sie neu, Drift ist ein Fehler. Grenze und Methode: scripts/lib/role_call_pairs.ps1.
 $gapPairs = @(Get-RoleCallPairs -Root $RepoRoot)
-if ($gapPairs.Count -lt 1) { Fail "(D) keine Workflow-Aufrufe unter engen Rollen gefunden -- Parser kaputt?" }
+if ($gapPairs.Count -lt 1) { Fail "(D) keine Aufrufe unter engen Rollen gefunden -- Parser kaputt?" }
 $gapTested = @(Get-RoleTestedFns -Root $RepoRoot)
 if ($gapTested.Count -lt 1) { Fail "(D) keine fn in SET-ROLE-Segmenten von tests/db gefunden -- Segment-Parser kaputt?" }
 $gapAllow = @{}

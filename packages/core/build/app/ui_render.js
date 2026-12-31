@@ -10,9 +10,7 @@ function uiRender(B, LANGS) {
   const isEmpty = (v) => v === null || v === undefined || v === '';
   // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),
   // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER
-  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende
-  // Rohtext wie "{isin}" auf der Karte. Vertippte Parameter-Namen faengt der Build
-  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).
+  // Parameter zaehlt wie undefined: JSON verwirft undefined-Felder, sonst stuende Rohtext wie "{isin}" auf der Karte.
   function fill(txt, params) {
     return String(txt).replace(/\{(\w+)\}/g, (m, n) => {
       if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';

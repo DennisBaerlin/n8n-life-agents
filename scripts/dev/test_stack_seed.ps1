@@ -2,11 +2,11 @@
 # test_stack_seed.ps1 -- ein installierter Test-Verbund als Paket fuer einen anderen Rechner (free-gates.yml: der Job stack-seed
 # installiert einmal, jedes Matrix-Stueck spielt den Stand ein statt ~4 Min selbst zu installieren). Paket = master-Abbild
 # (docker save), die Schnappschuss-Volumes <p>snap_<vol> und die uebrigen Volumes des Projekts (vom Installer aus dem Abbild
-# gefuellt: Gateway-Code, n8n-Korrekturen, ...) als Tar (Besitzer und Rechte bleiben), die Etiketten aller Volumes, die laufenden
+# gefuellt) als Tar (Besitzer und Rechte bleiben), die Etiketten aller Volumes, die laufenden
 # Compose-Dienste und die .env, aus der die Antwort-Datei entstand. Danach macht bootstrap_test_stack.ps1 -Reset den Rest: passt
 # der Schnappschuss-Schluessel (Abbild, Antworten, compose.yml), spielt er ihn zurueck, startet den Verbund mit `stack up` und legt
-# die Dienste der Installation (n8n, Gateway, ...) an, die `stack up` nicht anlegt (Liste <log-ordner>/seed-services.txt); passt er
-# nicht, installiert er kalt (nie falsch, nur langsamer). Fremde Abbilder (n8n, postgres, ...) laedt Compose selbst aus dem Netz.
+# die Dienste der Installation (kern, ...) an, die `stack up` nicht anlegt (Liste <log-ordner>/seed-services.txt); passt er
+# nicht, installiert er kalt (nie falsch, nur langsamer). Fremde Abbilder (postgres, ...) laedt Compose selbst aus dem Netz.
 #
 # Usage (Projekt, Ports wie bootstrap_test_stack.ps1: $env:N8NTEST_CONTAINER, $env:N8NTEST_PORT, $env:N8NTEST_STACK_PORTS):
 #   .\scripts\dev\test_stack_seed.ps1 -Export <ordner>   # Verbund installiert, Schnappschuss vorhanden (Bootstrap ohne -NoSnapshot)

@@ -1,5 +1,5 @@
 -- ============================================================
--- core.v_llm_usage_cost — je Zeile der Gateway-Mitschrift die Kosten in USD (eine Adresse der Preisformel)
+-- core.v_llm_usage_cost — je Zeile der Mitschrift die Kosten in USD (eine Adresse der Preisformel)
 --   Quelle core.llm_usage x agent.ai_models.pricing_usd_per_mtok (model = n8n_model_id, aktuelle Preisliste):
 --     c_input = input_tokens x input; c_write = (cache_creation - ephemeral_1h) x cache_write_5m + ephemeral_1h x
 --     cache_write_1h; c_read = cache_read x cache_read; c_output = output x output; c_web = web_search_requests x

@@ -23,10 +23,9 @@ if (-not $changed) { $changed = @() }
 
 $recs = @()
 $docTouchpoints = @()
-# Agenten je Paket aus den Manifesten (geteilte lib wie build.ps1). Der Orchestrator hat seine eigene
+# Agenten je Paket aus den Manifesten (geteilte lib). Der Orchestrator hat seine eigene
 # Suite (conversation_test, unten) und zaehlt hier nicht.
 . (Join-Path $PSScriptRoot 'build\lib\agent_routing.ps1')
-# Umgezogene Pakete (Manifest runtime kern): Ihre Agenten gibt es in n8n nicht mehr, die bezahlten n8n-Suiten finden dort nichts.
 $agentsByPkg = @{}
 $kernPkgs = @(); $kernRecs = @()
 foreach ($m in (Get-PackageManifest $RepoRoot)) {
@@ -36,17 +35,11 @@ foreach ($m in (Get-PackageManifest $RepoRoot)) {
     if ($names.Count -gt 0) { $agentsByPkg[[string]$m.Json.name] = $names }
 }
 $toolPkgs = @($changed | ForEach-Object {
-    if ($_ -match '^packages/([^/]+)/build/workflows/(tools/|agent\.(?!orchestrator))') { $Matches[1] }
-    elseif ($_ -match '^packages/([^/]+)/kern/(tools|agents)/' -and $Matches[1] -cin $kernPkgs) { $Matches[1] }
+    if ($_ -match '^packages/([^/]+)/kern/(tools|agents)/') { $Matches[1] }
 } | Select-Object -Unique)
 foreach ($p in $toolPkgs) {
     if (-not $agentsByPkg.ContainsKey($p)) { continue }   # Paket ohne Agenten: kein Agent-Routing zu pruefen
-    if ($p -cin $kernPkgs) {
-        $kernRecs += "provisioning/kern/test.ps1 -Only $p,cases,e2e_runner: Werkzeuge/Agenten von '$p' geaendert (Attrappe; ob das echte Modell sie waehlt, prueft keine Suite)."
-    } else {
-        $recs += "n8n_test.ps1 (+ judge_eval.ps1) je Agent von '$p' ($($agentsByPkg[$p] -join ', '); -TargetWorkflow/-WebhookPath/-CasesFile): Tool-Descriptions/Bindings geaendert -> Routing-/Verhaltens-Regress moeglich."
-        $recs += "e2e_test.ps1: Tool-Payload-Pfad in '$p' geaendert -> Schema-Fidelity gegen die DB pruefen."
-    }
+    $kernRecs += "provisioning/kern/test.ps1 -Only $p,cases,e2e_runner: Werkzeuge/Agenten von '$p' geaendert (Attrappe; ob das echte Modell sie waehlt, prueft keine Suite)."
     $docTouchpoints += "Tool in '$p' beruehrt -> provides.tools im Manifest, Golden-Case (tests/agent/$p/*_cases.json), 'Not yet available'-Liste im Prompt pruefen."
 }
 if ($changed | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' -or $_ -match '^packages/core/seed/ai_models\.json$' }) {
@@ -82,12 +75,9 @@ foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_
 if ($changed | Where-Object { $_ -match '^packages/[^/]+/db/.*\.sql$' }) {
     $docTouchpoints += "Paket-SQL beruehrt -> packages/<pkg>/CLAUDE.md-Sync pruefen (Tabellen/Views/Invarianten); neue fn_* -> test_fn_*.sql Pflicht."
 }
-if ($changed | Where-Object { $_ -match '^scripts/build/' -or $_ -match '^packages/[^/]+/build/' }) {
-    $docTouchpoints += "Build-Generator/Engine beruehrt -> Sticky-Notes des Workflows gegen den neuen Graphen gegenlesen (vor dem Substrat-Deploy via bootstrap_test_stack.ps1 -Reset)."
-}
 # Site-Touchpoint: nutzer-sichtbare Oberflaechen -> Showcase-Site mitziehen.
 # Die Befehls-Tabelle prueft doc_lint Check 10; Prosa/Beispiele bleiben semantisch -> Erinnerung.
-if ($toolPkgs.Count -or ($changed | Where-Object { $_ -match '^packages/[^/]+/(manifest\.json$|contexts/|onboarding/|build/workflows/(tools/|agent\.))' })) {
+if ($toolPkgs.Count -or ($changed | Where-Object { $_ -match '^packages/[^/]+/(manifest\.json$|contexts/|onboarding/)' })) {
     $docTouchpoints += "Nutzer-sichtbare Oberflaeche beruehrt -> Showcase-Site pruefen: passende Docs-Seite (docs/site/content/docs/), beispiele.md, ggf. Landing-Sektion (docs/site/layouts/index.html); danach scripts/build_site.ps1 + Output committen."
 }
 
@@ -118,13 +108,10 @@ if (-not $added) { $added = @() }
 # (B) Paritaets-Trigger: neu gelandete Pattern-Paritaets-Oberflaechen (package-contract Abschnitt 8) -> die
 #     Paritaets-Checkliste gegen das Referenz-Analog fahren (Skill /build; Core-Single-Paket-Naht
 #     suchen). Rein hinweisend.
-#     Oberflaechen = neues Write-Tool, neuer agent.*/cron.*-Build-Def, neues Paket (manifest.json) oder
+#     Oberflaechen = neues Write-Tool, neuer Agent oder Zeitplan, neues Paket (manifest.json) oder
 #     eine neue Abschnitt-8-foermige Registry-/Window-/Enumerator-fn (R__fn_*).
 $genSurfaces = @()
-$genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/build/workflows/tools/[^/]+\.ps1$' })
-$genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/build/workflows/agent\.[^/]+\.ps1$' })
-$genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/build/workflows/cron\.[^/]+\.ps1$' })
-$genSurfaces += @($added | Where-Object { $_ -match '^packages/([^/]+)/kern/(tools|agents|crons)/[^/]+\.ts$' -and $Matches[1] -cin $kernPkgs })
+$genSurfaces += @($added | Where-Object { $_ -match '^packages/([^/]+)/kern/(tools|agents|crons)/[^/]+\.ts$' })
 $genSurfaces += @($added | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' })
 $genSurfaces += @($added | Where-Object { $_ -match '/R__fn_.*(registr|window|scope|handler|catalog|dispatch|enumerat|search_path|context_persons).*\.sql$' })
 $genSurfaces = @($genSurfaces | Select-Object -Unique)

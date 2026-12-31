@@ -267,16 +267,13 @@ step_pair() {
   mark paired
 }
 
-# app_on — Schalter wie in genericity.yml: Mit KERN_APP "on" in compose.yml liefert der Dienst kern die Uebersicht aus, n8n und Gateway stehen.
-app_on() { grep -q '^      KERN_APP: "on"$' provisioning/compose/compose.yml; }
-# Ende-Kontrolle nach Fragebogen und Kopplung: Uebersicht laedt, Verbund gesund, doctor gruen, Dienste vollstaendig; laeuft n8n noch, seine Workflows.
+# Ende-Kontrolle nach Fragebogen und Kopplung: Uebersicht laedt, Verbund gesund, doctor gruen, Dienste vollstaendig, kein Container aus einer Version mit n8n.
 step_verify() {
   mark questionnaire_done
   local _ ok=''
   # Der Pfad der Uebersicht bleibt in der VM, er gehoert nicht ins Log.
   for _ in $(seq 1 60); do
-    if { app_on || vm 'curl -fsS --max-time 2 -o /dev/null http://127.0.0.1:5880/healthz/readiness' 2>/dev/null; } \
-      && vm 'p="$(sudo docker exec lifeagents-master sed -n "s/^KERN_APP_PATH=//p" /kern/kern.env)"; [ -n "$p" ] && curl -fsS --max-time 5 "http://127.0.0.1:5880/webhook/$p" | grep -i "<html" >/dev/null' 2>/dev/null; then ok=1; break; fi
+    if vm 'p="$(sudo docker exec lifeagents-master sed -n "s/^KERN_APP_PATH=//p" /kern/kern.env)"; [ -n "$p" ] && curl -fsS --max-time 5 "http://127.0.0.1:5880/webhook/$p" | grep -i "<html" >/dev/null' 2>/dev/null; then ok=1; break; fi
     sleep 2
   done
   [ -n "$ok" ] || { echo "::error::Die Uebersicht laedt nicht"; exit 1; }
@@ -292,17 +289,9 @@ step_verify() {
   done | LC_ALL=C sort)"
   have="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc \"SELECT name || ' ' || workflow_id FROM core.services\"" | tr -d '\r' | LC_ALL=C sort)"
   [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::core.services anders als die Manifeste"; diff <(echo "$want") <(echo "$have") || true; exit 1; }
-  if app_on; then
-    names="$(vm 'sudo docker ps --format "{{.Names}}"' | tr -d '\r')"
-    grep -qx lifeagents-master <<<"$names" || { echo "::error::Laufende Container nicht lesbar"; exit 1; }
-    if grep -Ex 'lifeagents-(n8n|gateway)' <<<"$names"; then echo "::error::n8n oder Gateway laeuft, obwohl der Dienst kern die Uebersicht ausliefert"; exit 1; fi
-  else
-    want="$(jq -r '(.doubleForm // error("Liste doubleForm fehlt in scripts/build/layout_lint_allowlist.json"))[].name' scripts/build/layout_lint_allowlist.json | LC_ALL=C sort)"
-    have="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT name FROM public.workflow_entity'" | tr -d '\r' | LC_ALL=C sort)"
-    [ -n "$want" ] && [ "$have" = "$want" ] || { echo "::error::Ablaeufe in n8n anders als doubleForm"; diff <(echo "$want") <(echo "$have") || true; exit 1; }
-    [ "$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL' | tr -d '[:space:]'")" = 0 ] \
-      || { echo "::error::Unveroeffentlichte Workflows"; exit 1; }
-  fi
+  names="$(vm 'sudo docker ps --format "{{.Names}}"' | tr -d '\r')"
+  grep -qx lifeagents-master <<<"$names" || { echo "::error::Laufende Container nicht lesbar"; exit 1; }
+  if grep -Ex 'lifeagents-(n8n|gateway)' <<<"$names"; then echo "::error::n8n oder Gateway laeuft"; exit 1; fi
   vm 'sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --format "{{.Names}} {{.ID}}" | sort' > "$RUNNER_TEMP/ids.1"
   vm 'sha256sum /usr/local/bin/lifeagents /etc/systemd/system/lifeagents-stack.service' > "$RUNNER_TEMP/files.1"
   cat "$RUNNER_TEMP/ids.1"
@@ -394,7 +383,7 @@ step_setup_answers() {
   [ "$rc" = 0 ] || { cat "$RUNNER_TEMP/setup1.err" >&2; cat "$RUNNER_TEMP/setup1.out"; echo "::error::setup.sh --answers Exit $rc"; exit 1; }
   # Der Schluessel der Antwort-Datei darf nirgends in der Ausgabe stehen.
   local k v
-  for k in TS_AUTHKEY TELEGRAM_BOT_TOKEN ANTHROPIC_API_KEY N8N_OWNER_PASSWORD; do
+  for k in TS_AUTHKEY TELEGRAM_BOT_TOKEN ANTHROPIC_API_KEY; do
     v="$(sed -n "s/^$k='\(.*\)'\$/\1/p" "$RUNNER_TEMP/answers.env" | head -1)"
     [ -z "$v" ] || { ! grep -qF -- "$v" "$RUNNER_TEMP/setup1.out" "$RUNNER_TEMP/setup1.err" || { echo "::error::$k steht in der Ausgabe von setup.sh"; exit 1; }; }
   done
@@ -443,14 +432,9 @@ step_reach() {
   done
   [ -n "$code" ] || { echo "::error::Die Uebersicht laedt nicht ueber $dom"; head -c 300 <<<"$body"; exit 1; }
   echo "Oeffentlicher Pfad ueber den Funnel: die Uebersicht laedt"
-  # Der Dienst kern schreibt jeden Aufruf in die Datenbank, das Gateway in seine eigene Datei.
+  # Der Dienst kern schreibt jeden Aufruf in die Datenbank.
   n="$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM core.llm_usage'" | tr -d '[:space:]')"
   [ "$n" = 0 ] || { echo "::error::Der Dienst kern hat '$n' Anfragen mitgeschrieben (erwartet 0)"; exit 1; }
-  if ! app_on; then
-    vm 'sudo docker exec lifeagents-gateway true' || { echo "::error::Gateway-Container nicht erreichbar, Kosten nicht pruefbar"; exit 1; }
-    n="$(vm "sudo docker exec lifeagents-gateway sh -c 'wc -l < /var/lib/lifeagents-llm-gateway/usage.jsonl 2>/dev/null || echo 0'" | tr -d '[:space:]')"
-    [ "${n:-0}" = 0 ] || { echo "::error::Das Gateway hat $n Anfragen mitgeschrieben (erwartet 0)"; exit 1; }
-  fi
   echo "Kosten: 0 Anfragen an Anthropic"
   mark reach_ok
 }

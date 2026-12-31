@@ -1,6 +1,5 @@
-// Ausgang zu Telegram: die einzige Stelle, die die Bot-API ruft; nur Dateien holt telegram_file.ts. Vorbilder New-TelegramRelayChain
-// (Teilen), New-TelegramPhotoSendChain (zweiter Foto-Versuch) und das Relay des Gateways (protect_content). Der Bot-Schlüssel steckt in
-// jeder Adresse: Weder Adresse noch Fehlertext verlassen diese Datei.
+// Ausgang zu Telegram: die einzige Stelle, die die Bot-API ruft; nur Dateien holt telegram_file.ts. Der Bot-Schlüssel steckt
+// in jeder Adresse: Weder Adresse noch Fehlertext verlassen diese Datei.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { KernError } from './types.ts';
 import type { TgUpdate, UpdateSource } from './ingress/types.ts';

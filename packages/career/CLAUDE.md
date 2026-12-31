@@ -1,6 +1,6 @@
 # Career-Paket — Domänen-Regeln (lädt beim Arbeiten in `packages/career/`)
 
-Career-Coach (`agent.career_advisor`): Jobwechsel-Beratung + Profil/Plan + Job-Matching (werktags Bundesagentur, Adzuna, JSearch; 👍/👎-Feedback). Läuft im Dienst kern (`packages/career/kern/`, `provisioning/kern/README.md`), nicht in n8n. Core-Maschinen → `packages/core/CLAUDE.md`.
+Career-Coach (`agent.career_advisor`): Jobwechsel-Beratung + Profil/Plan + Job-Matching (werktags Bundesagentur, Adzuna, JSearch; 👍/👎-Feedback). Läuft im Dienst kern (`packages/career/kern/`, `provisioning/kern/README.md`). Core-Maschinen → `packages/core/CLAUDE.md`.
 
 - **Career ist durchgängig per_user — das Referenz-Paket für Person-Scoping:** `career_profile`/`career_preferences` = per_user/own_user_only (`core.context_scopes`), physisch `<base>__<person_id>`; `onboarding_state` und `job_matches` tragen `person_id NOT NULL` + FK; Plan-Persistenz über `agent.advisor_plans` mit `domain='career'` und realer `person_id`. Mechanik → `packages/core/CLAUDE.md` *Paket-Framework*, *Advisor-Plaene*, *Onboarding-Zustand*.
 - `job_matches`: `source` ist eine CHECK-Liste (`bundesagentur|adzuna|jsearch|forwarded`), UPSERT-Key `(source, external_id, person_id)`; `board` nur bei `jsearch` — Adzuna nennt die Börse nicht.

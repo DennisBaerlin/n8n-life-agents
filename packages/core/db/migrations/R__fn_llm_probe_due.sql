@@ -1,14 +1,14 @@
 -- ============================================================
 -- core.fn_llm_probe_due (ATOMIC WRITE) + core.fn_llm_probe_result (ATOMIC WRITE) — Nachschau waehrend einer KI-Pause
 --   Halb-offener Schutzschalter (Fowler CircuitBreaker): echte Nachrichten sind ohnehin Proben (eine abgelehnte 400 kostet
---   nichts); dazu schaut core.sub_llm_probe nach Plan nach, weil der Owner das Limit erhoehen kann, ohne dass jemand
+--   nichts); dazu schaut der Dienst nach Plan nach, weil der Owner das Limit erhoehen kann, ohne dass jemand
 --   schreibt. Plan (naechste Nachschau nach einer gescheiterten): Stoerung 2 -> 5 -> 10 Min; ohne Owner-Wahl 10 -> 30 ->
 --   60 Min; raise alle 10 Min; wait genau resume_at + 1 Min, danach alle 10 Min. Erste Nachschau setzt fn_llm_incident_note.
 --
 --   fn_llm_probe_due(p {trigger? ('button' = sofort, ohne Plan und Sperre), at? (Testzeit)}): beansprucht den offenen Vorfall,
 --     wenn next_probe_at erreicht ist und keine Nachschau laeuft (probe_lock_until, 2 Min). Raeumt gemerkte Nachrichten von Vorfaellen weg, die vor > 7 Tagen endeten.
---     Rueckgabe {ok:true, due, incident_id?, kind?, opened_at?} (opened_at: ein Erfolg des Gateways danach zaehlt
---     ohne eigene Probe, core.sub_llm_probe).
+--     Rueckgabe {ok:true, due, incident_id?, kind?, opened_at?} (opened_at: ein Erfolg danach zaehlt
+--     ohne eigene Probe).
 --   fn_llm_probe_result(p {incident_id, ok, trigger 'cron'|'button', at?}): ok -> Vorfall 'recovered' und Nachrichten:
 --     je Person mit gemerkten Nachrichten „wieder da“ + Zitat (eine) bzw. Anzahl + letzte (mehrere) mit [Jetzt beantworten]
 --     [Nicht mehr noetig]; Sprachnachrichten nur als Satz (kein Nachspielen, ihre Zeilen fallen weg); der Owner bekommt die

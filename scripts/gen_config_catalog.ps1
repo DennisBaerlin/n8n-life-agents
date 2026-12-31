@@ -2,9 +2,7 @@
 # gen_config_catalog.ps1 -- Generator der Einstellungs-Uebersicht docs/config_catalog.md (nur Entwicklung, Nutzer sehen sie nicht).
 # Je Paket und Kategorie eine Tabelle: Key, Standard, Typ samt Grenzen, managed_by (nur wenn nicht owner), Kurztext (summary, der
 # deutsche Einzeiler von `lifeagents config list`) und Leser. Quelle: packages/*/manifest.json (.config); die Leser kommen aus
-# demselben Scanner wie config_fallback_lint (scripts/lib/config_reads.ps1). In n8n ist schedule ein Bau-Platzhalter (config_test 3) und
-# model ein Modell-Knoten (config_test 4b); ein Paket im Dienst kern nennt auch dafuer seine .ts-Dateien. description (englisch, lang)
-# steht nur im Manifest.
+# demselben Scanner wie config_fallback_lint (scripts/lib/config_reads.ps1). description (englisch, lang) steht nur im Manifest.
 # Deterministisch (ordinal sortiert, LF, kein Zeitstempel):
 #   .\scripts\gen_config_catalog.ps1            # Uebersicht (neu) schreiben
 #   .\scripts\gen_config_catalog.ps1 -Verify    # kein Write; Exit 1 wenn getrackt != frisch erzeugt (Haken config-catalog)
@@ -23,7 +21,7 @@ $outPath = Join-Path $Root 'docs\config_catalog.md'
 $manifest = Get-ConfigManifest $Root
 $reads = (Get-ConfigReads $Root $manifest).reads
 
-# "kategorie.key" -> Leser (Datei bzw. "<workflow> / <knoten>"), zusammengesetzte Keys ueber Praefix/Suffix aufgeloest.
+# "kategorie.key" -> Leser (Datei), zusammengesetzte Keys ueber Praefix/Suffix aufgeloest.
 $readers = @{}
 function Add-Reader([string]$Id, [string]$Where) {
     if (-not $script:readers.ContainsKey($Id)) { $script:readers[$Id] = New-Object System.Collections.Generic.HashSet[string] }
@@ -61,7 +59,6 @@ $byPkg = @{}
 foreach ($mk in $manifest.Keys) { $p = $manifest[$mk].pkg; if (-not $byPkg.ContainsKey($p)) { $byPkg[$p] = @() }; $byPkg[$p] += $mk }
 foreach ($pkg in (Sort-Ordinal @($byPkg.Keys))) {
     [void]$sb.Append($nl + "## $pkg" + $nl)
-    $inKern = @(Get-KernSources (Join-Path $Root "packages\$pkg")).Count -gt 0
     $cats = Sort-Ordinal @($byPkg[$pkg] | ForEach-Object { $manifest[$_].cat } | Select-Object -Unique)
     foreach ($cat in $cats) {
         [void]$sb.Append($nl + "### $pkg / $cat" + $nl + $nl + '| Key | Standard | Typ | Bedeutung | Leser |' + $nl + '|---|---|---|---|---|' + $nl)
@@ -70,10 +67,7 @@ foreach ($pkg in (Sort-Ordinal @($byPkg.Keys))) {
             $e = $manifest["$cat.$key"]
             $type = Format-Type $e.def
             if ($e.def.managed_by -and [string]$e.def.managed_by -ne 'owner') { $type += " (verwaltet: $($e.def.managed_by))" }
-            $who = if ($cat -eq 'schedule' -and -not $inKern) { 'Bau-Platzhalter im Cron-Workflow' }
-                   elseif ($cat -eq 'model' -and -not $inKern) { 'Modell-Knoten (config_test 4b)' }
-                   elseif ($readers.ContainsKey("$cat.$key")) { (Sort-Ordinal @($readers["$cat.$key"])) -join '<br>' }
-                   else { '-' }
+            $who = if ($readers.ContainsKey("$cat.$key")) { (Sort-Ordinal @($readers["$cat.$key"])) -join '<br>' } else { '-' }
             $val = if ($e.value -eq '') { '(leer)' } else { '`' + (Format-Cell $e.value) + '`' }
             [void]$sb.Append("| ``$key`` | $val | $(Format-Cell $type) | $(Format-Text ([string]$e.def.summary)) | $(Format-Cell $who) |" + $nl)
         }

@@ -13,7 +13,7 @@ const DOWNLOAD_TIMEOUT_MS = 60_000;
 const ATTEMPTS = 2;
 const PAUSE_MS = 3_000;
 
-// Wie im Telegram-Knoten von n8n zählt die Endung des Pfads, nicht die Angabe des Servers.
+// Es zählt die Endung des Pfads, nicht die Angabe des Servers.
 const MIME = new Map(Object.entries({
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', heic: 'image/heic', heif: 'image/heif',
   bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', svg: 'image/svg+xml', pdf: 'application/pdf',
@@ -22,7 +22,7 @@ const MIME = new Map(Object.entries({
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', odt: 'application/vnd.oasis.opendocument.text',
   zip: 'application/zip', mp4: 'video/mp4', mp3: 'audio/mpeg', oga: 'audio/ogg', ogg: 'audio/ogg',
 }));
-// null = Name ohne Endung; nur dann darf der Inhalt auch als Text-Tabelle gelten. n8n nennt beide Fälle application/octet-stream.
+// null = Name ohne Endung; nur dann darf der Inhalt auch als Text-Tabelle gelten.
 function mimeOf(path: string): string | null {
   const ext = extname(path).slice(1).toLowerCase();
   return ext ? MIME.get(ext) ?? 'application/octet-stream' : null;

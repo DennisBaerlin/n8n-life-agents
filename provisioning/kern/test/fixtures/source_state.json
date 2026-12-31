@@ -1,5 +1,0 @@
-{
-  "provisioning/kern/src/error_notify.ts": { "core.sub_error_notify": "fd81d3087f" },
-  "provisioning/kern/src/ingress/due_prompt.ts": { "core.sub_send_chat_prompt": "d39209a1c5" },
-  "provisioning/kern/src/ready.ts": { "core.sub_send_messages": "ce8cb7ef47" }
-}

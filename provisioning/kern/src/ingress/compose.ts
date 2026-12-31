@@ -1,5 +1,4 @@
 // Aus dem Ende des Verteiler-Laufs wird die Antwort: Was die Spezialisten sagten, geht wörtlich hinaus, der Verteiler gibt nur Signale.
-// Reihenfolge der Regeln wie im Knoten „Relay compose“ des n8n-Verteilers; die Zwillings-Probe im Test vergleicht beide.
 import type { JsonObject, LoopEnd, Renderer, StepNote } from '../types.ts';
 import { choiceAgents } from './manifest_view.ts';
 import { splitHandover, stripMarkers } from './markers.ts';

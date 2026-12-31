@@ -3,10 +3,10 @@
 --   Due-Selection des Heartbeat-Crons. Eingabe: p_now (optional, Default now()).
 --   Liefert alle scharfen, faelligen Trigger: status='armed' AND next_check_at <= p_now.
 --   fired (One-Shot-Latch) und disabled erscheinen nie. run_ts = p_now wird je Zeile
---   mitgegeben, damit der Workflow dieselbe Uhr an fn_monitor_evaluate weiterreicht
+--   mitgegeben, damit der Dienst dieselbe Uhr an fn_monitor_evaluate weiterreicht
 --   (deterministisches Due-Set ueber die Minuten, die die Web-Beschaffung dauert).
 --   Rueckgabe: Zeilen (run_ts, id, domain, label, trigger_type, acquisition_method, acquisition_spec), nach id.
---   Die per-Trigger-Frequenz lebt in next_check_at/check_interval; der n8n-Heartbeat
+--   Die per-Trigger-Frequenz lebt in next_check_at/check_interval; der Heartbeat-Cron
 --   ist nur der Aufloesungsboden. 0 Zeilen -> 0 Items -> die Cron-Pipeline endet gratis.
 --   Positional (Read-Konvention wie fn_recurring_due_open).
 --   Budget: Vorwarnungen/Info (agent.fn_monitor_needs_room) nur mit Platz im Tages-Slot 'monitor' des Owners.

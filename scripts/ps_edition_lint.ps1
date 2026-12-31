@@ -57,7 +57,7 @@ $codeExt = '\.(?:ps1|psm1|sh|cmd|bat|js|mjs|cjs|rs|yml|yaml)$'
 $jsonName = '(?:^|/)(?:\.claude/settings(?:\.local)?\.json|launch\.json|tauri\.conf[^/]*\.json)$'
 $skillMd = '^\.claude/(?:skills|agents|commands)/.+\.md$'
 $docExt = '(?:\.(?:md|sql|toml|psd1)|(?:^|/)\.(?:editorconfig|gitattributes|gitignore))$'
-$skipPath = '^(?:docs/site/public/|packages/[^/]+/workflows/|\.claude/worktrees/)|(?:^|/)node_modules/'
+$skipPath = '^(?:docs/site/public/|\.claude/worktrees/)|(?:^|/)node_modules/'
 
 if ($Root) {
     $top = (Resolve-Path $Root).Path

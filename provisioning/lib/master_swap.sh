@@ -2,7 +2,7 @@
 # Gesourct (kein Shebang, kein set -e) von fetch_release.sh, provision.sh und compose/swap_helper.sh; update_runner.sh und
 # upgrade_guard.sh rufen die Funktionen. Braucht common.sh (die_because, result_set, write_file, update_lock_acquire) und runtime.sh (rt_*).
 #
-# Warum: Im Verbund bringt ein Release ein neues master-Image (Werkzeuge + Installer-Baum + compose.yml mit den Pins von n8n,
+# Warum: Im Verbund bringt ein Release ein neues master-Image (Werkzeuge + Installer-Baum + compose.yml mit den Pins von
 # Postgres & Co.). Der master kann sich nicht selbst ersetzen: `compose up master` aus ihm heraus beendet genau den Prozess,
 # der es ausfuehrt. Darum drei Rollen mit einer Zustandsdatei (Volume var_la, ueberlebt jeden Container):
 #   1. alter master (`lifeagents update`): Release laden + Unterschrift pruefen (fetch_release.sh), aus der

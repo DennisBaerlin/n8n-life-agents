@@ -1,8 +1,8 @@
 ﻿#Requires -Version 7.6
 # render_stickers.ps1 -- erzeugt die Persona-Sticker packages/core/build/stickers/<code>_<ausdruck>.webp (512 x 512 px)
 # aus der Quelle packages/core/build/stickers/stickers.js. Die WebP-Dateien sind
-# committet: der Release-Tarball bringt sie nach /usr/local/lib/lifeagents/packages/core/build/stickers/, der lokale
-# Gateway (provisioning/llm_gateway, Route /__telegram/sendSticker) laedt sie von dort hoch.
+# committet: der Release-Tarball bringt sie nach /usr/local/lib/lifeagents/packages/core/build/stickers/, der
+# Dienst kern (src/ingress/deliver.ts) laedt sie von dort hoch.
 # Nach jeder Aenderung an stickers.js neu laufen lassen und die Dateien mit-committen.
 #
 # Weg: Headless-Chrome (sonst Edge, Analog render_app_screenshots.ps1) oeffnet render.html, das jedes SVG auf ein

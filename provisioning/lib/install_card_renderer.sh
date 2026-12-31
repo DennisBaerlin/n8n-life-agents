@@ -1,5 +1,5 @@
 # install_card_renderer.sh — den Bild-Maler der Bild-Karten (provisioning/card_renderer) im Docker-Verbund einrichten.
-# Gesourct von provision.sh (Gateway-Schritt, direkt nach install_llm_gateway). Definiert install_card_renderer.
+# Gesourct von provision.sh (Schritt „Bild-Maler einrichten“). Definiert install_card_renderer.
 #
 # Was: card_renderer/server.mjs malt Listen als PNG (Vorlagen packages/core/build/cards) und laeuft im Dienst `cards`
 # (node:24-alpine, ohne Geheimnisse, nur lesend) auf 127.0.0.1:CARDS_PORT im Netz-Namensraum des Verbunds;
@@ -8,7 +8,7 @@
 # Nie fail-closed: fehlt der Maler oder antwortet er nicht, schickt das Werkzeug die Text-Liste. Der Schritt warnt nur und
 # bricht den Lauf nie ab.
 #
-# Code-Ort: wie beim Gateway selbst nach $CARDS_DIR kopiert (Volume cards_code, im Dienst /cards; REPO_ROOT ist beim Update
+# Code-Ort: nach $CARDS_DIR kopiert (Volume cards_code, im Dienst /cards; REPO_ROOT ist beim Update
 # ein Entpack-Ordner). Binaer-Dateien (Schrift, WASM) -> cmp + install. Neustart, wenn sich eine Datei geaendert hat.
 
 # Dienstname wie in svc_service (runtime.sh).

@@ -335,8 +335,7 @@ export interface WriteToolDef<F extends Fields = Fields, P extends JsonObject = 
   // Modell korrigieren kann. again = Rückgabe von next, nur bei der zweiten Karte.
   params(input: InputOf<F>, ctx: ReadContext, again?: JsonObject): ParamsOf<P, C> | Instead | Promise<ParamsOf<P, C> | Instead>;
   // params = mit preview.effective gemischt; preview = Rückgabe von core.fn_dry_run (auch card_lines, card_approve_key); extra = zweite Angabe
-  // von withCard. Kein Zugriff auf die Modell-Eingabe. null = sofort schreiben, ohne Karte und ohne Stufen-Prüfung; nur, wo auch der
-  // n8n-Ablauf am Tor vorbeigeht.
+  // von withCard. Kein Zugriff auf die Modell-Eingabe. null = sofort schreiben, ohne Karte und ohne Stufen-Prüfung.
   card(params: P, preview: JsonObject, extra: C): CardSummary | null;
   result(r: JsonObject, params: P): JsonObject;
   // Antwort ans Modell, wenn die fn nach dem Ja ablehnt; ohne Angabe {ok:false, reason}. Ein technischer Fehler geht nie hier durch.
@@ -417,12 +416,12 @@ export type Effort = 'low' | 'medium' | 'high';
 
 export interface AgentDef {
   name: string;
-  // Kennung der Kostenmessung (core.llm_usage.wf), dieselbe wie heute der Workflow-Name.
+  // Kennung der Kostenmessung (core.llm_usage.wf): Unter ihr stehen auch die Kosten aus der Zeit vor dem Dienst.
   usageName: string;
   model: { configKey: string; effort: Effort; maxTokens: number };
   // Als Funktion einmal beim Start aus der Nachricht berechnet (z. B. mehr Runden bei mehreren Anhängen); gilt auch nach einer Karte.
   maxIterations: number | ((task: string) => number);
-  // Eigenes Gedächtnis agent.<memory.name>_chat_memory. turns = contextWindowLength der n8n-Fassung: gelesen werden die letzten
+  // Eigenes Gedächtnis agent.<memory.name>_chat_memory. turns: gelesen werden die letzten
   // 2 * turns Zeilen, Werkzeug-Runden zählen mit. null = keins.
   memory: { name: string; turns: number } | null;
   // Die Kinder-Sicht ist kein Schalter: sie gilt immer (LoadedAgent.audience).
@@ -523,8 +522,8 @@ export interface ModelRequest {
   maxTokens: number;
   tools?: ToolSchema[];
   effort?: Effort;
-  // Ohne adaptives Nachdenken: beim Neuversuch nach einem 400 beim Weitermachen (Verlauf dann ohne Denkblöcke) und bei direkten Aufrufen, die
-  // auch in n8n keins mitschicken.
+  // Ohne adaptives Nachdenken: beim Neuversuch nach einem 400 beim Weitermachen (Verlauf dann ohne Denkblöcke) und bei direkten Aufrufen,
+  // die keins brauchen.
   noThinking?: boolean;
   // JSON-Schema der Antwort für direkte Aufrufe (Bewerter, Bild-Auswertung).
   outputSchema?: JsonObject;

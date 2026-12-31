@@ -2,7 +2,7 @@
 -- fn_pkg_remove (ATOMIC WRITE — Registry-Eintrag eines Pakets entfernen)
 --   Loescht nur die core.package_registry-Zeile (Deregistrierung). Das eigentliche
 --   Aufraeumen (DROP SCHEMA <pkg> CASCADE, DROP ROLE, paket-gelieferte core_contexts-
---   Zeilen, Config, Workflows/Credentials) macht der CLI-Lifecycle (pkg_lifecycle.sh)
+--   Zeilen, Config) macht der CLI-Lifecycle (pkg_lifecycle.sh)
 --   ausserhalb.
 --   Eingabe jsonb: package (Pflicht).
 --   Rueckgabe: {ok:true, package, removed} (removed = DB-entschieden: true wenn eine

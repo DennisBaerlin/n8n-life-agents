@@ -37,7 +37,7 @@ _SEED_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=seed_chat_registries.sh
 . "$_SEED_LIB_DIR/seed_chat_registries.sh"   # _seed_chat_lists, _seed_rate_providers, _seed_prompt_kinds
 
-# _seed_psql … — psql als postgres-Superuser gegen die n8n-DB (peer-Auth, ON_ERROR_STOP, -X).
+# _seed_psql … — psql als postgres-Superuser gegen die App-DB (peer-Auth, ON_ERROR_STOP, -X).
 _seed_psql() {
   pg_su_psql -v ON_ERROR_STOP=1 -X -d "$N8N_DB_NAME" "$@"
 }
@@ -140,8 +140,8 @@ _seed_package_config() {
 }
 
 # _seed_cron_disable — Install-Schalter CRON_DISABLE="<cron_enable-key> ..." (Leerzeichen oder Komma getrennt): setzt die genannten
-#   cron_enable-Zeilen im selben Seed-Lauf auf false, also vor dem Aktivieren der Workflows. Nur Test-Installationen setzen ihn
-#   (scripts/lib/test_install_env.ps1): ein Cron mit n8n-Start-Eingang liest sein Gate schon beim Start, ein `config set` nach der
+#   cron_enable-Zeilen im selben Seed-Lauf auf false, also vor dem Start der Zeitplaene. Nur Test-Installationen setzen ihn
+#   (scripts/lib/test_install_env.ps1): ein Zeitplan kann sein Gate gleich beim Start lesen, ein `config set` nach der
 #   Installation kaeme zu spaet. Nur Prozess-Env (Antwort-Datei); ohne den Schalter kein Effekt, und ein spaeterer Seed laesst den Wert
 #   stehen (core.fn_config_seed ueberschreibt owner-geaenderte Werte nie). Ein Schluessel ohne Zeile (Paket noch nicht installiert) aendert
 #   nichts; dass ein Schluessel im Manifest steht, prueft scripts/dev/test_stack_test.ps1.
@@ -213,7 +213,7 @@ _seed_context_md() {
 }
 
 # --- Capabilities-Katalog (/help + Guide) aus den Fragmenten der installierten Pakete, je Sprache -------------
-# build.ps1 rendert je Paket und Katalogsprache ein
+# scripts/build/gen_help_catalog.ps1 rendert je Paket und Katalogsprache ein
 # Fragment (packages/<pkg>/seed/capabilities_catalog/<lang>.fragment.md) und je Sprache die komponierte Uebersicht
 # (packages/core/seed/capabilities_catalog/<lang>.md) aus allen Paketen. Der Installer komponiert zur Laufzeit je
 # Sprache: Kopf (bis zur ersten '## '-Kategorie) der komponierten Datei + die Fragmente von Core + jedem 'active'
@@ -948,77 +948,51 @@ _seed_onboarding_sections() {
   done
 }
 
-# _collect_workflow_name_ids — TSV (name<TAB>id) aller getrackten Workflow-JSONs: die name->id-Quelle fuer _seed_services
-#   (artefakt-deklarierte id; n8n uebernimmt sie id-erhaltend beim Import).
-_collect_workflow_name_ids() { { wf_index_rows 2>/dev/null || true; } | awk -F'\037' '$2 != "" && $3 != "" {print $2 "\t" $3}'; }
-
-# wf_index_build — je Workflow-Datei (packages/*/workflows/*.json ohne _*.json) eine Zeile <pfad> <name> <id> <tg 0|1> <__APP_PATH__
-#   0|1> <subs>, getrennt durch \x1f (ein Tab ist fuer `read` Leerraum: eine leere id verschoebe die Spalten), aus einem jq-Lauf (statt eines
-#   Prozessstarts je Datei und Paket-Durchgang); rc != 0 = kein JSON. wf_index_rows liest WF_INDEX_FILE (Tests), sonst frisch.
-#   subs = die festen Kennungen der aufgerufenen Unter-Workflows, kommagetrennt, sortiert. Gezaehlt wird, was n8n beim Veroeffentlichen prueft
-#   (WorkflowValidationService.validateSubWorkflowReferences): nur `executeWorkflow`-Knoten (kein `toolWorkflow`), nicht ausgeschaltet, source
-#   leer oder `database`, Kennung als Text oder `{value}`, kein Ausdruck (`=…`). Leser: _wf_publish_order (deploy_workflows.sh).
-wf_index_build() {
-  local f files=()
-  for f in "$REPO_ROOT"/packages/*/workflows/*.json; do [ -f "$f" ] && case "${f##*/}" in _*) ;; *) files+=("$f") ;; esac; done
-  [ "${#files[@]}" -gt 0 ] || return 0
-  jq -r '[input_filename, (.name // "" | tostring), (.id // "" | tostring), (if any(.nodes[]?; .type == "n8n-nodes-base.telegramTrigger")
-          then "1" else "0" end), (if any(..; . == "__APP_PATH__") then "1" else "0" end),
-          ([.nodes[]? | select(.type == "n8n-nodes-base.executeWorkflow" and .disabled != true and ((.parameters.source // "") | . == "" or . == "database"))
-            | (.parameters.workflowId | if type == "object" then .value else . end)
-            | select(type == "string" and length > 0 and (startswith("=") | not))] | unique | join(","))] | join("\u001f")' "${files[@]}"
-}
-wf_index_rows() { if [ -n "${WF_INDEX_FILE:-}" ] && [ -r "$WF_INDEX_FILE" ]; then cat "$WF_INDEX_FILE"; else wf_index_build; fi; }
-
 # _seed_fp_inputs <pkg> — die Dateien (relativ zu REPO_ROOT), die der Seed eines Pakets liest, grosszuegig (lieber einmal zu oft
 #   einspielen als still veraltet): eigener Paket-Baum samt Migrationen (sie koennen Seed-Zeilen umbauen), Core-Baum, alle Manifeste;
-#   der Core-Lauf dazu locales und Migrationen aller Pakete (_seed_ui_texts). Workflows nur ueber name->id. Eine neue Eingabe eines Seeders
+#   der Core-Lauf dazu locales und Migrationen aller Pakete (_seed_ui_texts). Eine neue Eingabe eines Seeders
 #   gehoert hierher (Test: tests/mock_runtime/zweitlauf_cases.sh).
 _seed_fp_inputs() {
   local d
-  find packages/core -path packages/core/workflows -prune -o -type f -print
-  [ "$1" = core ] || find "packages/$1" -path "packages/$1/workflows" -prune -o -type f -print
+  find packages/core -type f
+  [ "$1" = core ] || find "packages/$1" -type f
   for d in packages/*/manifest.json; do [ -f "$d" ] && printf '%s\n' "$d"; done
   if [ "$1" = core ]; then for d in packages/*/locales packages/*/db; do [ -d "$d" ] && find "$d" -type f; done; fi
   return 0
 }
 
-# _seed_fingerprint <pkg> -> sha256 der Seed-Eingaben: Code der Seeder (lib/*.sh), _seed_fp_inputs, Workflow name->id und die
+# _seed_fingerprint <pkg> -> sha256 der Seed-Eingaben: Code der Seeder (lib/*.sh), _seed_fp_inputs und die
 #   Schalter, die den Treiber aendern (CRON_DISABLE, SEED_SKIP_ONBOARDING). Leer bei einem Lesefehler (dann wird eingespielt).
 _seed_fingerprint() {
   local out
   out="$( { printf 'seed-fp-v1|pkg=%s|cron=%s|skip_onboarding=%s\n' "$1" "${CRON_DISABLE:-}" "${SEED_SKIP_ONBOARDING:-0}"
     ( cd "$_SEED_LIB_DIR" && sha256sum -- *.sh )
-    ( cd "$REPO_ROOT" && _seed_fp_inputs "$1" | LC_ALL=C sort -u | tr '\n' '\0' | xargs -0 -r sha256sum -- )
-    _collect_workflow_name_ids | LC_ALL=C sort; } | sha256sum)" || return 0
+    ( cd "$REPO_ROOT" && _seed_fp_inputs "$1" | LC_ALL=C sort -u | tr '\n' '\0' | xargs -0 -r sha256sum -- ); } | sha256sum)" || return 0
   printf '%s' "${out%% *}"
 }
 
 # --- (6) core.services — generischer Service-Alias-Seeder -------------
-# Jedes Paket deklariert seine Dienste im manifest.json (provides.services: { <alias>: <workflow-name> });
+# Jedes Paket deklariert seine Dienste im manifest.json (provides.services: { <alias>: <name> });
 # der Host materialisiert sie in core.services (alias -> workflow_id + package). Gleiche Deklaration-vs-
 # Ausfuehrung-Mechanik wie _seed_context_validators (das Paket schreibt die Registry nie selbst).
 # Per-Paket-Reconcile (ownership-scoped, k8s ownerReference): loescht nur aus diesem Paket-Manifest
 # verschwundene Aliase, nie fremde.
-# Zwei Formen (docs/package-contract.md §5): Core = String-Form { <alias>: <workflow-name> }, Zeilenname
+# Zwei Formen (docs/package-contract.md §5): Core = String-Form { <alias>: <name> }, Zeilenname
 # unqualifiziert. Nicht-Core-Paket-Tool-Services = Objekt-Form { <alias>: { workflow, description, permission,
 # inputs } }, Zeilenname qualifiziert '<pkg>:<alias>' (globaler PK -> keine Kollision zwischen Anbietern; der
 # Praefix-CHECK in core.services erzwingt es) + permission/description fuer die Pruefstelle core.fn_resolve_service.
-# Laeuft das Paket im Dienst kern (runtime), gibt es keinen Ablauf: Dann steht statt der Kennung die feste Marke kern, auch wenn im Baum
-# keine einzige Ablauf-Datei liegt. Leer duerfte sie nicht sein, die Pruefstelle hielte den Dienst sonst fuer unbekannt.
+# workflow_id ist die feste Marke kern. Leer duerfte sie nicht sein, die Pruefstelle hielte den Dienst sonst fuer unbekannt.
 _seed_services() {
-  local nameids; nameids="$(_collect_workflow_name_ids)"
-  local mf pkg runtime has alias wf_name perm desc row wid aliases
+  local mf pkg has alias perm desc row aliases
   for mf in "$REPO_ROOT"/packages/*/manifest.json; do
     [ -f "$mf" ] || continue
     pkg="$(jq -r '.name // empty' "$mf" 2>/dev/null)" || { warn "Manifest unlesbar: $mf — uebersprungen."; continue; }
     [ -n "$pkg" ] || { warn "Manifest ohne .name: $mf — uebersprungen."; continue; }
     _seed_skip_pkg "$pkg" && continue
-    runtime="$(jq -r '.runtime // empty' "$mf")"
     # Deklariert das Paket (noch) Dienste? Gezaehlt werden echte Aliase (Objekt-Keys ohne '_'-Kommentare; eine
     # leere Liste [] = keine). Keine -> ownership-scoped alles dieses Pakets entfernen: ein Paket, das seinen
     # letzten Dienst streicht, hinterlaesst sonst Leichen-Zeilen, die core.fn_resolve_service bei aktivem Paket
-    # auf einen nicht mehr existierenden Workflow aufloesen wuerde. Fuer Pakete ohne je
+    # auf einen nicht mehr existierenden Dienst aufloesen wuerde. Fuer Pakete ohne je
     # einen Dienst ist das DELETE ein No-op.
     has="$(jq -r '(.provides.services // {}) | if type == "object" then ([keys[] | select(startswith("_") | not)] | length) else 0 end > 0' "$mf" 2>/dev/null)"
     if [ "$has" = "false" ]; then
@@ -1027,30 +1001,21 @@ _seed_services() {
     elif [ "$has" != "true" ]; then
       warn "core.services: provides.services von $pkg nicht auswertbar — uebersprungen (kein Reconcile)."; continue
     fi
-    # Upsert je (alias, wf_name) mit Map-Treffer; alle deklarierten Aliase fuer den Reconcile sammeln.
+    # Upsert je Alias; alle deklarierten Aliase fuer den Reconcile sammeln.
     aliases=""
-    while IFS=$'\t' read -r alias wf_name perm desc; do
+    while IFS=$'\t' read -r alias perm desc; do
       [ -n "$alias" ] || continue
       if [ "$pkg" = "core" ]; then row="$alias"; else row="$pkg:$alias"; fi
       aliases="${aliases:+$aliases, }$(_sql_str "$row")"
-      # Kein `exit` im awk: ein Leser, der vor dem Ende der Eingabe aussteigt, toetet printf per SIGPIPE (pipefail -> 141, set -e
-      # bricht den Seed ohne Fehlerzeile ab; Test: tests/mock_runtime/seed_pipe_cases.sh).
-      if [ "$runtime" = "kern" ]; then wid=kern
-      else wid="$(printf '%s\n' "$nameids" | awk -F'\t' -v n="$wf_name" '$1==n && !seen {print $2; seen=1}')"; fi
-      if [ -z "$wid" ]; then
-        warn "core.services: $pkg provides.services '$alias' -> Workflow '$wf_name' nicht im getrackten Baum — Zeile uebersprungen (Manifest-Typo/Build-Drift)."
-        continue
-      fi
       printf 'INSERT INTO core.services (name, workflow_id, package, permission, description)\n'
-      printf 'VALUES (%s, %s, %s, %s, %s)\n' "$(_sql_str "$row")" "$(_sql_str "$wid")" "$(_sql_str "$pkg")" \
+      printf "VALUES (%s, 'kern', %s, %s, %s)\n" "$(_sql_str "$row")" "$(_sql_str "$pkg")" \
         "$(_sql_str "$perm")" "$(_sql_str "$desc")"
       printf 'ON CONFLICT (name) DO UPDATE SET workflow_id=EXCLUDED.workflow_id, package=EXCLUDED.package, permission=EXCLUDED.permission, description=EXCLUDED.description;\n'
     done < <(jq -r '.provides.services | to_entries[] | select(.key | startswith("_") | not)
                     | if (.value | type) == "object"
-                      then [.key, .value.workflow, (.value.permission // "owner_only"), (.value.description // "")]
-                      else [.key, .value, "owner_only", ""] end | @tsv' "$mf")
-    # Per-Paket-Reconcile (ownership-scoped): nur Aliase dieses Pakets, gegen die deklarierte Menge
-    # (nicht die Treffer-Teilmenge -> eine declared-but-not-yet-deployed-Zeile bleibt erhalten).
+                      then [.key, (.value.permission // "owner_only"), (.value.description // "")]
+                      else [.key, "owner_only", ""] end | @tsv' "$mf")
+    # Per-Paket-Reconcile (ownership-scoped): nur Aliase dieses Pakets, gegen die deklarierte Menge.
     [ -n "$aliases" ] && \
       printf 'DELETE FROM core.services WHERE package = %s AND name <> ALL (ARRAY[%s]::text[]);\n' \
         "$(_sql_str "$pkg")" "$aliases"
@@ -1099,7 +1064,7 @@ seed_data() {
     _seed_monitor_acquisition_methods  # core.monitor_acquisition_methods aus den Paket-Manifesten (Monitor-Methoden)
     _seed_protected_contexts  # core.protected_contexts aus den Paket-Manifesten (Loeschschutz)
     _seed_onboarding_sections  # <pkg>.onboarding_state aus packages/<pkg>/onboarding/sections.json
-    _seed_services             # core.services aus provides.services aller Manifeste + getrackten Workflow-ids
+    _seed_services             # core.services aus provides.services aller Manifeste
     # Fingerabdruck in derselben Transaktion (scheitert der Seed, bleibt der alte); die Zeile legt register_package vorher an.
     [ -z "$fp" ] || printf 'UPDATE core.package_registry SET seed_fingerprint = %s WHERE package = %s AND seed_fingerprint IS DISTINCT FROM %s;\n' \
       "$(_sql_str "$fp")" "$(_sql_str "$SEED_PKG")" "$(_sql_str "$fp")"

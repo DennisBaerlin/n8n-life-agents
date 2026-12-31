@@ -101,7 +101,7 @@ BEGIN
       INTO v_btns FROM jsonb_array_elements(v_row.options) WITH ORDINALITY AS x(o, i);
     v_btns := COALESCE(v_btns, '[]'::jsonb);
     -- Zusatz-Knoepfe nur mit festen Orchestrator-Wegen (plan:<domain> = Plan-Knopf des Menues, plan:ask = Berater-Knopf mit seinen Sperren, cron_off = Owner-Arm);
-    -- die Muster begrenzen data unter 64 Byte. Mehr Knoepfe als Plaetze kappt core.sub_send_chat_prompt (Antwort-Knoepfe zuerst).
+    -- die Muster begrenzen data unter 64 Byte. Mehr Knoepfe als Plaetze kappt der Dienst kern (Antwort-Knoepfe zuerst).
     v_btns := v_btns || COALESCE((
         SELECT jsonb_agg(jsonb_build_object('text', core.fn_ui_text(y.e->>'label_key', v_lang), 'data', y.e->>'data') ORDER BY y.n)
           FROM (SELECT e, row_number() OVER (ORDER BY i) AS n

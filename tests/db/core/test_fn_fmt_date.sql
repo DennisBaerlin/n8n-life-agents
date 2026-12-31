@@ -1,6 +1,6 @@
 -- tests/db/core/test_fn_fmt_date.sql
 -- core.fn_fmt_date(date, lang): Datum fuer SQL-gerenderte Dokumente (Notfallmappe) im Muster der Sprachliste
---   (core.ui_languages.date_pattern). Gleiche Ausgabe wie Fmt-DateJs mit Intl (de 31.12.2026, en-GB 31/12/2026,
+--   (core.ui_languages.date_pattern). Gleiche Ausgabe wie mit Intl (de 31.12.2026, en-GB 31/12/2026,
 --   ko 2026. 12. 31.); fehlendes Muster / unbekannte Sprache -> ISO; NULL -> NULL.
 BEGIN;
 

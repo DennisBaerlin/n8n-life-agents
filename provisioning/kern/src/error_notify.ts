@@ -1,5 +1,5 @@
 // Fehler-Fänger: Eine Störung wartet auf die nächste Morgen-Nachricht des Owners. Sofort kommt sie nur, wenn sie sich dort nicht merken lässt oder
-// ihr Ort in AT_ONCE steht. Zwilling von packages/core/build/workflows/core.sub_error_notify.ps1.
+// ihr Ort in AT_ONCE steht.
 // Wirft nie und ruft sich nie selbst. In die Nachricht kommen nur Ort, fester Code und Lauf-Kennung.
 import { codeOf } from './log.ts';
 import { noteForOwner } from './morning_note.ts';

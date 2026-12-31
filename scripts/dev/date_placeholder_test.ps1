@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # Selbsttest der Datums-Platzhalter {{date:<offset>[@<tag>]}} (Grammatik: scripts/lib/date_placeholder.ps1). Kein Substrat, keine Kosten.
 # Dieselben Pruefwerte (tests/util/date_placeholder_vectors.json, u. a. Monats- und Jahreswechsel) laufen gegen die PowerShell-Seite
-# und gegen den JS-Zwilling in tests/mock_llm/server.js (node lokal, sonst Docker-Image des workflow_lint).
+# und gegen den JS-Zwilling in tests/mock_llm/server.js (node lokal, sonst Docker).
 # Prueft ausserdem die Erkennung fester Daten in Fall-Dateien (Get-FixedDateFinding), den Bezugstag aus dem Substrat-State und dass
 # tests/mock_*/server.js keine Nachbardatei laedt.
 # Usage:  .\scripts\dev\date_placeholder_test.ps1
@@ -68,7 +68,7 @@ $src = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\enable_mock_l
 # Weg zum Mock: enable_mock_llm gibt MOCK_LLM_TODAY an start_mocks.sh (-Env), das reicht ihn per docker run -e an die Attrappe.
 $pod = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\mock_pod\start_mocks.sh'), $Utf8NoBom)
 Assert-That ($src -match 'MOCK_LLM_TODAY\s*=\s*\$MockToday' -and $src -match 'today\s*=\s*\$MockToday' -and $pod -match '-e "MOCK_LLM_TODAY=\$MOCK_LLM_TODAY"') 'enable_mock_llm setzt MOCK_LLM_TODAY am Mock und mock_llm.today im State'
-# Jede Attrappe laeuft als einzelne Datei: viele Stellen kopieren oder mounten nur server.js (enable_mock_*, llm_gateway_test,
+# Jede Attrappe laeuft als einzelne Datei: viele Stellen kopieren oder mounten nur server.js (enable_mock_*,
 # tests/mock_telegram/*_cases.sh, start_in_pod.sh in der CI). Ein require einer Nachbardatei faellt dort erst zur Laufzeit
 # auf (MODULE_NOT_FOUND). Platzhalter in Test-Dateien loest enable_mock_telegram.ps1 beim Kopieren auf.
 foreach ($srv in @(Get-ChildItem (Join-Path $repo 'tests') -Directory -Filter 'mock_*' | ForEach-Object { Join-Path $_.FullName 'server.js' } | Where-Object { Test-Path $_ })) {

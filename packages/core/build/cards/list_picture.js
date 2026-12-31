@@ -1,5 +1,5 @@
 // Zuordnung Listen-Karte v1 (core.fn_list_card, docs/package-contract.md §3.13) -> Daten der Vorlage list (list.mjs).
-// Reines Skript ohne Import, damit es in einem n8n-Code-Knoten hinter uiRender (Get-UiRenderLibJs) laufen kann; Verbraucher:
+// Reines Skript ohne Import, Massstab fuer packages/core/kern/lib/list_picture.ts; Verbraucher:
 // scripts/dev/card_preview.ps1 und tests/cards. Formatiert alles (Geld, Datum, Woerter in der
 // Sprache des Empfaengers); die Vorlage rechnet und formatiert nichts. Die Hoehe kennt nur der Maler: die Funktion liefert
 // geordnete Kandidaten, der Aufrufer malt Kandidat fuer Kandidat und nimmt den ersten ohne too_tall (pickPictures).
@@ -131,7 +131,7 @@ async function pickPictures(cands, paint) {
 //     (gleiche Beschriftung wie an der Ankuendigung) nur am letzten Bild;
 //   - fehlt Eintraegen etwas: am (letzten) Bild ersetzt card.picture_question die Zeile.
 // Knopf-Daten list:<pkg>:<list>
-// (core.fn_handle_list_cb). Texte kommen roh; escapt wird im Sende-Knoten (New-TelegramSendPhotoNode, parse_mode HTML).
+// (core.fn_handle_list_cb). Texte kommen roh; escapt wird beim Senden (parse_mode HTML).
 //   pictureMessages(res, U, opts, paint, now) -> { text: reason } | { announce: {text, button} | null, photos: [{png, text, button}], specs }
 //     opts: { maxImages, minRows, maxRows, budgetMs, stepMs, pkg, list }; paint(spec, timeoutMs) -> {ok, png?, reason?}; now() -> Millisekunden.
 //   Mal-Budget: der erste Aufruf darf das ganze Budget nutzen (Kaltstart des Mal-Prozesses), jeder weitere hoechstens stepMs;

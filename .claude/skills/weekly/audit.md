@@ -19,11 +19,10 @@ Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzeln
 - Jeder Weg, zu dem eine Ablehnung rät, führt ans Ziel; über mehrere Ablehnungen hinweg verfolgen.
 - Migrations-Modell: eine Function je `R__`-Datei, Init und `R__` synchron.
 
-**Workflows** (`packages/*/build/workflows/`, Gesetze `packages/CLAUDE.md` *Workflow-Bau*, *Build-Gotchas*)
-- Überblicks-Sticky je Workflow, Sticky an nicht-offensichtlichen Stellen, deutsch, gegen den heutigen Graphen gelesen.
-- `settings.errorWorkflow` gesetzt (außer Test-Harness und der Notify selbst); `maxIterations` an jedem Agent-Node; Depth-Gate am Agent-Eingang.
+**Agenten, Werkzeuge, Zeitpläne** (`packages/*/kern/`, Gesetze `packages/CLAUDE.md` *Bauen im Dienst kern*, *Build-Gotchas*)
+- Paket-Tor und Tiefen-Grenze am Agent-Eingang (`gates`, `max_call_depth`).
 - Jeder persistente Write über HITL-Karte oder Vorschlags-Knopf (`.claude/rules/agents.md` *Schreibzugriffe*); Karte als Struktur, Beträge/Daten nur als `money`/`date`; keine festen Nutzertexte als Literal.
-- Nodes nur über die Helper; Credentials nur als `__CRED_*__`; keine hartcodierten Workflow-IDs; `typeVersion`s bewusst.
+- Fremde Werkzeuge nur über `core:<alias>` bzw. `<pkg>:<alias>`.
 - Prompts: Tool-Spezifisches in der Tool-Description, nichts doppelt; die „Not yet available“-Liste stimmt mit den vorhandenen Tools überein; wechselnde Prompt-Teile nur am Ende (Cache).
 
 **Installer** (`provisioning/`, `scripts/`, Gesetze `provisioning/CLAUDE.md`, `.claude/rules/powershell.md`)
@@ -47,7 +46,7 @@ Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzeln
 - Wackelnde Tests: die letzten 100 roten Läufe (`.\scripts\dev\github_public.ps1 -Path 'actions/runs?status=failure&per_page=100'`) und die grünen Neustarts (`status=success`, `page=1` bis `5`, `run_attempt` über 1; der rote erste Versuch steht unter `actions/runs/<id>/attempts/1/jobs`). Wurde derselbe Stand ohne Änderung grün, ist das ein Fund; je Test Häufigkeit und Ursache.
 
 **Doku-Faktencheck gegen den Code** (`docs/reference/*.md`, Sub-`CLAUDE.md`, `docs/site/content/` = Nutzer-Doku; nur Vorschläge)
-- Jede Behauptung gegen den Code prüfen: Namen von Funktionen, Tabellen, Workflows, Skripten, Schaltern sowie Zahlen. Existiert es, heißt es so, verhält es sich so?
+- Jede Behauptung gegen den Code prüfen: Namen von Funktionen, Tabellen, Skripten, Schaltern sowie Zahlen. Existiert es, heißt es so, verhält es sich so?
 - Fund = Datei:Zeile, Behauptung, Code-Stand (mit Beleg-Datei). Generierte Dateien (`docs/fn_catalog.md`, `docs/site/public/`) sind nicht von Hand zu ändern: dort Drift der Quelle melden.
 - `docs/reference/` zusätzlich: Was Code, Kommentar oder Kopf schon sagt, ist ein Fund „doppelt“, mit der Code-Stelle. Es bleiben Grund, Falle, Entscheid und das Zusammenspiel mehrerer Dateien; steht ein Grund nur in der Doku, bleibt er.
 - Nutzer-Doku zusätzlich: Aussagen über Bedienung, die der Code nicht (mehr) hergibt.

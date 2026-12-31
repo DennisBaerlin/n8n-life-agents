@@ -7,7 +7,7 @@
 --   Durchschnitt <= 25 Zeichen -> terse; sonst neutral. Emoji = Codepoints U+1F300-1FAFF und U+2600-27BF.
 --   SECURITY DEFINER: 'Resolve sender' laeuft unter core_ro, und *_chat_memory steht auf der core_ro-Deny-Liste
 --   (util_create_core_ro.sql) -> nur die Stufe verlaesst das Fenster, nie ein Wortlaut. Tabelle fehlt (frische DB,
---   n8n legt sie beim ersten Gebrauch an), NULL-Chat oder jeder Fehler -> 'neutral' (nie RAISE: der Aufrufer ist die
+--   sie entsteht beim ersten Gebrauch), NULL-Chat oder jeder Fehler -> 'neutral' (nie RAISE: der Aufrufer ist die
 --   Absender-Aufloesung).
 --   Rueckgabe: 'expressive' | 'neutral' | 'terse'
 --   Tests: tests/db/core/test_fn_chat_style.sql, tests/db/cross/test_role_permissions.sql

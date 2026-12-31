@@ -1,5 +1,5 @@
 {
-  "_comment": "Mini-App View-Modell v1 (docs/package-contract.md §3.12). Erfundene Werte (Repo oeffentlich). page_* = Antworten von core.fn_app_screen an die Seite; page_screen zeigt die Startseite (Dispatcher setzt view.banners, ohne Hinweise genau der ok-Banner) mit einem Vermoegens- und einem Konten-Abschnitt als Form-Beispiel; handler_probe = Probe-Antwort einer Bildschirm-fn fuer core.fn_app_nav. Die Seite rendert jedes {kind:...}-Objekt mit uiRender(ui).val() (Get-UiRenderLibJs), rohe Strings per textContent.",
+  "_comment": "Mini-App View-Modell v1 (docs/package-contract.md §3.12). Erfundene Werte (Repo oeffentlich). page_* = Antworten von core.fn_app_screen an die Seite; page_screen zeigt die Startseite (Dispatcher setzt view.banners, ohne Hinweise genau der ok-Banner) mit einem Vermoegens- und einem Konten-Abschnitt als Form-Beispiel; handler_probe = Probe-Antwort einer Bildschirm-fn fuer core.fn_app_nav. Die Seite rendert jedes {kind:...}-Objekt mit uiRender(ui).val(), rohe Strings per textContent.",
   "page_nav": {
     "ok": true,
     "ui": {

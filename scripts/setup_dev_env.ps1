@@ -458,8 +458,8 @@ if ($Site) {
 }
 
 # ---------------------------------------------------------------------------
-# 12) .env aus .env.example (OWNER_CHAT_ID=0-Platzhalter -- ohne eine Zahl
-#     bricht ein voller Bau mit build.ps1 ab).
+# 12) .env aus .env.example (OWNER_CHAT_ID=0-Platzhalter: privacy_lint
+#     sucht dann nur generisch).
 # ---------------------------------------------------------------------------
 Write-Step "12) .env (Owner-Toolchain)"
 $envFile     = Join-Path $RepoRoot '.env'

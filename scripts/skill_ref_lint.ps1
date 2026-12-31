@@ -14,8 +14,7 @@
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
 param([string]$Root, [string]$Allow = (@(
             'code-review',                                             # eingebaut in Claude Code
-            'notfall', 'reminders',                                    # Befehle des Telegram-Bots
-            'healthz', 'publish'   # Web-Pfade
+            'notfall', 'reminders'                                     # Befehle des Telegram-Bots
         ) -join ','))
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'

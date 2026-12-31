@@ -23,7 +23,7 @@ run-name: ${{ inputs.suites && format('free-gates [Auswahl] {0}', inputs.suites)
 # werden in die DB geseedet, eine Aenderung dort ist eine Verhaltens-Aenderung. Der Filter steht nur am push-Ausloeser; Anfragen
 # starten immer und wenden ihn im Schritt seen/gate an.
 on:
-  # Handstart mit Auswahl: gh workflow run free-gates.yml --ref <branch> -f suites=llm_gateway,backup (backup = alle Teile backup_<n>).
+  # Handstart mit Auswahl: gh workflow run free-gates.yml --ref <branch> -f suites=app_endpoint,backup (backup = alle Teile backup_<n>).
   workflow_dispatch:
     inputs:
       suites:

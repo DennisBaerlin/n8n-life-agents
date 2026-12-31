@@ -23,7 +23,7 @@ function parseField(field: string, min: number, max: number): Set<number> {
     if (!m) throw invalid();
     const step = m[4] === undefined ? 1 : Number(m[4]);
     const from = m[1] ? min : Number(m[2]);
-    // '5/15' heißt wie bei n8n: ab 5 alle 15 bis zum Ende des Felds.
+    // '5/15' heißt: ab 5 alle 15 bis zum Ende des Felds.
     const to = m[1] ? max : m[3] !== undefined ? Number(m[3]) : m[4] !== undefined ? max : from;
     if (step < 1 || from < min || to > max || from > to) throw invalid();
     for (let v = from; v <= to; v += step) values.add(v);

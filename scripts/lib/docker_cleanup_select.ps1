@@ -40,8 +40,8 @@ function Get-OwnSessionPrefixes {
 #   <registry>/n8n-life-agents/master:vX.Y.Z[-rc.N]  aelter als die letzten zwei stabilen Tags, oder ein rc, dessen Version einen stabilen Tag hat
 #   <kuerzel>-master:wt                              Abbild des Test-Verbunds einer anderen Session als $OwnPrefixes
 #   <kuerzel>-wizardtest:<tag>                       dasselbe fuer den Wizard-Test (auch lifeagents-wizardtest)
-#   lifeagents-substrate-base:n8n<v>-...             n8n-Version, die nicht mehr in provisioning/provision.sh gepinnt ist
-function Select-StaleOwnImages([string[]]$Images, [string[]]$UsedImages, [string[]]$StableTags, [string]$PinnedN8n, [string[]]$OwnPrefixes = @()) {
+#   lifeagents-substrate-base:<tag>                  Altbestand, baut niemand mehr
+function Select-StaleOwnImages([string[]]$Images, [string[]]$UsedImages, [string[]]$StableTags, [string[]]$OwnPrefixes = @()) {
     $stable = @($StableTags | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | ForEach-Object { [version]$_.TrimStart('v') } | Sort-Object -Descending)
     $keep = if ($stable.Count -ge 2) { $stable[1] } else { $null }
     @(foreach ($i in $Images) {
@@ -57,8 +57,8 @@ function Select-StaleOwnImages([string[]]$Images, [string[]]$UsedImages, [string
                 $stale = $OwnPrefixes -notcontains $Matches[1]
             } elseif ($repo -match '^(?:(.+)-)?wizardtest$') {
                 $stale = $OwnPrefixes -notcontains $Matches[1]
-            } elseif ($repo -eq 'lifeagents-substrate-base' -and $PinnedN8n -and $tag -match '^n8n(\d+\.\d+\.\d+)-') {
-                $stale = $Matches[1] -ne $PinnedN8n
+            } elseif ($repo -eq 'lifeagents-substrate-base') {
+                $stale = $true
             }
             if ($stale) { $i }
         })

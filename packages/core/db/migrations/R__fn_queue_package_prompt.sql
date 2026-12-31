@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_queue_package_prompt(p) — eine offene Frage (agent.chat_prompts) aus einem Paket-Cron anlegen (WRITE, DEFINER)
 --   Paket-Crons laufen unter <pkg>_rw und sehen das Schema agent nicht; dieses Fenster legt genau eine Zeile 'queued' an,
---   die der Cron danach ueber core.sub_send_chat_prompt (send_next) sendet, dieselbe Stelle wie der Orchestrator.
+--   die der Cron danach mit ctx.duePrompt des Dienstes kern sendet.
 --   Regeln (vor dem Write, nie RAISE), reasons in Klammern:
 --     * Art aus core.prompt_kinds (unknown_kind), deren package = Paket der aufrufenden Rolle <pkg>_rw (foreign_kind;
 --       Owner/Superuser: jedes Paket);

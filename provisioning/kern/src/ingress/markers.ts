@@ -14,7 +14,7 @@ const joined = (lines: string[]): string => lines.join('\n').trim();
 const lastFilled = (lines: string[]): string => lines.findLast((l) => l.trim() !== '') ?? '';
 
 // Antwort des Verteilers ohne Inhalt: nur die Signal-Zeile oder ein Aufruf als Text (der Name allein auf einer Zeile), aber nie eine Abgabe mit
-// Ziel, die führt das Netz aus. Wörtlich aus provisioning/llm_gateway/server.js, durch das der Kern nicht geht.
+// Ziel, die führt das Netz aus.
 const SIGNAL_ONLY = /^[^A-Za-z\n]*(?:NOFRAME|FRAME)(?:[^A-Za-z\n]+(?:LOVE|CHEER|RELIEF|FUN))?[^A-Za-z\n]*$/i;
 const WRITTEN_CALL = /^[\s*`]*Call_agent_\w+[\s*`]*$/m;
 const HANDS_OVER = /^[\s*_]*HANDOVER[ \t*_:]+\w/m;
@@ -55,7 +55,7 @@ export function stripMarkers(text: string): { text: string; nextStep: boolean; n
   return { text: joined(body.filter((l) => !CHOICES.test(l))), nextStep: NEXT_STEP.test(lastFilled(said)), noReply: said.length < lines.length, choices: usable ? options : null };
 }
 
-// Für Antworten, die direkt hinausgehen, wie New-TelegramRelayChain mit -OpenTJs: Niemand übernimmt eine Abgabe, darum nennt notice den festen
+// Für Antworten, die direkt hinausgehen: Niemand übernimmt eine Abgabe, darum nennt notice den festen
 // Text, der das sagt. Ein einzelner Satz fällt dann weg, denn er behauptete die Übergabe.
 export function chatText(output: string, specialists: readonly string[]): { text: string; notice: 'core.orch.handover_open' | 'core.orch.handover_part' | null; rest: string } {
   const h = splitHandover(output, specialists);

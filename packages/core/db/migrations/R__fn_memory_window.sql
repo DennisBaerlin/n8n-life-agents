@@ -1,8 +1,7 @@
 -- ============================================================
 -- agent.fn_memory_window(p) (READ-ONLY) — die letzten Zeilen eines Agenten-Gedächtnisses als Nachrichten für das Modell
---   Liest die letzten 2 * turns Zeilen einer Sitzung aus agent.<memory>_chat_memory (Format des n8n-Knotens; Werkzeug-Runden zählen mit,
---   wie dort). Eingabe p: {memory (^[a-z][a-z0-9_]{1,40}$), session, turns (> 0)}. Rückgabe {ok:true, messages:[{role, content}]},
---   content immer eine Liste von Blöcken (text, tool_use, tool_result). Ein Aufruf steht in der Zeile in tool_calls oder, so schreibt n8n nach
+--   Liest die letzten 2 * turns Zeilen einer Sitzung aus agent.<memory>_chat_memory (Werkzeug-Runden zählen mit). Eingabe p: {memory (^[a-z][a-z0-9_]{1,40}$), session, turns (> 0)}. Rückgabe {ok:true, messages:[{role, content}]},
+--   content immer eine Liste von Blöcken (text, tool_use, tool_result). Ein Aufruf steht in der Zeile in tool_calls oder, so schrieb n8n nach
 --   einem Denkblock, als tool_use-Block in content; steht er in beiden, gilt tool_calls. Tabelle fehlt: leere Liste. Ungültige Angaben: RAISE.
 --   Die Liste erfüllt die Regeln der Schnittstelle: Sie beginnt mit einer user-Nachricht ohne tool_result, gleiche Rollen hintereinander sind
 --   eine Nachricht, zu jedem tool_use steht das Ergebnis direkt danach und vorn. Aufrufe ohne Ergebnis (Rand des Fensters), mit doppelter

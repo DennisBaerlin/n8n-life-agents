@@ -1,6 +1,6 @@
 -- Utility (Test/Wartung): leert alle agent.*_chat_memory-Tabellen (dynamisch via pg_tables,
 -- damit neue Agenten automatisch abgedeckt sind — Muster: util_reset_user_data.sql).
--- Idempotent (nur real existierende Tabellen werden geloopt; n8n legt sie beim ersten Lauf an).
+-- Idempotent (nur real existierende Tabellen werden geloopt; sie entstehen beim ersten Lauf).
 -- Anwenden: scripts\db_apply.ps1 "packages\core\db\util\util_clear_chat_memory.sql"
 -- TRUNCATE leert die Sessions aller Chats.
 DO $$

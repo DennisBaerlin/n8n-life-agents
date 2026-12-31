@@ -4,8 +4,7 @@
 --   Zwei Konsumenten, ein Text: (a) der Orchestrator bei einem nackten /start des Owners (liest unter core_ro,
 --   'Start onboarding read', mit der Sprache des Owners) und (b) der Installer direkt nach dem Pairing + _oc_finalize
 --   (owner_connect.sh, Superuser, ohne Argument; erst dann sind echte Owner-chat_id + Re-Deploy durch, sonst liefe ein
---   frueher Knopf-Tipp ins Leere). Reiner Text ohne Markdown (der n8n-Send escapt ohnehin, der Installer sendet ohne
---   parse_mode).
+--   frueher Knopf-Tipp ins Leere). Reiner Text ohne Markdown (beide senden ohne parse_mode).
 --   Sprache: p_lang (NULL/leer -> Sprache des Owners, agent.fn_person_lang); alle Texte aus dem Textkatalog
 --   (core.ui_texts, Keys core.welcome.*, Paketnamen <pkg>.package.name; fehlender Key -> en, docs/package-contract.md §3.11).
 --   kind  'new'  = Core-Haushalt noch offen (agent.guide_onboarding_state 'unknown'; dieselbe Regel wie das
@@ -14,9 +13,7 @@
 --   Installiert = core.package_registry status 'active' (Name aus dem Katalog, Fallback Paket-id; core zuerst);
 --   'inactive' wird beim Namen genannt, wie man es einschaltet steht auf der Doku-Seite; 'installing' (abgebrochen) zaehlt nicht.
 --   Vorname = core.fn_owner_first_name() (family.metadata.facts.persons[] role 'owner'; fehlt -> generische Anrede).
---   Knopf-Vertrag (fest): [onboarding:core:household, help:overview] — beide Core = immer gueltig; workflow_lint prueft
---     die Orchestrator-Knoepfe gegen genau diese callback_data-Liste (Anzahl/Reihenfolge der n8n-Knoepfe ist build-time
---     fest, nur Text/Data sind Ausdruecke); die Knopf-Texte kommen in derselben Sprache mit.
+--   Knopf-Vertrag (fest): [onboarding:core:household, help:overview] — beide Core = immer gueltig; die Knopf-Texte kommen in derselben Sprache mit.
 --   SECURITY INVOKER (core_ro liest agent+core ohnehin; Decision-Rule .claude/rules/sql.md), search_path gepinnt,
 --   REVOKE PUBLIC; der core_ro-Grant lebt am Rollen-Ort util_create_core_ro.sql.
 --   Rueckgabe: {ok:true, kind, lang, text, buttons:[{text, callback_data}]}

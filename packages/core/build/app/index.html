@@ -315,7 +315,7 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
 // Mini-App-Shell: kennt kein Paket, rechnet nichts. Navigation + Bildschirme kommen als View-Modell v1 von
 // core.fn_app_screen (POST an dieselbe URL); jedes {kind:…}-Objekt rendert uiRender(ui).val(), rohe Strings
 // (Kontonamen aus Importen) gehen nur per textContent ins DOM, nie über einen HTML-Parser (XSS, contract_lint 29b). Keine sichtbaren Literale:
-// alle Texte aus ui.t, bei Netzfehler nur ⚠ + ↻. Kein Storage (opaker Origin der n8n-Sandbox).
+// alle Texte aus ui.t, bei Netzfehler nur ⚠ + ↻. Kein Storage (opaker Origin der Sandbox).
 (() => {
   'use strict';
   const TG = (window.Telegram && window.Telegram.WebApp) || null;
@@ -526,7 +526,7 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     post({}).then((resp) => {
       if (my !== seq) return;
       busy(false);
-      // Ablehnung ohne Text (DB-Ausfall: der Workflow antwortet nur {ok:false, code:'error'}) -> wie ein Netzfehler mit Neu-laden.
+      // Ablehnung ohne Text (DB-Ausfall: der Dienst antwortet nur {ok:false, code:'error'}) -> wie ein Netzfehler mit Neu-laden.
       if (resp.ok !== true) { if (resp.text) showRefusal(resp); else showNetError(start); return; }
       navR = uiRender(resp.ui, {});
       botName = typeof resp.bot === 'string' && /^[A-Za-z0-9_]{5,32}$/.test(resp.bot) ? resp.bot : null;

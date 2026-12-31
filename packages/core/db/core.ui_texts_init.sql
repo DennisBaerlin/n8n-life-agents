@@ -6,7 +6,7 @@
 --   je Empfaenger-Sprache. Muster Rails/gettext: die Wahrheit sind die getrackten Dateien
 --   packages/<pkg>/locales/<lang>.json (eine je Sprache), der Host seedet sie (seed_data.sh _seed_ui_texts, Analog
 --   onboarding/sections.json -> <pkg>.onboarding_state, docs/package-contract.md §3.2). Zur Laufzeit gibt es genau
---   einen Lookup-Pfad: core.fn_ui_text / core.fn_ui_texts / core.fn_hitl_texts (Workflows fragen die DB, nichts ist
+--   einen Lookup-Pfad: core.fn_ui_text / core.fn_ui_texts / core.fn_hitl_texts (der Dienst fragt die DB, nichts ist
 --   eingebacken). Build-verwaltet: kein Owner-Edit, der Seed ersetzt je Paket komplett.
 --
 -- core.ui_languages = die eine explizite Liste der unterstuetzten Sprachen (Django LANGUAGES / pg_i18n-Muster).
@@ -14,11 +14,11 @@
 --   Die Basis-Codes legt dieses Init vorab an (der Validator braucht sie vor dem Seed und in der ungeseedeten Test-DB).
 --   Der Validator agent.fn_validate_household_facts beschraenkt family.persons[].language auf diese Codes.
 --   name = Eigenname (Endonym, z. B. 한국어) — so steht er im Picker und in HITL-Zeilen kind=language.
---   locale = BCP-47-Tag fuer Intl (Zahl-/Datumsformat im Workflow), aliases = freie Schreibweisen fuer
+--   locale = BCP-47-Tag fuer Intl (Zahl-/Datumsformat im Dienst), aliases = freie Schreibweisen fuer
 --   agent.fn_normalize_language (lowercase).
 --
 -- core.help_catalog = die fertig komponierte /help-Uebersicht je Sprache (eine Zeile je Katalogsprache). Die Texte
---   stammen aus dem Katalog (<pkg>.help.*), build.ps1 rendert je Sprache ein Fragment je Paket, der HOST komponiert
+--   stammen aus dem Katalog (<pkg>.help.*), scripts/build/gen_help_catalog.ps1 rendert je Sprache ein Fragment je Paket, der HOST komponiert
 --   beim Seed/Paket-Statuswechsel ueber die aktiven Pakete (seed_data.sh _seed_capabilities_catalog, Analog
 --   core.cron_labels/core.ui_texts: host-geseedet). Der Orchestrator liest bei /help die Zeile der Sender-Sprache
 --   (fehlt sie -> en). Abgeleiteter Install-Zustand, kein Owner-Edit.

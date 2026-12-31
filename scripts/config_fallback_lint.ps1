@@ -5,11 +5,10 @@
 # Regeln:
 #   R1 kein Rueckfall: jede Lese-Stelle mit erkanntem Rueckfall ist rot (auch gleich dem Manifest). Eingebaut erlaubt: cron_enable
 #      mit Rueckfall 'false' (fail-closed, Kopf von R__fn_config_get.sql).
-#   R2 Pflicht-Getter: fn_config_get bzw. SELECT value FROM core.config ohne Rueckfall braucht einen Eintrag; fn_config_require und
-#      Ausdruecke .json.<kategorie>.<key> ohne Rueckfall nicht.
+#   R2 Pflicht-Getter: fn_config_get bzw. SELECT value FROM core.config ohne Rueckfall braucht einen Eintrag; fn_config_require nicht.
 #   R3 Key existiert: Key ohne Manifest-Zeile oder aus fremdem Paket ist rot (nicht per Allowlist zu halten).
-#   R4 rueckwaerts: jeder Manifest-Key hat mindestens einen Leser (SQL, Workflow, Dienst kern, Shell, Prompt-Token). Ausgenommen: Kategorien schedule
-#      (Bau-Platzhalter, config_test 3) und model (config_test 4b).
+#   R4 rueckwaerts: jeder Manifest-Key hat mindestens einen Leser (SQL, Dienst kern, Shell, Prompt-Token). Ausgenommen: Kategorien schedule
+#      (config_test 3) und model (config_test 4b).
 # Allowlist scripts/build/config_fallback_allowlist.json je (where, read, fallback) mit count und reason:
 #   none:<warum>        Lese-Stelle ohne Rueckfall (fallback '-'), z. B. dynamischer Key, eigene NULL-Logik
 #   failclosed:<warum>  Rueckfall 'false' oder keiner: fehlend = aus (Notschalter)
@@ -39,7 +38,7 @@ $manifest = Get-ConfigManifest $Root
 if ($manifest.Count -eq 0) { Fail 'keine Manifest-Config gelesen -- Scan tot (Pfad?)' }
 $scan = Get-ConfigReads $Root $manifest
 $reads = $scan.reads
-if ($scan.sqlCount -eq 0 -or $scan.wfCount + $scan.kernCount -eq 0) { Fail "Scope-Selbst-Assert: $($scan.sqlCount) SQL-Dateien, $($scan.wfCount) Workflows, $($scan.kernCount) Dienst-Quellen -- Scan tot (Pfad?)" }
+if ($scan.sqlCount -eq 0 -or $scan.kernCount -eq 0) { Fail "Scope-Selbst-Assert: $($scan.sqlCount) SQL-Dateien, $($scan.kernCount) Dienst-Quellen -- Scan tot (Pfad?)" }
 
 # --- Abgleich ----------------------------------------------------------------------------------------------------------
 $findings = @{}   # "where|read|fallback" -> @{count; text; where; read; fallback}
@@ -61,7 +60,7 @@ foreach ($r in $reads) {
         }
         continue
     }
-    if ($r.cat -eq 'model') { continue }   # Modell-Zeilen laedt ein Knoten ohne Rueckfall; config_test (4b) prueft sie
+    if ($r.cat -eq 'model') { continue }   # config_test (4b) prueft sie
     if ($null -eq $r.key) {
         if ($r.kind -eq 'sql' -and -not $r.required) { Add-Finding $r.where $r.label '-' 'dynamischer Schluessel ohne erkannten Rueckfall' }
         continue
@@ -73,7 +72,7 @@ foreach ($r in $reads) {
     $readKeys[$id] = $true
     if ($r.kind -in @('shell', 'token')) { continue }
     if ($null -eq $r.fallback) {
-        if ($r.required -or $r.kind -eq 'js') { continue }
+        if ($r.required) { continue }
         Add-Finding $r.where $r.label '-' 'fn_config_get ohne Rueckfall -- Pflichtwert: core.fn_config_require; sonst begruendet (none:/failclosed:/optional:)'
         continue
     }
@@ -118,6 +117,6 @@ foreach ($k in (Sort-Ordinal @($findings.Keys))) {
 }
 foreach ($k in (Sort-Ordinal @($allow.Keys))) { if (-not $findings.ContainsKey($k)) { Fail "allowlist-ORPHAN '$k' -- nicht (mehr) vorhanden, Eintrag entfernen" } }
 if ($Verbose) { foreach ($r in $reads) { Write-Host "  $($r.where): $($r.label) = $(if ($null -ne $r.fallback) { $r.fallback } else { '-' })$(if ($r.required) { ' (Pflicht)' })" -ForegroundColor DarkGray } }
-if ($fails -eq 0) { Write-Host "config_fallback_lint: OK ($($reads.Count) Lese-Stellen aus $($scan.sqlCount) SQL-Dateien + $($scan.wfCount) Workflows + $($scan.kernCount) Dienst-Quellen, $($manifest.Count) Manifest-Keys, $($allow.Count) begruendete Ausnahmen)" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "config_fallback_lint: OK ($($reads.Count) Lese-Stellen aus $($scan.sqlCount) SQL-Dateien + $($scan.kernCount) Dienst-Quellen, $($manifest.Count) Manifest-Keys, $($allow.Count) begruendete Ausnahmen)" -ForegroundColor Green }
 else { Write-Host "config_fallback_lint: $fails Fehler" -ForegroundColor Red }
 exit ([Math]::Min($fails, 255))

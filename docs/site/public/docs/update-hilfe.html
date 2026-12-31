@@ -295,11 +295,11 @@
 </table>
 <p>Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit <code>lifeagents update</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</p>
 <h3 id="zwischenschritt">Erst ein Zwischenschritt</h3>
-<p>Von einer Version vor v0.66.0 kommst du nicht direkt auf die neueste. Du installierst erst v0.66.0 und danach die neueste.</p>
+<p>Von einer Version vor v0.67.0 kommst du nicht direkt auf die neueste. Du installierst erst v0.67.0 und danach die neueste. Ist deine Version älter als v0.66.0, brauchst du davor noch v0.66.0.</p>
 <p><strong>Daran erkennst du es:</strong> In der Nachricht steht, dass deine Version zu alt ist. Oder dort steht „Dieser Version fehlt ein Teil, den deine Installation mit Docker braucht“ und weiter unten bei „Technische Details“ das Wort „Zwischenschritt“. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt.</p>
 <ol>
 <li>Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.</li>
-<li>Gib diesen Befehl ein: <code>docker exec -it lifeagents-master lifeagents update --version v0.66.0</code>. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.</li>
+<li>Gib diesen Befehl ein: <code>docker exec -it lifeagents-master lifeagents update --version v0.67.0</code>. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.</li>
 <li>Warte ein paar Minuten und gib dann <code>docker exec -it lifeagents-master lifeagents version</code> ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.</li>
 <li>Aktualisiere jetzt wie gewohnt: <code>docker exec -it lifeagents-master lifeagents update</code>. Hält das Update noch einmal an, wiederhole die Schritte mit dem Befehl aus der neuen Nachricht.</li>
 </ol>

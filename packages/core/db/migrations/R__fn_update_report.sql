@@ -19,7 +19,7 @@
 --                  zurueckgezogen (not_found mit `to`, auch bei bot_down): statt Fortsetzen auf eine neuere warten (todo.open_wait),
 --                  im Terminal ohne den Rueckweg: den nennt doctor in seiner Zeile zum offenen Update
 --     interrupted= Runner starb mittendrin (Neustart), Bot laeuft
---     bot_down   = wie midway/interrupted, aber n8n nicht bereit -> keine Callback-Knoepfe (wuerden ins Leere tippen),
+--     bot_down   = wie midway/interrupted, aber der Dienst nicht bereit -> keine Callback-Knoepfe (wuerden ins Leere tippen),
 --                  nur Terminal-Schritte; URL-Knoepfe (Hilfe, Problem melden) gehen auch ohne Bot.
 --   Knoepfe: [Erneut versuchen] (upd:retry:<tag>) nur bei laufendem Bot und core.fn_update_retry_allowed;
 --     [Hilfe] -> help_url#<klasse>; [Problem melden] nur bei security -> github.com/<slug>/security/advisories/new

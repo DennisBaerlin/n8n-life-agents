@@ -6,7 +6,7 @@
 --   (Umformulierung statt Signal, selbstverstaerkend). Diese fn ersetzt sie durch das Signal; die Antwort,
 --   die der Nutzer sah, steht direkt davor woertlich als tool-Zeile im Gedaechtnis.
 --   Nur die juengste ai-Zeile des Chats, deren Text exakt dem Router-Output entspricht (keine fremde Zeile bei
---   parallelen Laeufen). Tabelle fehlt (frische DB, n8n legt sie beim ersten Gebrauch an) / Signal ungueltig /
+--   parallelen Laeufen). Tabelle fehlt (frische DB, sie entsteht beim ersten Gebrauch) / Signal ungueltig /
 --   Text leer = no-op. Idempotent.
 --   Ohne Werkzeug gilt dasselbe fuer die Vorschlags-Markerzeile NEXT_STEP: p.content = der bereinigte Text, den der Nutzer sah
 --   (sonst haengte der Router den Marker kuenftig auch an Nicht-Gruesse). signal hat Vorrang vor content.

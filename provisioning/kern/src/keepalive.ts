@@ -1,6 +1,6 @@
 // Hält den Zwischenspeicher des Anbieters warm: Anfang (Werkzeuge, System-Prompt) und Einstellungen eines Agenten gehen kurz vor
 // Ablauf der Stunde noch einmal mit max_tokens 0 hinaus. Das kostet den Lesepreis statt des doppelten Schreibpreises.
-// Nur im Arbeitsspeicher und nie mit dem Verlauf. Vorbild: provisioning/llm_gateway/server.js, Abschnitt Keep-Alive.
+// Nur im Arbeitsspeicher und nie mit dem Verlauf.
 import { createHash } from 'node:crypto';
 
 export type KeepAliveBody = { [key: string]: unknown };

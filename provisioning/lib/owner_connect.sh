@@ -238,7 +238,7 @@ _oc_log_scrub() {
 #   die Nummer des Owners noch nicht kennt). Text + Knoepfe kommen aus der einen
 #   Quelle core.fn_render_welcome() (dieselbe, die der Orchestrator bei /start sendet; ohne Argument = in der Sprache des
 #   Owners). Plain text ohne parse_mode
-#   (die fn liefert kein Markdown), Knoepfe in einer Zeile wie New-TelegramInlineKeyboardSendNode. Body per
+#   (die fn liefert kein Markdown), Knoepfe in einer Zeile. Body per
 #   String-Konkatenation um die numerisch validierte chat_id (kein jq-Re-Parse -> keine Double-Precision, Muster
 #   _push_bot_commands); Token ueber tg_api_curl (nie argv). Best-effort: 0 = gesendet, 1 = nicht.
 _oc_send_welcome() {

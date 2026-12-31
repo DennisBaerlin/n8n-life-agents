@@ -10,7 +10,6 @@ import { KernError } from '../src/types.ts';
 import type { Db, HttpClient, JsonObject, Queryable } from '../src/types.ts';
 import { faultyDb, freshDb, household, kern, launchKern, mocks, REPO, sleep, TIME_ZONE, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
-import { builtNodes, packagesIn } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const ONE = 'career.refresh_market_signals';
@@ -100,16 +99,9 @@ const SHIPPED: Record<string, [string, string | null]> = {
   'finance.remind_tax_objection': ['remind_tax_objection', 'remind_tax_objection'],
 };
 
-test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs, ein umgezogener die seines letzten', async () => {
+test('Jeder Zeitplan nimmt genau seine Uhrzeit und seinen Schalter', async () => {
   const { crons } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
   assert.deepEqual(Object.fromEntries([...crons.values()].map(({ key, def }) => [key, [def.scheduleKey, def.enableKey]])), SHIPPED);
-  for (const { key, package: pkg, name, def } of [...crons.values()].filter((c) => packagesIn('n8n').includes(c.package))) {
-    const built = JSON.stringify(builtNodes(pkg, `cron_${name}`));
-    // Läuft der Ablauf bei einem von zwei Schaltern (Owner, Mitglieder), fragt der Zeitplan beide selbst.
-    const switches = [...new Set([...built.matchAll(/'cron_enable','(\w+)'/g)].map((m) => m[1]!))];
-    // Nur der erste Auslöser: Ein zweiter holt in n8n Verpasstes nach.
-    assert.deepEqual([/__CFG_SCHEDULE_(\w+?)__/.exec(built)?.[1]?.toLowerCase(), switches.length === 1 ? switches[0] : null], [def.scheduleKey, def.enableKey], key);
-  }
 });
 
 test('KERN_CRONS: fehlt oder leer heißt keiner, ein Stern wird abgelehnt', () => {

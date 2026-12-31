@@ -36,7 +36,7 @@ export function makeTapped(d: TappedDeps): { runTapped: RunTapped; runService: R
       const end = await runJob(d, { key: `${found.package}.${found.name}`, package: found.package, runId, timeoutS: found.def.timeoutS, run: (ctx) => found.def.run(ctx, { chatId, args }) }, new Date(), abort);
       if (end.code === null) return end.result;
       if (end.code === 'run_exists') return await savedResult(runId!);
-      // Beim Anhalten fragt n8n noch einmal; ein Tipp am eigenen Eingang bleibt offen, und der nächste Start wiederholt ihn.
+      // Beim Anhalten fragt ein Aufrufer über /services noch einmal; ein Tipp am eigenen Eingang bleibt offen, und der nächste Start wiederholt ihn.
       if (end.code === 'stopped') throw end.failure;
       await d.alert(found.key, end.failure, end.runId);
       return { ok: false };

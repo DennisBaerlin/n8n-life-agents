@@ -6,7 +6,7 @@
 --   die Observation wird erst nach Approve von fn_create_monitor_trigger geloggt
 --   (probe_observation-Parameter).
 --     * sql/none: Beschaffung via fn_monitor_acquire (sql unter core_ro)
---     * web_search: der Tool-Workflow beschafft per Claude-web_search-HTTP-Node und reicht
+--     * web_search: das Werkzeug beschafft per Claude-web_search und reicht
 --       die geparste Observation als p.observation herein
 --     * Paket-Methode: acquisition_params -> fn_monitor_validate_params (validate_fn des Pakets,
 --       normalisiert die Spec + liefert die Bestaetigungs-Zeile display) -> fn_monitor_acquire(spec);

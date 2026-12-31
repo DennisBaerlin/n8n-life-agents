@@ -23,7 +23,7 @@
 --       Person heute schon geschrieben -> heute nichts) lassen die Stufe unverbraucht.
 --     * hoechstens eine Karte je Person und Lauf: der erste offene Abschnitt in p.order-Reihenfolge, dann ord.
 --   RUECKGABE: {ok:true, nudges:[{person_id, chat_id, stage, package, section_key, latch}]} (latch = reservierter Merker) (section_key = key der Sektion in
---     core.fn_onboarding_overview; immer genau eine Zeile, der Cron faechert im Code-Node). VOLATILE (schreibt Latches)
+--     core.fn_onboarding_overview; immer genau eine Zeile). VOLATILE (schreibt Latches)
 --     -> im Cron einmal in einer MATERIALIZED CTE aufrufen.
 --   INVOKER: laeuft unter der Core-Host-Cred des Crons (liest agent.* + ueber die DEFINER-Fenster alle Bereiche).
 --   search_path gepinnt, alle Refs voll-qualifiziert, kein dynamisches SQL.

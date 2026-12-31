@@ -48,7 +48,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
   };
 
   const crons = list('KERN_CRONS');
-  // „Alle“ schlösse jeden später gebauten Zeitplan ein, dessen n8n-Fassung noch läuft (test/cron_off.test.ts).
+  // „Alle“ schlösse jeden später gebauten Zeitplan ein, den die Auslieferung nicht nennt (test/cron_off.test.ts).
   if (crons === '*') throw invalid('KERN_CRONS');
   // Was dieses Gerät freigibt; schreibt der Installer. Leer = nichts, nicht gesetzt = keine Einschränkung (Tests).
   const ready = env.KERN_CRONS_READY === undefined ? null : list('KERN_CRONS_READY');

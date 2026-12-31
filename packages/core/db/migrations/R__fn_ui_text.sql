@@ -3,14 +3,14 @@
 --   Eingabe: p_key text, p_lang text, p_params jsonb (Default {}).
 --   Lookup + Fallback-Kette (lang -> 'en' -> der Key selbst) ueber core.fn_ui_texts (eine Regel, nicht dupliziert);
 --   danach jede {platzhalter}-Stelle aus p_params in einem Durchlauf ersetzen (ein Wert, der selbst wie ein
---   Platzhalter aussieht, wird nicht erneut ersetzt — gleiche Semantik wie der HITL-Renderer im Workflow); ein
+--   Platzhalter aussieht, wird nicht erneut ersetzt — gleiche Semantik wie der Karten-Renderer im Dienst); ein
 --   fehlender Parameter bleibt als {name} stehen. Konsumenten: DB-seitige feste Texte (Toasts, Knopf-Nachrichten
 --   der Callback-Registry, Picker-Toast in agent.fn_set_person_language).
 --   Typisierte Werte (core.fn_ui_money/_date/_num/_tpl) rendert die fn selbst in p_lang, damit eine DB-fn
 --   Kartenzeilen ({kind:'note', value:<key>, params}) fertig als Text bauen kann: money -> core.fn_fmt_money (sign:true
 --   setzt '+' vor positive Betraege; digits:0 ignoriert, SQL zeigt immer zwei Stellen), date -> core.fn_fmt_date,
 --   number -> Zahl mit den Nachkommastellen des Werts, Tausender- und Dezimalzeichen wie fn_fmt_money, month -> core.fn_fmt_month
---   (style long: Monatsname + Jahr), tpl -> verschachtelter Text; NULL-Wert -> '—' (wie der Workflow-Renderer). Andere Arten
+--   (style long: Monatsname + Jahr), tpl -> verschachtelter Text; NULL-Wert -> '—' (wie der Karten-Renderer). Andere Arten
 --   -> der Rohwert. Strings unveraendert.
 --   Rueckgabe: text
 --   Tests: tests/db/core/test_ui_texts.sql

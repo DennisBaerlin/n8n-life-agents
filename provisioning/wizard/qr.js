@@ -1,7 +1,7 @@
 // qr.js — QR-Code für den Pairing-Link (t.me/<bot>?start=<code>), ohne Abhängigkeiten. Nur was der Link braucht:
 // Byte-Modus, Fehlerkorrektur M, Version 1–10 (bis 213 Byte). Verfahren nach ISO/IEC 18004 in der Form der
 // Referenz-Implementierung von Project Nayuki (MIT, https://www.nayuki.io/page/qr-code-generator-library) — nachgebaut
-// statt eingebunden, weil der Wizard wie das Gateway ohne npm auskommt (keine Lieferkette).
+// statt eingebunden, weil der Wizard ohne npm auskommt (keine Lieferkette).
 'use strict';
 
 // Fehlerkorrektur M, Index = Version: Prüfbytes je Block und Anzahl der Blöcke.

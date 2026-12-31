@@ -39,8 +39,7 @@ $liveWordRegex = '(\blive\b|\bLive-|\bBefund\b|\becht(e|es|en) Gespr(ä|ae)ch)'
 $dateRegex = '(\b20[0-9]{2}-[01][0-9]-[0-3][0-9]\b|\b[0-3]?[0-9]\.[01]?[0-9]\.((20)?[0-9]{2}\b|[^0-9]|$))'
 $datedRegex = "$liveWordRegex.{0,40}$dateRegex|$dateRegex.{0,40}$liveWordRegex"
 $promptPaths = @('packages/*/contexts/*', 'packages/*/manifest.json', 'packages/*/build/*', 'packages/*/seed/*', 'packages/*/kern/*', 'provisioning/kern/src/*')
-# glob: ohne dieses Merkmal passt * auch ueber / und nimmt die Quellen unter packages/*/build/workflows/ mit heraus
-$generated = @(':(exclude,glob)packages/*/workflows/**', ':(exclude)docs/site/public/*', ':(exclude)docs/fn_catalog.md',
+$generated = @(':(exclude)docs/site/public/*', ':(exclude)docs/fn_catalog.md',
     ':(exclude,glob)packages/*/db/migrations/V*__*', ':(exclude)scripts/owner_fact_lint.ps1', ':(exclude)scripts/dev/privacy_lint_test.ps1')
 
 # Selbst-Asserts: stirbt die Erkennung still, bricht der Lint. Die Proben sind zusammengesetzt, damit diese Datei selbst nicht trifft.

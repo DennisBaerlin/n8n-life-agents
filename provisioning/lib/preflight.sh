@@ -1,8 +1,8 @@
 # preflight.sh — Pruefungen im master vor der ersten Aenderung (Docker-Socket, Platz). Gesourct von provision.sh.
 # Definiert preflight(); fuehrt beim Sourcen nichts aus.
 
-# Freier Platz auf / des master: die Images (n8n, Postgres, Gateway) laedt Docker, nicht dieser Lauf -> nur eine Reserve fuer
-# Schema/Workflows/Logs. Die Update-Sicherung liegt auf dem Volume var_la und wird dort gemessen (_preflight_backup_need_mb).
+# Freier Platz auf / des master: die Images laedt Docker, nicht dieser Lauf -> nur eine Reserve fuer
+# Schema und Logs. Die Update-Sicherung liegt auf dem Volume var_la und wird dort gemessen (_preflight_backup_need_mb).
 # Ein explizites PREFLIGHT_MIN_DISK_MB (Env) gewinnt als harte Vorgabe.
 PREFLIGHT_MIN_DISK_MB="${PREFLIGHT_MIN_DISK_MB:-}"
 PREFLIGHT_RESERVE_MB=500
@@ -22,8 +22,6 @@ _preflight_backup_need_mb() {
 preflight() {
   log "Preflight ..."
   require_root
-  _upg_n8n_version >/dev/null   # n8n-Version einmal im Eltern-Prozess lesen (der CLI-Start dauert Sekunden) -> alle
-                                # spaeteren $(…)-Aufrufe vor dem Tausch erben den Cache (upgrade_guard.sh)
 
   # Dienst-Verwaltung: der Docker-Socket des master.
   need_cmd docker || die "docker fehlt im master-Container (Compose-Betrieb)."
@@ -50,7 +48,7 @@ preflight() {
     warn "${PROVISION_GH_API#*://} ist nicht erreichbar. Prüfe die Internetverbindung oder eine Sperre im Netzwerk; sonst können Update-Prüfung und Download scheitern."
   fi
 
-  # UTF-8-Gesetz vor jedem Eingriff: eine bestehende Nicht-UTF8-App-DB bricht hier ab, bevor upgrade_prepare n8n
+  # UTF-8-Gesetz vor jedem Eingriff: eine bestehende Nicht-UTF8-App-DB bricht hier ab, bevor upgrade_prepare den Dienst
   # anhaelt (sonst bliebe der Bot nach einem abgebrochenen Update aus). Funktion: install_pg.sh.
   require_utf8_db
 

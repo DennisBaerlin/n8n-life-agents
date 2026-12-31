@@ -9,8 +9,8 @@
 --   Eingabe: p_metric_key (Latch-Anker, 1:1 vom Paket durchgereicht -> Stabilitaet von fn_should_notify/
 --     fn_notify_reconcile), p_label (englisch-technisches Label, keine Anzeige), p_age_days (current_date - datumsfeld,
 --     im Paket berechnet), p_threshold_days (Config-Schwelle, im Paket gelesen), p_msg (Struktur statt Text:
---     [{kind:'tpl', value:<text-key>, params:{…typisierte Rohwerte…}}], HITL-Form; der Workflow rendert daraus den
---     Text in der Sprache des Empfaengers per Get-UiRenderLibJs, Zahlen per Intl).
+--     [{kind:'tpl', value:<text-key>, params:{…typisierte Rohwerte…}}], HITL-Form; der Dienst rendert daraus den
+--     Text in der Sprache des Empfaengers, Zahlen per Intl).
 --   Rueckgabe: jsonb-ARRAY — '[]' (nicht stale / NULL age) | '[{metric_key,kind:'staleness',label,value,
 --     target,drift,msg}]' (stale). Array (nicht jsonb|NULL), damit `v_alerts || core.fn_staleness_alert(...)`
 --     bedingungslos sicher ist (array || array) — die `array || NULL`-Falle (stiller Verlust aller Alerts

@@ -70,27 +70,6 @@ foreach ($lf in (Get-ChildItem (Join-Path $pkgDir '*\locales\de.json') -ErrorAct
     foreach ($q in $j.PSObject.Properties) { if (-not $q.Name.StartsWith('_')) { $beCat[$q.Name] = $true } }
 }
 $beUsed = @($beBtnExtra)
-foreach ($wf in (Get-ChildItem (Join-Path $pkgDir '*\workflows\*.json') -ErrorAction SilentlyContinue)) {
-    $w = $null; try { $w = [System.IO.File]::ReadAllText($wf.FullName) | ConvertFrom-Json } catch { continue }
-    foreach ($n in @($w.nodes)) {
-        $t = @(foreach ($r in @($n.parameters.inlineKeyboard.rows)) { foreach ($b in @($r.row.buttons)) { "$($b.text)" } }) +
-             @("$($n.parameters.approvalOptions.values.approveLabel)", "$($n.parameters.approvalOptions.values.disapproveLabel)")
-        foreach ($x in $t) { foreach ($m in [regex]::Matches($x, "\['([a-z0-9_]+\.[a-z0-9_.]+)'\]")) { $beUsed += $m.Groups[1].Value } }
-    }
-}
-# Knoepfe an Fotos (Bild-Karten ueber das Relay, New-TelegramSendPhotoNode -ButtonsJs): die Texte entstehen im Code davor; in
-# Workflows mit Relay-Foto zaehlt jeder Katalog-Key auf einer Code-Zeile mit button/btn als Knopf-Text.
-function Get-PhotoButtonKey([string]$Code) {
-    @(foreach ($ln in ($Code -split "`n")) { if ($ln -match '(?i)\b(button|buttons|btn\w*)\b') { foreach ($m in [regex]::Matches($ln, "'([a-z0-9_]+\.[a-z0-9_.]+)'")) { $m.Groups[1].Value } } })
-}
-foreach ($wf in (Get-ChildItem (Join-Path $pkgDir '*\workflows\*.json') -ErrorAction SilentlyContinue)) {
-    $raw = [System.IO.File]::ReadAllText($wf.FullName)
-    if ($raw -notmatch '__telegram/sendPhoto') { continue }
-    $w = $null; try { $w = $raw | ConvertFrom-Json } catch { continue }
-    foreach ($n in @($w.nodes)) { if ($n.parameters.jsCode) { $beUsed += @(Get-PhotoButtonKey "$($n.parameters.jsCode)" | Where-Object { $beCat.ContainsKey($_) }) } }
-}
-$gp = @(Get-PhotoButtonKey "const a = U.t('x.list.show');`nreturn { btn_text: U.t('x.list.show_text'), button: { text: U.t(n ? 'x.a' : 'x.b') } };")
-if ((@($gp) -join ',') -ne 'x.list.show_text,x.a,x.b') { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Foto-Knopf-Erkennung verfehlt: $(@($gp) -join ',')") }
 # Dienst kern: Knoepfe stehen als { text: ...text('<key>'), data: ... } im Code.
 function Get-KernButtonKey([string]$Code) {
     @(foreach ($m in [regex]::Matches($Code, "\{\s*text:\s*([^{}]*(?:\{[^{}]*\}[^{}]*)*?),\s*data:")) { foreach ($k in [regex]::Matches($m.Groups[1].Value, "'([a-z0-9_]+\.[a-z0-9_.]+)'")) { $k.Groups[1].Value } })

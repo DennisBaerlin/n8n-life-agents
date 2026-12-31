@@ -15,13 +15,10 @@
 -- Zwei Tabellen:
 --   1. package_registry — Installations-/Status-Wahrheit je Paket (Lifecycle).
 --   2. services          — logische Service-Alias-Map (D9): logischer Name
---      ('human_approval', 'web_search', …) -> physische n8n-Workflow-id (+ besitzendes
+--      ('human_approval', 'web_search', …) -> Marke 'kern' in workflow_id (+ besitzendes
 --      `package`). Declared state: `seed_data` materialisiert die Zeilen generisch aus
---      `provides.services` aller Paket-Manifeste (_seed_services), die Deploy-Existenz
---      bestaetigt die Verifikation post-deploy. Die Build-Zeit-Aufloesung von
---      `core:<name>` -> Workflow laeuft nicht ueber diese Tabelle (build.ps1 hat
---      keinen DB-Zugriff), sondern ueber das Manifest `provides.services`
---      (Alias->Name) + den getrackten Datei-State (Name->id).
+--      `provides.services` aller Paket-Manifeste (_seed_services), gelesen
+--      von core.fn_resolve_service.
 --
 -- Diese Datei enthaelt nur das Schema. Registry-Zeilen entstehen zur Laufzeit
 --   ueber die CLI (fn_pkg_*); services-Zeilen materialisiert `seed_data`.
@@ -84,12 +81,8 @@ CREATE TRIGGER trg_package_registry_touch
 -- ------------------------------------------------------------
 -- core.services — logische Service-Alias-Map (D9), declared state.
 --   `name` = logischer Core-Dienst (ohne 'core:'-Praefix), z. B. 'human_approval'.
---   `workflow_id` = die physische n8n-Workflow-id. `seed_data` materialisiert sie (declared,
---      generisch ueber alle Paket-Manifeste, _seed_services); die tatsaechliche Deploy-Existenz
---      bestaetigt die Verifikation (workflow_entity-Abgleich) post-deploy.
+--   `workflow_id` = Marke 'kern' (der Dienst provisioning/kern fuehrt ihn aus), aus `seed_data` (_seed_services).
 --   `package` = besitzendes/deklarierendes Paket (Audit/Uninstall-Scope).
---   Build-Zeit-Aufloesung von `core:<name>` laeuft ueber das Manifest, nicht hier
---   (build.ps1 hat keinen DB-Zugriff) — s. Kopf-Kommentar.
 --
 -- Geguardeter Rename core.core_services -> core.services
 --   (etabliertes Idiom, .claude/rules/sql.md *Schema-Aenderungs-Regeln*): Bestands-DB ->
@@ -104,8 +97,8 @@ END $$;
 
 CREATE TABLE IF NOT EXISTS core.services (
     name        text PRIMARY KEY,                 -- logischer Dienstname (z. B. 'human_approval', 'web_search')
-    workflow_id text        NOT NULL DEFAULT '',   -- physische n8n-Workflow-id (seed_data materialisiert)
-    description text        NOT NULL DEFAULT '',   -- optionaler Freitext (nicht der Workflow-Name — der ist via workflow_entity ableitbar)
+    workflow_id text        NOT NULL DEFAULT '',   -- Marke 'kern' (seed_data)
+    description text        NOT NULL DEFAULT '',   -- optionaler Freitext
     package     text        NOT NULL DEFAULT 'core', -- besitzendes/deklarierendes Paket (Audit/Uninstall-Scope, analog core.protected_contexts)
     updated_at  timestamptz NOT NULL DEFAULT now()
 );

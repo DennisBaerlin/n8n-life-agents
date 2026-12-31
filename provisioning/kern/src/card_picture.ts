@@ -1,5 +1,5 @@
 // Bestätigungs-Karte -> Daten der Bild-Vorlage object. Portierung von packages/core/build/cards/object_picture.js, picture_sequence.js
-// und pickPictures (list_picture.js); Gleichheit mit agent.tool_human_approval prüft test/card_picture.test.ts.
+// und pickPictures (list_picture.js); die Sollwerte prüft test/card_picture.test.ts.
 // Nie kürzen: Was der Maler nicht annimmt (Fließtext, Wert über FIELD_CHARS = LIMITS.fieldChars in card_renderer/server.mjs) oder als
 // leere Stelle malt (Emoji außerhalb der gezeichneten Auswahl), kommt als Text-Fassung.
 import { readFileSync } from 'node:fs';

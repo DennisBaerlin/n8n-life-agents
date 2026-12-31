@@ -1,7 +1,6 @@
 ﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/size_lint.ps1 in einem Wegwerf-Baum (-Root): Datei ueber einer Grenze ohne Decke, gewachsene Datei,
-# Decke ohne Anlass oder zu weit ueber dem Wert, Agent ohne Eintrag, Agent mit einem Werkzeug mehr, zu lange Sticky-Note muessen rot
-# werden; die passenden Gegenstuecke gruen. Regeltext mit der echten Regel rule-text: gewachsene oder neue Regel-Datei rot mit Rat.
+# Decke ohne Anlass oder zu weit ueber dem Wert, Agent, den es nicht gibt, muessen rot werden; die passenden Gegenstuecke gruen. Regeltext mit der echten Regel rule-text: gewachsene oder neue Regel-Datei rot mit Rat.
 # Hoechstzahl der Dateien je Bereich: eine Datei mehr, eine weniger ohne -Update, fehlendes Feld und unbekannter Ordner sind rot.
 # Dazu -Update nach dem Zusammenfuehren von Zweigen. Kein Docker; git nur fuer
 # `git merge-file` auf losen Dateien (kein Repo).
@@ -19,24 +18,9 @@ $B = 'scripts/build/size_budget.json'
 $P = 'packages'
 $Def = "$P/x/build/a.ps1"
 $Rule = '{ "id": "defs", "include": "^packages/[^/]+/build/.*\\.ps1$", "exclude": "/gen_", "lines": 3, "bytes": 100, "line_chars": 20 }'
-function New-Budget([string]$Files = '', [string]$Agents = '', [string]$Rules = $Rule, [string]$Stickies = '') {
-    return '{ "headroom_pct": 10, "sticky_chars": 10, "rules": [' + $Rules + '], "files": [' + $Files + '], "agents": [' + $Agents + '], "stickies": [' + $Stickies + '] }'
+function New-Budget([string]$Files = '', [string]$Agents = '', [string]$Rules = $Rule) {
+    return '{ "headroom_pct": 10, "rules": [' + $Rules + '], "files": [' + $Files + '], "agents": [' + $Agents + '] }'
 }
-# Ein Workflow ohne Agent mit einer Sticky-Note 'Doc' des angegebenen Textes.
-function New-StickyWorkflow([string]$Text) {
-    return '{ "name": "core.x", "nodes": [{ "name": "Doc", "type": "n8n-nodes-base.stickyNote", "parameters": { "content": "' + $Text + '" } }], "connections": {} }'
-}
-# Ein Workflow mit einem Agent-Knoten 'A' und je Eintrag in $Tools einem Werkzeug-Knoten (Name = Beschreibung) an dessen ai_tool-Eingang.
-function New-Workflow([string[]]$Tools, [string]$AgentType = '@n8n/n8n-nodes-langchain.agent') {
-    $nodes = @('{ "name": "A", "type": "' + $AgentType + '", "parameters": {} }')
-    $conns = @()
-    foreach ($t in $Tools) {
-        $nodes += '{ "name": "' + $t + '", "type": "@n8n/n8n-nodes-langchain.toolWorkflow", "parameters": { "description": "' + $t + '" } }'
-        $conns += '"' + $t + '": { "ai_tool": [[{ "node": "A", "type": "ai_tool", "index": 0 }]] }'
-    }
-    return '{ "name": "agent.x", "nodes": [' + ($nodes -join ', ') + '], "connections": { ' + ($conns -join ', ') + ' } }'
-}
-$Wf = "$P/x/workflows/id1-agent.x.json"
 $Three = "a`nb`nc`n"
 $Five  = "a`nb`nc`nd`ne`n"
 
@@ -59,45 +43,29 @@ Test-Case 'Datei ausserhalb der Regeln zaehlt nicht' @{ $B = (New-Budget); "$P/x
 Test-Case 'exclude nimmt die Datei aus' @{ $B = (New-Budget); "$P/x/build/gen_a.ps1" = $Five } $false ''
 
 $entry = '{ "agent": "agent.x / A", "tools": 2, "description_chars": 6, "longest_description": 4 }'
-Test-Case 'Agent ohne Eintrag ist rot' @{ $B = (New-Budget); $Wf = (New-Workflow 't1', 'tool') } $true 'hat keinen Eintrag'
-Test-Case 'Agent mit passendem Eintrag ist gruen' @{ $B = (New-Budget '' $entry); $Wf = (New-Workflow 't1', 'tool') } $false ''
-Test-Case 'ein Werkzeug mehr ist rot' @{ $B = (New-Budget '' $entry); $Wf = (New-Workflow 't1', 'tool', 't') } $true 'tools = 3 ueber der Decke 2'
-Test-Case 'ein Werkzeug weniger verlangt die niedrigere Decke' @{ $B = (New-Budget '' '{ "agent": "agent.x / A", "tools": 2, "description_chars": 4, "longest_description": 4 }'); $Wf = (New-Workflow 'tool') } $true 'auf hoechstens 1 senken'
-Test-Case 'laengere Beschreibung ist rot' @{ $B = (New-Budget '' $entry); $Wf = (New-Workflow 't1', 'tool-lang') } $true 'longest_description = 9 ueber der Decke 4'
-Test-Case 'Eintrag fuer einen Agenten, den es nicht gibt, ist rot' @{ $B = (New-Budget '' $entry); $Def = $Three } $true 'gibt es in den gebauten Workflows nicht'
-# Ein Agent im Dienst kern (Manifest runtime) hat keinen Workflow; seine Decke bleibt hier, gemessen wird sie in coverage.test.ts.
-$inKern = @{ "$P/x/manifest.json" = '{ "runtime": "kern" }'; "$P/x/kern/agents/x.ts" = "export default 1;`n" }
+Test-Case 'Eintrag fuer einen Agenten, den es nicht gibt, ist rot' @{ $B = (New-Budget '' $entry); $Def = $Three } $true 'gibt es im Dienst kern nicht'
+$inKern = @{ "$P/x/kern/agents/x.ts" = "export default 1;`n" }
 Test-Case 'Decke eines Agenten im Dienst ist gruen' (@{ $B = (New-Budget '' $entry) } + $inKern) $false ''
 Test-Case 'Decke eines Agenten, den auch der Dienst nicht hat, ist rot' (@{ $B = (New-Budget '' $entry.Replace('agent.x /', 'agent.weg /')) } + $inKern) $true "'agent.weg / A' gibt es"
 # Der Verteiler hat im Dienst keine Agenten-Datei, er entsteht aus den Manifesten.
 $router = '{ "agent": "agent.orchestrator.main_route / A", "tools": 2, "description_chars": 6, "longest_description": 4 }'
 Test-Case 'Decke des Verteilers im Dienst ist gruen' @{ $B = (New-Budget '' $router); 'provisioning/kern/src/ingress/router.ts' = "export {};`n" } $false ''
 Test-Case 'Decke des Verteilers ohne Verteiler ist rot' @{ $B = (New-Budget '' $router); $Def = $Three } $true "'agent.orchestrator.main_route / A' gibt es"
-Test-Case 'Zwilling eines Pakets in n8n zaehlt nicht als Agent' @{ $B = (New-Budget '' $entry); "$P/x/manifest.json" = '{}'; "$P/x/kern/agents/x.ts" = "export default 1;`n" } $true "'agent.x / A' gibt es"
-Test-Case 'ein Knoten anderen Typs ist kein Agent' @{ $B = (New-Budget); $Wf = (New-Workflow @('t1') '@n8n/n8n-nodes-langchain.agentTool') } $false ''
-
-$note = '{ "sticky": "core.x / Doc", "chars": 12 }'
-Test-Case 'kurze Sticky-Note ist gruen' @{ $B = (New-Budget); $Wf = (New-StickyWorkflow 'kurz') } $false ''
-Test-Case 'lange Sticky-Note ohne Decke ist rot' @{ $B = (New-Budget); $Wf = (New-StickyWorkflow 'zwoelfzeichen') } $true '13 Zeichen ueber der Grenze 10'
-Test-Case 'lange Sticky-Note mit Decke ist gruen' @{ $B = (New-Budget -Stickies $note); $Wf = (New-StickyWorkflow 'elf zeichen!') } $false ''
-Test-Case 'gewachsene Sticky-Note ist rot' @{ $B = (New-Budget -Stickies $note); $Wf = (New-StickyWorkflow 'dreizehn text') } $true 'ueber der Decke 12'
-Test-Case 'Decke fuer eine kurze Sticky-Note ist rot' @{ $B = (New-Budget -Stickies $note); $Wf = (New-StickyWorkflow 'kurz') } $true 'unter der Grenze 10'
-Test-Case 'Decke fuer eine Sticky-Note, die es nicht gibt, ist rot' @{ $B = (New-Budget -Stickies $note); $Def = $Three } $true 'gibt es in den gebauten Workflows nicht'
 
 # -Update senkt nur: eine zu niedrige Decke bleibt stehen und der Lauf ist rot, eine zu hohe sinkt auf den Wert, eine gueltige bleibt,
-# ein Eintrag ohne Datei entfaellt, ein fehlender Agent kommt dazu (size_lint verlangt ihn), eine Datei ohne Decke nicht.
+# ein Eintrag ohne Datei entfaellt, eine Datei ohne Decke bekommt keinen.
 $twenty = (('x' + "`n") * 20)
 $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $root = New-TestTree @{
     $B = (New-Budget ('{ "path": "' + $Def + '", "lines": 4 }, { "path": "' + "$P/x/build/b.ps1" + '", "lines": 21 }, { "path": "' + "$P/x/build/c.ps1" + '", "lines": 30 }, { "path": "' + "$P/x/build/weg.ps1" + '", "lines": 9 }'))
-    $Def = $Five; "$P/x/build/b.ps1" = $twenty; "$P/x/build/c.ps1" = $twenty; "$P/x/build/neu.ps1" = $Five; $Wf = (New-Workflow 't1', 'tool')
+    $Def = $Five; "$P/x/build/b.ps1" = $twenty; "$P/x/build/c.ps1" = $twenty; "$P/x/build/neu.ps1" = $Five
 } 'lt'
 try {
     $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File $lint -Root $root -Update | Out-String)
     $upd = $LASTEXITCODE
     $txt = [System.IO.File]::ReadAllText((Join-Path $root $B))
     if ($upd -ne 0 -and $out -match 'a\.ps1' -and $out -match 'Owner' -and $txt -match 'a\.ps1", "lines": 4 ' -and $txt -match 'b\.ps1", "lines": 21 ' -and
-        $txt -match 'c\.ps1", "lines": 20 ' -and $txt -notmatch 'weg\.ps1' -and $txt -notmatch 'neu\.ps1' -and $txt -match '"tools": 2, "description_chars": 6') {
+        $txt -match 'c\.ps1", "lines": 20 ' -and $txt -notmatch 'weg\.ps1' -and $txt -notmatch 'neu\.ps1') {
         Write-Host '  PASS -Update senkt nur und bleibt bei einem Wert ueber der Decke rot' -ForegroundColor Green
     } else { Write-Host "  FAIL -Update senkt nur (Exit $upd): $out $txt" -ForegroundColor Red; $fails++ }
 } finally { Remove-Item -Recurse -Force $root }
@@ -116,16 +84,15 @@ function Invoke-Lint([string]$Root, [switch]$Update) {
 $fa = "$P/x/build/a.ps1"; $fb = "$P/x/build/b.ps1"
 function New-Row([string]$Path, [int]$Lines, [string]$Reason) { return '    { "path": "' + $Path + '", "lines": ' + $Lines + ', "_reason": "' + $Reason + '" }' }
 $agentReason = '{ "agent": "agent.x / A", "tools": 2, "description_chars": 6, "longest_description": 4, "_reason": "Agent-Grund" }'
-$noteReason = '{ "sticky": "core.x / Doc", "chars": 13, "_reason": "Notiz-Grund" }'
 
 $root = New-TestTree @{
-    $B = (New-Budget ((New-Row $fa 5 'Grund A') + ', ' + (New-Row $fb 20 'Grund B')) $agentReason -Stickies $noteReason)
-    $fa = $Five; $fb = $twenty; $Wf = (New-Workflow 't1', 'tool'); "$P/x/workflows/id2-core.x.json" = (New-StickyWorkflow 'dreizehn text')
+    $B = (New-Budget ((New-Row $fa 5 'Grund A') + ', ' + (New-Row $fb 20 'Grund B')) $agentReason)
+    $fa = $Five; $fb = $twenty; "$P/x/kern/agents/x.ts" = "export default 1;`n"
 } 'lr'
 try {
     $null = Invoke-Lint $root -Update
     $base = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
-    Check '-Update behaelt _reason (Dateien, Agenten, Sticky-Notes)' (($base -match 'Grund A') -and ($base -match 'Grund B') -and ($base -match 'Agent-Grund') -and ($base -match 'Notiz-Grund')) $base
+    Check '-Update behaelt _reason (Dateien, Agenten)' (($base -match 'Grund A') -and ($base -match 'Grund B') -and ($base -match 'Agent-Grund')) $base
 
     $va = Join-Path $root 'ours.json'; $vb = Join-Path $root 'base.json'; $vc = Join-Path $root 'theirs.json'
     [System.IO.File]::WriteAllText($vb, $base, $u8)
@@ -139,8 +106,8 @@ try {
 
 # Beide Zweige heben denselben Eintrag an, die Marken stehen in der Datei; der Eintrag davor ist der letzte seines Abschnitts.
 function New-Conflicted([string[]]$Ours, [string[]]$Theirs) {
-    return (@('{', '  "headroom_pct": 10,', '  "sticky_chars": 10,', '  "rules": [', ('    ' + $Rule), '  ],', '  "files": [',
-        '<<<<<<< ours') + $Ours + @('||||||| base', (New-Row $fa 4 'Basis'), '=======') + $Theirs + @('>>>>>>> theirs', '  ],', '  "agents": [],', '  "stickies": []', '}')) -join "`n"
+    return (@('{', '  "headroom_pct": 10,', '  "rules": [', ('    ' + $Rule), '  ],', '  "files": [',
+        '<<<<<<< ours') + $Ours + @('||||||| base', (New-Row $fa 4 'Basis'), '=======') + $Theirs + @('>>>>>>> theirs', '  ],', '  "agents": []', '}')) -join "`n"
 }
 $root = New-TestTree @{ $B = (New-Conflicted @(New-Row $fa 6 'Grund eins') @(New-Row $fa 7 'Grund zwei')); $fa = $Five } 'lc'
 try {
@@ -168,25 +135,11 @@ try {
     Check 'Agent im Dienst: -Update behaelt Decke und Grund' (($r.Code -eq 0) -and $txt.Contains($agentReason)) ($r.Out + $txt)
 } finally { Remove-Item -Recurse -Force $root }
 
-# Ein Agent mit einem Werkzeug mehr als seiner Decke: -Update hebt sie nicht an.
-$root = New-TestTree @{ $B = (New-Budget '' $entry); $Wf = (New-Workflow 't1', 'tool', 't') } 'la'
-try {
-    $r = Invoke-Lint $root -Update
-    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
-    Check 'Agent ueber der Decke: -Update hebt nicht an' (($r.Code -ne 0) -and ($txt -match '"tools": 2,')) ($r.Out + $txt)
-} finally { Remove-Item -Recurse -Force $root }
-
 $root = New-TestTree @{ $B = (New-Conflicted @(New-Row $fa 6 'Basis + Zusatz A') @(New-Row $fa 7 'Basis + Zusatz B')); $fa = $Five } 'lg'
 try {
     $null = Invoke-Lint $root -Update
     $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
     Check 'gemeinsamer Teil zweier Begruendungen steht nur einmal' ($txt -match '"_reason": "Basis \+ Zusatz A \+ Zusatz B"') $txt
-} finally { Remove-Item -Recurse -Force $root }
-
-$root = New-TestTree @{ $B = (New-Budget); $Wf = "{`n<<<<<<< ours`n=======`n>>>>>>> theirs`n}`n" } 'lw'
-try {
-    $r = Invoke-Lint $root -Update
-    Check 'Konfliktmarken in einem gebauten Workflow: Meldung nennt Datei und build.ps1' (($r.Code -ne 0) -and ($r.Out -match 'id1-agent\.x\.json') -and ($r.Out -match 'build\.ps1')) $r.Out
 } finally { Remove-Item -Recurse -Force $root }
 
 $ruleConflict = (New-Conflicted @('    { "id": "neu", "include": "^x", "lines": 1 }') @('    { "id": "neu", "include": "^x", "lines": 2 }'))
@@ -238,7 +191,7 @@ function New-CountBudget([hashtable]$Change = @{}, [string]$Without = '') {
     $caps = [ordered]@{ scripts = 1; claude = 0; config = 1; github = 0; docs = 0; root = 1 }
     foreach ($k in $Change.Keys) { $caps[$k] = $Change[$k] }
     $fields = @($caps.Keys | Where-Object { $_ -ne $Without } | ForEach-Object { "`"max_files_$_`": $($caps[$_])" })
-    return '{ "headroom_pct": 10, ' + ($fields -join ', ') + ', "rules": [' + $Rule + '], "files": [], "agents": [], "stickies": [] }'
+    return '{ "headroom_pct": 10, ' + ($fields -join ', ') + ', "rules": [' + $Rule + '], "files": [], "agents": [] }'
 }
 $Cfg = 'config/a.json'
 function New-CountTree([string]$Budget, [hashtable]$More = @{}) {

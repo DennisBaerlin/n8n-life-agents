@@ -8,7 +8,7 @@
 --   nur EXECUTE auf core.fn_fetch_context (DEFINER), Read-Only-Transaktionen, Statement-Timeout.
 --
 --   Kein Passwort hier (kein Secret im Repo): provisioning/lib/bootstrap_owner.sh setzt es und hinterlegt es in der
---   n8n-Postgres-Credential.
+--   Umgebung des Dienstes.
 -- ============================================================
 
 DO $$ BEGIN

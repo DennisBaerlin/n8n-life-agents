@@ -2,7 +2,7 @@
 -- core.fn_fmt_money (read-only, Geldbetrag fuer SQL-gerenderte Texte)
 --   Zwei Nachkommastellen, Tausender- und Dezimalzeichen nach der Sprache, Waehrung wie Intl im locale der Sprache
 --   (core.ui_languages.locale): de-* "1.234,56 €", sonst "€1,234.56"; andere Waehrungen als Code ("1.234,56 USD" bzw.
---   "USD 1,234.56"). Bei uns anders: PostgreSQL hat kein Intl; Workflows formatieren per Intl (Render-Bibliothek), nur
+--   "USD 1,234.56"). Bei uns anders: PostgreSQL hat kein Intl; der Dienst formatiert per Intl (Render-Bibliothek), nur
 --   Texte, die eine DB-fn fertig baut (Knopf-Handler der Callback-Registry), nutzen diese fn. NULL -> NULL.
 --   Tests: tests/db/core/test_fn_fmt_money.sql
 -- ============================================================

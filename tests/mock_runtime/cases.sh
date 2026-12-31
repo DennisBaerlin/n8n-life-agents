@@ -14,7 +14,6 @@
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   DN doctor ohne n8n: ganzer Lauf ohne n8n.env und Schluessel, Reste von n8n, App-Eingang, Netz-Grenze, Env-Rechte.
-#   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
 #   NN Braucht die Installation n8n noch (compose_needs_n8n, installed_needs_n8n), Anhalten, Wiederanlauf, Ziel-Abbilder.
 #   TE Datenbank-Zugang und Internet-Adresse: core.env vor n8n.env, nie neu erzeugt, Domain-Wechsel ohne n8n.env.
 #   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
@@ -188,7 +187,7 @@ if [ "$PART" = 2 ]; then   # was die Abschnitte davor sonst schon geladen und ge
   # hand-injected: Abbilder wie in Abschnitt S; im Verbund setzt sie compose.yml, das echte laufende gibt rw_bash je Fall vor
   export LIFEAGENTS_RUNTIME=compose LA_PROJECT=lifeagents LA_MASTER_IMAGE=reg.example/master@sha256:aaaa LA_PROBE_IMAGE=busybox:test \
     LIFEAGENTS_UPDATE_LOCK="$W/upd.lock" LIFEAGENTS_DIR="$W/etc" N8N_ENV_FILE="$W/n8n.env" UNATTENDED=1 \
-    LA_N8N_IMAGE=n8nio/n8n:neu LA_PG_IMAGE=postgres:17@neu PG_VERSION=17
+    LA_PG_IMAGE=postgres:17@neu PG_VERSION=17
   SWAP_DIR="$W/swap"; SWAP_STATE="$SWAP_DIR/state"; mkdir -p "$SWAP_DIR" "$LIFEAGENTS_DIR"
   rollback_cases; exit "$fails"
 fi
@@ -223,6 +222,7 @@ printf '%s\n' 'PATH=/x' 'A=1' > "$W/a";                 ok_ans A.gesperrt-PATH '
 printf '%s\n' 'LD_PRELOAD=/x' > "$W/a";                 ok_ans A.gesperrt-LD '[ "${LD_PRELOAD:-}" != /x ]'
 printf '%s\n' 'LIFEAGENTS_RUNTIME=ausdatei' > "$W/a";   ok_ans A.gesperrt-runtime '[ "${LIFEAGENTS_RUNTIME:-}" != ausdatei ]'
 printf '%s\n' 'LIFEAGENTS_TELEGRAM_API=http://x.invalid' > "$W/a"; ok_ans A.gesperrt-telegram-ziel '[ "${LIFEAGENTS_TELEGRAM_API:-}" != http://x.invalid ]'
+printf '%s\n' 'LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088' > "$W/a"; ok_ans A.gesperrt-ki-ziel '[ "${LIFEAGENTS_LLM_UPSTREAM:-}" != http://127.0.0.1:8088 ]'
 printf '%s\n' "TZ='Europe/Vienna'" 'B=2' > "$W/a";      ok_ans A.gesperrt-alte-datei-laeuft-weiter '[ "${TZ:-}" != Europe/Vienna ] && [ "$B" = 2 ]'
 printf 'A=1\n# Ende' > "$W/a";                          ok_ans A.kommentar-am-ende-ohne-umbruch '[ "$A" = 1 ]'
 printf "PATH='\$(touch %s)'\n" "$P" > "$W/a";           ok_ans A.gesperrt-wert-nie-ausgefuehrt "[ ! -e '$P' ]"
@@ -246,9 +246,9 @@ eq W.compose-psql-datei-als-stdin 'docker|exec|-i|-u|postgres|lifeagents-postgre
 # Paket-Schleife (Probelauf-Fund 2): ein psql -c in `while read` darf den Rest der Liste nicht verschlucken.
 n=0; while IFS= read -r _x; do pg_su_psql -tA -c 'SELECT 1' >/dev/null; n=$((n + 1)); done <<<"$(printf 'a\nb\nc\n')"
 eq W.compose-schleife-behaelt-stdin 3 "$n"
-svc_up n8n;                                   eq W.compose-svc_up "docker|compose|-p|lifeagents|-f|$LA_COMPOSE_FILE|up|-d|--no-deps|n8n|stdin=" "$(last)"
-: > "$STUB_LOG"; svc_stop lifeagents-update-run.timer n8n
-eq W.compose-stop-nur-dienste "docker|compose|-p|lifeagents|-f|$LA_COMPOSE_FILE|stop|n8n|stdin=" "$(last)"
+svc_up lifeagents-kern;                       eq W.compose-svc_up "docker|compose|-p|lifeagents|-f|$LA_COMPOSE_FILE|up|-d|--no-deps|kern|stdin=" "$(last)"
+: > "$STUB_LOG"; svc_stop lifeagents-update-run.timer lifeagents-kern
+eq W.compose-stop-nur-dienste "docker|compose|-p|lifeagents|-f|$LA_COMPOSE_FILE|stop|kern|stdin=" "$(last)"
 : > "$STUB_LOG"; svc_stop lifeagents-update-run.timer; eq W.compose-stop-timer-noop '' "$(cat "$STUB_LOG")"
 unset STUB_STDIN
 
@@ -501,85 +501,6 @@ else
   fail P.jq "jq fehlt im Container (Pflicht fuer die Paket-Faelle)"
 fi
 
-# ---------------------------------------------------------------------------- L: Test-Weiche LIFEAGENTS_LLM_UPSTREAM (Gateway-Install)
-# Inhalte gehen nur an api.anthropic.com (Privacy-Regel); die Weiche biegt das Ziel nur auf die KI-Attrappe im eigenen Netz-Namensraum
-# (http://127.0.0.1:<port>), alles andere bricht ab, bevor etwas geschrieben wird. Ohne Weiche bleibt das Ziel unveraendert.
-# shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/install_llm_gateway.sh"
-# Dienst-Start und Port-Probe sind hier Attrappen (kein Docker); was die Weiche schreibt, laeuft echt.
-# real-path-test: L.echter-weg schickt die geschriebene gateway.env durch den echten Gateway gegen die echte KI-Attrappe.
-_wait_llm_gateway_health() { return 0; }
-_llm_gateway_port_foreign() { return 1; }
-LW="$W/lw"
-# gwrun <Weiche|-> : install_llm_gateway in frischem Ordner (Verbund); Ausgabe in $LW/out.
-gwrun() {
-  rm -rf "$LW"; mkdir -p "$LW"
-  ( export LIFEAGENTS_RUNTIME=compose LLM_GATEWAY_DIR="$LW/gw" STATE_DIRECTORY="$LW/st" INSTALL_ENV_FILE="$LW/core.env" \
-      SCRIPT_DIR="$ROOT/provisioning" LLM_GATEWAY_SRC="$ROOT/provisioning/llm_gateway/server.js" LLM_GATEWAY_STICKER_SRC="$LW/keine" \
-      LLM_GATEWAY_KEEPALIVE_HOURS=0
-    unset LIFEAGENTS_LLM_UPSTREAM
-    [ "$1" = - ] || export LIFEAGENTS_LLM_UPSTREAM="$1"
-    install_llm_gateway ) >"$LW/out" 2>&1
-}
-gwenv() { read_env_value "$LW/gw/gateway.env" "$1" 2>/dev/null || true; }
-gwrun http://127.0.0.1:8088;   eq L.weiche-schreibt-ziel http://127.0.0.1:8088 "$(gwenv LLM_GATEWAY_UPSTREAM)"
-gwrun http://127.0.0.1:08088;  eq L.fuehrende-null-normalisiert http://127.0.0.1:8088 "$(gwenv LLM_GATEWAY_UPSTREAM)"
-gwrun -
-if [ -f "$LW/gw/gateway.env" ] && ! grep -q '^LLM_GATEWAY_UPSTREAM=' "$LW/gw/gateway.env"; then pass L.ohne-weiche-keine-zeile; else fail L.ohne-weiche-keine-zeile "Zeile vorhanden oder gateway.env fehlt"; fi
-for bad in https://api.anthropic.com http://example.org http://127.0.0.1.evil.test:80 http://localhost:8088 http://127.0.0.1:0 \
-           http://127.0.0.1:99999 http://127.0.0.1:8088/x http://u@127.0.0.1:8088 http://127.0.0.1 http://127.0.0.1:8088/ 'http://[::1]:8088' 'http://127.0.0.1:8088 x'; do
-  if gwrun "$bad"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "kein Abbruch"
-  elif [ -e "$LW/gw" ]; then fail "L.fremdes-ziel-bricht-ab [$bad]" "es wurde schon geschrieben"
-  elif grep -qF -- "$bad" <<<"$(sed 's|http://127.0.0.1:<port>||g' "$LW/out")"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "die Meldung nennt den Wert"
-  else pass "L.fremdes-ziel-bricht-ab [$bad]"; fi
-done
-# Antwort-Datei: die Weiche setzt nur die Umgebung des Aufrufers, nie eine Antwort (Sperrliste).
-printf '%s\n' 'LIFEAGENTS_LLM_UPSTREAM=http://127.0.0.1:8088' > "$W/a"; ok_ans L.antwortdatei-sperrt '[ "${LIFEAGENTS_LLM_UPSTREAM:-}" != http://127.0.0.1:8088 ]'
-# Echter Weg: gateway.env -> echter Gateway (provisioning/llm_gateway/server.js) -> echte KI-Attrappe (tests/mock_llm/server.js).
-# hand-injected: die Ports 18188/18197 (zweiter Lauf 18189/18198) sind frei gewaehlt (der Standard 8090 koennte im Substrat belegt sein); gateway.env wird sonst unveraendert gelesen
-LMOCK=18188; LGW=18197; LLOG="$W/mock_llm.jsonl"
-lstart() {   # lstart <gateway.env> : KI-Attrappe + Gateway starten (Hintergrund), auf beide warten
-  : > "$LLOG"
-  MOCK_LLM_PORT=$LMOCK MOCK_LLM_LOG="$LLOG" MOCK_LLM_SCENARIOS="$ROOT/tests/mock_llm/scenarios.json" node "$ROOT/tests/mock_llm/server.js" >"$W/l_mock.log" 2>&1 & LPID1=$!
-  # shellcheck disable=SC2046  # gateway.env: ein Paar je Zeile, Werte ohne Leerzeichen (Hex, Zahlen, Pfade)
-  env -i PATH="$PATH" $(cat "$1") LLM_GATEWAY_PORT=$LGW STATE_DIRECTORY="$LW/st" node "$LW/gw/server.js" >"$W/l_gw.log" 2>&1 & LPID2=$!
-  # Beide Prozesse muessen leben: sonst koennte ein fremder Listener auf dem Port die Gesundheitsprobe beantworten.
-  local _; for _ in $(seq 1 100); do
-    kill -0 "$LPID1" 2>/dev/null && kill -0 "$LPID2" 2>/dev/null || return 1
-    curl -sf "http://127.0.0.1:$LGW/__health" >/dev/null 2>&1 && curl -sf "http://127.0.0.1:$LMOCK/__health" >/dev/null 2>&1 && return 0; sleep 0.3
-  done
-  return 1
-}
-# Grund eines gescheiterten Starts (Prozesse und Protokolle), eine Zeile.
-lwhy() { printf 'mock=%s gateway=%s | %s | %s' "$(kill -0 "$LPID1" 2>/dev/null && echo lebt || echo tot)" "$(kill -0 "$LPID2" 2>/dev/null && echo lebt || echo tot)" \
-  "$(tr '\n' ' ' < "$W/l_mock.log" | head -c 200)" "$(tr '\n' ' ' < "$W/l_gw.log" | head -c 200)"; }
-lstop() { kill "${LPID1:-0}" "${LPID2:-0}" 2>/dev/null; wait "${LPID1:-0}" "${LPID2:-0}" 2>/dev/null; return 0; }
-trap 'lstop; rm -rf "$W"' EXIT
-if command -v node >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
-  gwrun "http://127.0.0.1:$LMOCK" && mkdir -p "$LW/st"
-  if lstart "$LW/gw/gateway.env"; then
-    lup="$(curl -sf "http://127.0.0.1:$LGW/__health" | jq -r .upstream)"
-    eq L.echter-weg-ziel "http://127.0.0.1:$LMOCK" "$lup"
-    # Nur mit der Attrappe als Ziel: Zeigt der Gateway woandershin (rot), ginge der Aufruf an den echten Dienst.
-    if [ "$lup" = "http://127.0.0.1:$LMOCK" ]; then
-      curl -s -o /dev/null -X POST "http://127.0.0.1:$LGW/v1/messages" -H 'x-api-key: erfunden' -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' \
-        -d '{"model":"claude-haiku-latest","max_tokens":16,"messages":[{"role":"user","content":"hallo"}]}'
-      if jq -e 'select(.url == "/v1/messages" and .dialect == "anthropic")' "$LLOG" >/dev/null 2>&1; then pass L.echter-weg; else fail L.echter-weg "kein Aufruf kam in der KI-Attrappe an"; fi
-    else fail L.echter-weg "Ziel ist nicht die KI-Attrappe, kein Aufruf geschickt"; fi
-  else fail L.echter-weg "Gateway oder KI-Attrappe starten nicht: $(lwhy)"; fi
-  lstop
-  # Ohne Weiche zeigt der Gateway auf api.anthropic.com; es wird hier bewusst kein Aufruf geschickt (er ginge an den echten Dienst).
-  # Eigene Ports: der Standort des ersten Laufs ist erst nach dem Beenden der Prozesse frei.
-  LMOCK=18189; LGW=18198
-  gwrun - && mkdir -p "$LW/st"
-  if lstart "$LW/gw/gateway.env"; then
-    eq L.ohne-weiche-kein-loopback https://api.anthropic.com "$(curl -sf "http://127.0.0.1:$LGW/__health" | jq -r .upstream)"
-  else fail L.ohne-weiche-kein-loopback "Gateway oder KI-Attrappe starten nicht: $(lwhy)"; fi
-  lstop
-else
-  fail L.echter-weg "node oder curl fehlt im Container"
-fi
-
 # ---------------------------------------------------------------------------- S: master-Wechsel (Update im Verbund, Fund 6)
 # Rolle 1 (master_swap_begin), Rolle 2 (swap_helper_main) und die Entscheidung von Rolle 3 (master_swap_resolve) gegen die
 # docker-Attrappe: vor dem Helfer aendert sich nichts am Verbund; der Helfer kommt aus dem ALTEN Image; Rueckweg bei Fehler.
@@ -673,11 +594,11 @@ eq S.ziel-fehlt-leer '' "$(STUB_CONFIG_JSON='' rt_master_image_of "$W/compose.ne
 # ---------------------------------------------------------------------------- U: Upgrade-Erkennung im Verbund
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/upgrade_guard.sh"
-export LA_N8N_IMAGE=n8nio/n8n:neu LA_PG_IMAGE=postgres:17@neu PG_VERSION=17
-eq U.gleich-kein-tausch '' "$(STUB_IMG_lifeagents_n8n=n8nio/n8n:neu STUB_IMG_lifeagents_postgres=postgres:17@neu _upg_changes_compose)"
-eq U.n8n-image-wechsel 'n8n-Image n8nio/n8n:alt -> n8nio/n8n:neu' "$(STUB_IMG_lifeagents_n8n=n8nio/n8n:alt STUB_IMG_lifeagents_postgres=postgres:17@neu _upg_changes_compose)"
-eq U.pg-image-wechsel 'PostgreSQL-Image postgres:17@alt -> postgres:17@neu' "$(STUB_IMG_lifeagents_n8n=n8nio/n8n:neu STUB_IMG_lifeagents_postgres=postgres:17@alt _upg_changes_compose)"
+export LA_PG_IMAGE=postgres:17@neu PG_VERSION=17
+eq U.gleich-kein-tausch '' "$(STUB_IMG_lifeagents_postgres=postgres:17@neu _upg_changes_compose)"
+eq U.pg-image-wechsel 'PostgreSQL-Image postgres:17@alt -> postgres:17@neu' "$(STUB_IMG_lifeagents_postgres=postgres:17@alt _upg_changes_compose)"
 eq U.erstinstallation-kein-tausch '' "$(_upg_changes_compose)"
+eq U.altes-n8n-kein-tausch '' "$(STUB_IMG_lifeagents_n8n=n8nio/n8n:alt STUB_IMG_lifeagents_postgres=postgres:17@neu _upg_changes_compose)"
 if ( STUB_RUNNING=lifeagents-postgres STUB_PG_MAJOR=16 upgrade_detect ) >/dev/null 2>&1; then fail U.pg-hauptversion-bricht-ab "kein Abbruch"; else pass U.pg-hauptversion-bricht-ab; fi
 eq U.sicherung-auf-volume /var/lib/lifeagents/backups "$UPGRADE_BACKUP_DIR"
 # ---------------------------------------------------------------------------- NN: braucht diese Installation n8n noch?
@@ -706,43 +627,48 @@ eq NN.halber-rueckweg 'ja nein' "$(nn_inst v0.66.0 neu neu v0.66.0 alt) $(nn_ins
 eq NN.alter-vermerk-zaehlt-nicht nein "$(nn_inst v0.67.0 neu neu v0.66.0 alt)"
 eq NN.ersteinrichtung-zaehlt-die-laufende 'nein ja' "$(nn_inst - - neu) $(nn_inst - - alt)"
 eq NN.baum-unlesbar ja "$(nn_inst v0.67.0 - neu)"
-# Anhalten und Wiederanlauf gegen einen kleinen Verbund: $W/nn.an nennt die laufenden Container.
-nn_verbund() (   # nn_verbund <befehl> <braucht n8n ja|nein> <laufend> [laesst sich nicht anhalten | fehlt | docker-weg] -> <rc> <laufend danach>
-  local rc=0 d="$W/nnv"; rm -rf "$d"; mkdir -p "$d"; LA_KERN_DIR="$d"; echo x > "$d/kern.env"; tr ' ' '\n' <<<"$3" > "$d/an"; NN_ART="${4:-}" NN_BRAUCHT="$2" NN_D="$d"
-  installed_needs_n8n() { [ "$NN_BRAUCHT" = ja ]; }; upgrade_rebuilt() { return 1; }
+# Reste der frueheren Version gegen einen kleinen Verbund: $W/nnv/da nennt die Container, die es gibt, an die laufenden.
+nn_verbund() (   # nn_verbund <befehl> <vorhanden> <laufend> [laesst sich nicht anhalten | docker-weg] -> <rc> <laufend>|<vorhanden>|<compose-aufrufe>
+  local rc=0 d="$W/nnv"; rm -rf "$d"; mkdir -p "$d"; LA_KERN_DIR="$d"; echo x > "$d/kern.env"; tr ' ' '\n' <<<"$2" > "$d/da"; tr ' ' '\n' <<<"$3" > "$d/an"; : > "$d/rufe"
+  NN_ART="${4:-}" NN_D="$d"; upgrade_rebuilt() { return 1; }
   docker() {
-    local l="${*: -1}"
+    local l="${*: -1}" s
     case "$*" in
       inspect*) [ "$NN_ART" != docker-weg ] || { echo 'Cannot connect to the Docker daemon' >&2; return 1; }
-        [ "$NN_ART $l" != 'fehlt lifeagents-gateway' ] || { echo "Error: No such object: $l" >&2; return 1; }
-        case "$*" in *State.Running*) grep -qx "${l#lifeagents-}" "$NN_D/an" && echo true || echo false ;; *) echo x ;; esac ;;
-      *' stop '*) [ "$NN_ART" = "$l" ] || sed -i "/^$l\$/d" "$NN_D/an" ;;
-      *' start '*) [ "$NN_ART $l" != 'fehlt gateway' ] || { echo gateway-fehlt >> "$NN_D/an"; return 1; }; grep -qx "$l" "$NN_D/an" || echo "$l" >> "$NN_D/an" ;;
+        grep -qx "${l#lifeagents-}" "$NN_D/da" || { echo "Error: No such object: $l" >&2; return 1; }
+        case "$*" in *State.Running*) grep -qx "${l#lifeagents-}" "$NN_D/an" && echo true || echo false ;; *) echo x ;; esac; return 0 ;;
+    esac
+    set -- "${@:6}"; echo "$*" >> "$NN_D/rufe"
+    case "$1" in
+      stop) shift; for s in "$@"; do [ "$NN_ART" = "$s" ] || sed -i "/^$s\$/d" "$NN_D/an"; done ;;
+      start) grep -qx "$l" "$NN_D/an" || echo "$l" >> "$NN_D/an" ;;
     esac
   }
-  "$1" >/dev/null 2>&1 || rc=$?; printf '%s %s' "$rc" "$(sed '/^$/d' "$d/an" | sort | tr '\n' ' ')"
+  "$1" >/dev/null 2>&1 || rc=$?
+  printf '%s %s|%s|%s' "$rc" "$(sed '/^$/d' "$d/an" | sort | paste -sd' ')" "$(sed '/^$/d' "$d/da" | sort | paste -sd' ')" "$(paste -sd';' "$d/rufe")"
 )
-eq NN.anhalten '0 kern  0 kern ' "$(nn_verbund n8n_halt nein 'gateway kern n8n') $(nn_verbund n8n_halt nein kern)"
-eq NN.anhalten-nachweislich '1 kern n8n  1 gateway kern ' "$(nn_verbund n8n_halt nein 'gateway kern n8n' n8n) $(nn_verbund n8n_halt nein 'gateway kern n8n' gateway)"
-eq NN.anhalten-ohne-container '0 kern ' "$(nn_verbund n8n_halt nein 'kern n8n' fehlt)"
-eq NN.anhalten-docker-antwortet-nicht 1 "$(nn_verbund n8n_halt nein kern docker-weg | cut -d' ' -f1)"
-eq NN.wiederanlauf-mit-n8n '0 gateway kern n8n ' "$(nn_verbund assistant_start ja '')"
-eq NN.wiederanlauf-gateway-fehlt '0 kern n8n ' "$(nn_verbund assistant_start ja '' fehlt)"
-eq NN.wiederanlauf-ohne-n8n '0 kern  0 kern ' "$(nn_verbund assistant_start nein '') $(nn_verbund assistant_start nein 'gateway n8n')"
-eq NN.laeuft-mit-n8n '0 1 1' "$(for a in 'kern n8n' kern n8n; do nn_verbund assistant_runs ja "$a" | cut -d' ' -f1; done | paste -sd' ')"
-eq NN.laeuft-ohne-n8n '0 1' "$(for a in kern n8n; do nn_verbund assistant_runs nein "$a" | cut -d' ' -f1; done | paste -sd' ')"
-# Ein anderes n8n-Abbild zaehlt nur als Tausch, wenn die Version n8n noch startet; Postgres immer.
-eq NN.n8n-abbild-kein-tausch 'PostgreSQL-Image postgres:17@alt -> postgres:17@neu' \
-  "$(LA_COMPOSE_FILE="$W/nn.neu" STUB_IMG_lifeagents_n8n=n8nio/n8n:alt STUB_IMG_lifeagents_postgres=postgres:17@alt _upg_changes_compose)"
-# Ziel-Abbilder gegen die Datei des Ziels: n8n und Gateway nur, wenn jene Version sie braucht und kennt.
-nn_abbilder() (   # nn_abbilder <ziel-datei> <dienste jener datei> -> geladene Dienste, sortiert
+eq NN.ohne-reste-kein-aufruf '0 kern|anchor kern|' "$(nn_verbund n8n_halt 'anchor kern' kern)"
+eq NN.reste-stehen-still '0 kern|gateway kern n8n|stop n8n gateway' "$(nn_verbund n8n_halt 'gateway kern n8n' 'gateway kern n8n')"
+for f in n8n gateway; do
+  eq "NN.anhalten-nachweislich ($f)" "1 $f" "$(nn_verbund n8n_halt 'gateway n8n' 'gateway n8n' "$f" | cut -d'|' -f1)"
+done
+eq NN.docker-antwortet-nicht '1 kern|kern|' "$(nn_verbund n8n_halt kern kern docker-weg)"
+eq NN.wiederanlauf '0 kern|kern|start kern' "$(nn_verbund assistant_start kern '')"
+eq NN.wiederanlauf-haelt-reste-an '0 kern|gateway kern n8n' "$(nn_verbund assistant_start 'gateway kern n8n' 'gateway n8n' | cut -d'|' -f1-2)"
+eq NN.laeuft '0 1' "$(for a in kern n8n; do nn_verbund assistant_runs 'kern n8n' "$a" | cut -d' ' -f1; done | paste -sd' ')"
+# Ziel-Abbilder: nie mehr n8n oder Gateway, auch wenn die Datei des Ziels sie noch nennt.
+nn_abbilder() (   # nn_abbilder <dienste jener datei> -> geladene Dienste, sortiert
   rt_stack_images() { local d; for d in $NN_KENNT; do echo "$d $d:1"; done; }; rt_stack_pull() { printf '%s\n' "$@" | sort | tr '\n' ' '; }
-  NN_KENNT="$2"; rt_container_running() { return 1; }; rt_target_images "$W/nn.$1" m:1
+  NN_KENNT="$1"; rt_container_running() { return 1; }; rt_target_images "$W/nn.neu" m:1
 )
-eq NN.ziel-alt 'edge gateway n8n postgres ' "$(nn_abbilder alt 'postgres n8n gateway edge')"
-eq NN.ziel-ohne-n8n 'edge postgres ' "$(nn_abbilder neu 'postgres n8n gateway edge')"
-eq NN.ziel-ohne-eintrag 'edge postgres |edge postgres ' "$(nn_abbilder neu 'postgres edge')|$(nn_abbilder alt 'postgres edge')"
-eq NN.ziel-dienste-unlesbar 'edge gateway n8n postgres ' "$(nn_abbilder alt '')"
+eq NN.ziel-ohne-n8n 'edge postgres |edge postgres ' "$(nn_abbilder 'postgres n8n gateway edge')|$(nn_abbilder '')"
+# Die Update-Programme vor v0.67.0 laden fest auch `n8n` und `gateway`: Beide Namen muss die Datei kennen, mit dem Abbild des Rands. Kein
+# Start darf sie treffen, sonst weckte `stack start` einen stehenden n8n-Container. Hier mit dem echten compose (liest nur die Datei).
+nn_echt() ( export LA_PG_SUPERPW=x LA_EDGE_PORT=1 LA_WIZARD_PORT=2; "$(PATH="${PATH//"$W/bin:"/}" command -v docker)" compose -f "$ROOT/provisioning/compose/compose.yml" "$@" )
+nn_abbild() { nn_echt config --format json "$1" 2>/dev/null | jq -r --arg s "$1" '.services[$s].image // "fehlt"'; }
+eq NN.alte-namen-mit-dem-abbild-des-rands "$(nn_abbild edge) $(nn_abbild edge)" "$(nn_abbild n8n) $(nn_abbild gateway)"
+eq NN.alte-namen-starten-nie 'edge ||' "$(nn_echt config --services | grep -xE 'edge|n8n|gateway' | tr '\n' ' ')|$( ( _rt_compose() { nn_echt "$@"; }; rt_stack_services | grep -E '^(n8n|gateway) ' ) || true)|$( ( _rt_compose() { nn_echt "$@"; }; rt_stack_images | grep -E '^(n8n|gateway) ' ) || true)"
+eq NN.dienste-liste-samt-profilen 'cards edge kern lan master postgres tailscale wan' "$( ( _rt_compose() { nn_echt "$@"; }; rt_stack_services | cut -d' ' -f1 | grep -v anchor | sort | paste -sd' ' ) )"
 
 # ---------------------------------------------------------------------------- R: Sicherungs-Ordner auf dem Rechner (Fund 7)
 # shellcheck source=/dev/null
@@ -1109,11 +1035,12 @@ STUB_VOL_LABEL=lifeagents STUB_PROFILES=$'fritzbox\ntunnel\n' dst
 if grep -q '^docker|compose|-p|lifeagents|-f|.*|down|--remove-orphans|stdin=$' "$STUB_LOG"; then pass D.down-ohne-v; else fail D.down-ohne-v "$(grep compose "$STUB_LOG")"; fi
 # Container aus Profilen (tailscale, wan) sind keine Waisen: Compose entfernt sie nur, wenn ihr Profil beim down aktiv ist.
 eq D.down-alle-profile 'fritzbox,tunnel' "$(tail -n1 "${STUB_LOG}.profiles" 2>/dev/null)"
-# Erwartung aus compose.yml selbst: jedes von Compose verwaltete (nicht externe) Volume ist abgeleitet und geht immer.
+# Erwartung aus compose.yml selbst: jedes von Compose verwaltete (nicht externe) Volume ist abgeleitet und geht immer, dazu die einer Version mit n8n.
 _derived="$(awk '/^volumes:/{v=1;next} v&&/^[^ #]/{v=0} v&&/^  [a-z_0-9]+:/{if(n)print n; sub(/:.*/,"");n=$1;next} v&&/external: *true/{n=""} END{if(n)print n}' "$ROOT/provisioning/compose/compose.yml" | sed 's/^/lifeagents_/' | sort | tr '\n' ' ' | sed 's/ $//')"
+for v in $LA_OLD_DERIVED_VOLUMES; do _derived+=" lifeagents_$v"; done; _derived="$(tr ' ' '\n' <<<"$_derived" | sort | xargs)"
 eq D.ohne-daten-nur-abgeleitete "$_derived" "$(grep '^docker|volume|rm|' "$STUB_LOG" | cut -d'|' -f4 | sort | tr '\n' ' ' | sed 's/ $//')"
 STUB_VOL_LABEL=lifeagents dst --delete-data
-read -ra _vols <<<"$LA_STATE_VOLUMES"; read -ra _dv <<<"$_derived"
+read -ra _vols <<<"$LA_STATE_VOLUMES $LA_OLD_STATE_VOLUMES"; read -ra _dv <<<"$_derived"
 eq D.mit-daten-alle-eigenen "$(( ${#_vols[@]} + ${#_dv[@]} ))" "$(grep -c '^docker|volume|rm|' "$STUB_LOG")"
 # Ein Volume, das sich nicht entfernen laesst (z. B. noch belegt), ist kein Label-Fall: die Meldung nennt den wahren Grund.
 : > "$STUB_LOG"
@@ -1304,6 +1231,20 @@ STUB_VOLS="${_lp}pgdata" scr uninstall --delete-data --json
 eq SC.abbau-ohne-merkliste-keine-abbilder 'true|0' "$(res .ok)|$(grep -c '^docker|image|rm|' "$STUB_LOG")"
 STUB_VOLS="$SC_ALLVOLS" STUB_CAT__var_la_core_foreign_images='fremd:x' STUB_FAIL='|image|rm|caddy:t' scr uninstall --delete-data --json
 eq SC.abbau-abbild-belegt 'true|image_in_use' "$(res .ok)|$(res '.kept[] | select(.what == "caddy:t") | .reason')"
+# Nach einem Update nennt nur noch die eigene Merkliste die Abbilder der Version davor (n8n, alter master), compose.yml nicht mehr.
+_own_alt=$'n8n:alt\nmaster:alt\ncaddy:t\npostgres:t'
+STUB_VOLS="$SC_ALLVOLS" STUB_CAT__var_la_core_foreign_images='postgres:t' STUB_CAT__var_la_core_own_images="$_own_alt" scr uninstall --delete-data --json
+eq SC.abbau-abbilder-der-version-davor "true|busybox:t caddy:t master:alt n8n:alt $SC_SELFIMG ts:t|0" \
+  "$(res .ok)|$(res '.removed.images | sort | join(" ")')|$(res '[.kept[] | select(.reason == "image_in_use")] | length')"
+STUB_VOLS="$SC_ALLVOLS" STUB_CAT__var_la_core_own_images="$_own_alt" scr uninstall --delete-data --json
+eq SC.abbau-eigene-liste-ohne-fremde-keine-abbilder 'true|0' "$(res .ok)|$(grep -c '^docker|image|rm|' "$STUB_LOG")"
+
+# Volumes einer Version mit n8n: Zwischenspeicher gehen bei jedem Abbau, Daten nur mit --delete-data; angelegt werden sie nie mehr.
+sc_alt() { STUB_VOLS="$SC_ALLVOLS $(for v in $LA_OLD_STATE_VOLUMES $LA_OLD_DERIVED_VOLUMES; do printf '%s%s ' "$_lp" "$v"; done)" scr uninstall "$@" --json; }
+sc_alt_weg() { sed -n "s/^docker|volume|rm|${_lp}\([a-z0-9_]*\).*/\1/p" "$STUB_LOG" | grep -xE 'n8n_home|gw_state|shared|gw_code|n8n_patches' | sort -u | paste -sd,; }
+sc_alt; eq SC.alte-volumes-daten-bleiben 'true|gw_code,n8n_patches,shared' "$(res .ok)|$(sc_alt_weg)"
+sc_alt --delete-data; eq SC.alte-volumes-mit-den-daten 'true|gw_code,gw_state,n8n_home,n8n_patches,shared' "$(res .ok)|$(sc_alt_weg)"
+eq SC.alte-volumes-nie-angelegt '' "$(: > "$STUB_LOG"; (rt_volumes_ensure) >/dev/null 2>&1; grep -oE 'volume\|create.*(n8n_home|gw_state|shared|gw_code|n8n_patches)' "$STUB_LOG")"
 
 # status (auch im master per docker exec, ohne LA_CORE): Felder.
 SC_CORE='' LA_MASTER_IMAGE="$SC_SELFIMG" STUB_VOLS="${_lp}pgdata ${_lp}rt_tree" STUB_CAT__rt_tree_VERSION=v9.0.0 scr status --json
@@ -1361,19 +1302,9 @@ eq SC.start-neustart-schleife 'false|start_failed' "$(res .ok)|$(res .reason)"
 # nichts gestartet -> nie ok mit started:[]. Ganz unlesbar endet schon sc_init mit internal.
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor' STUB_FAIL='|config|--profiles' STUB_FAIL_FROM=2 scr start --json
 eq SC.start-dienste-unlesbar 'false|start_failed' "$(res .ok)|$(res .reason)"
-# "Neu starten" laesst n8n und Gateway aus, sobald die eingespielte Version sie nicht braucht. Die Datei dieses Kerns ist immer die neue: Nach einem
-# Update, das an der Sperre fuer aeltere Versionen anhielt, muss n8n trotzdem wieder anlaufen.
-sc_n8n() {   # sc_n8n <VERSION> <datei des eingespielten baums> [fehlerstelle] -> gestartete Dienste
-  STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor lifeagents-edge lifeagents-n8n lifeagents-gateway lifeagents-kern' STUB_RUNNING=lifeagents-anchor \
-    SC_CFG="$(jq -c '.services += ({n8n:{},gateway:{},kern:{}} | with_entries(.value = {image:"x:t",container_name:"lifeagents-\(.key)"}))' <<<"$SC_CFG")" \
-    STUB_CAT__rt_tree_VERSION="$1" STUB_CAT__rt_tree_provisioning_compose_compose_yml="$2" STUB_FAIL="${3:-}" scr start --json
-  res '.started | sort | tostring'
-}
-eq SC.start-ohne-n8n '["edge","kern"]' "$(sc_n8n v0.67.0 "$(nn_neu)")"
-eq SC.start-vor-dem-umschalten '["edge","gateway","kern","n8n"]' "$(sc_n8n v0.65.0 "$(nn_alt)")"
-eq SC.start-version-unlesbar '["edge","gateway","kern","n8n"]' "$(sc_n8n v0.67.0 "$(nn_neu)" '|/rt_tree/VERSION')"
-eq SC.start-halber-rueckweg '["edge","gateway","kern","n8n"]' "$(STUB_CAT__var_la_rollback_pending=$'FROM_RELEASE=v0.66.0\nFROM_COMPOSE=/var/lib/lifeagents/backups/b.compose.yml' \
-  STUB_CAT__var_la_backups_b_compose_yml="$(nn_alt)" sc_n8n v0.66.0 "$(nn_neu)")"
+# "Neu starten" weckt stehende Reste der frueheren Version nie: Sie stehen nicht in der compose.yml dieses Kerns.
+STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor lifeagents-edge lifeagents-n8n lifeagents-gateway' STUB_RUNNING=lifeagents-anchor scr start --json
+eq SC.start-ohne-alte-reste 'true|["edge"]' "$(res .ok)|$(res '.started | sort | tostring')"
 # Test-Weichen kommen nur als Umgebung durch: jede steht in der festen Sperrliste der Antwort-Datei.
 _sw="$(sed -n 's/^SC_TEST_SWITCHES="\(.*\)"$/\1/p' "$ROOT/provisioning/lib/stack_core.sh")"
 _bad=''; for _s in $_sw; do
@@ -1616,24 +1547,6 @@ out="$( _ur_lock_release() { :; }; _ur_sql() { return 1; }; _ur_bot_up() { retur
 eq K.flush-ohne-fn-direkt 'report 7 result bot_up=true' "$out"
 out="$( _ur_lock_release() { :; }; _ur_sql() { return 1; }; _ur_report() { echo "report $*"; }; _ur_reports_flush )"
 eq K.flush-ohne-fn-leerlauf '' "$out"
-# Port: Prozess-Env, sonst n8n.env, sonst Standard.
-printf 'N8N_PORT=5999\n' > "$W/n8n.env"
-eq K.port-aus-env-datei 5999 "$(unset N8N_PORT; N8N_ENV_FILE="$W/n8n.env" _ur_n8n_port)"
-eq K.port-prozess-vor-datei 1234 "$(N8N_PORT=1234 N8N_ENV_FILE="$W/n8n.env" _ur_n8n_port)"
-eq K.port-standard 5678 "$(unset N8N_PORT; N8N_ENV_FILE="$W/fehlt.env" _ur_n8n_port)"
-
-# Bereit heisst: n8n bereit UND Orchestrator aktiv; ein API-Fehler zaehlt als nicht bereit.
-printf 'N8N_API_KEY=k\n' > "$W/ready.env"
-_ready_case() ( lifeagents_env_file() { printf '%s' "$W/ready.env"; }; curl() { return 0; }
-                n8n_orchestrator_state() { printf '%b' "$STATE"; }; if _ur_bot_ready; then echo ja; else echo nein; fi )
-eq K.bereit-aktiv ja "$(STATE='id\ttrue' _ready_case)"
-eq K.bereit-inaktiv nein "$(STATE='id\tfalse' _ready_case)"
-eq K.bereit-api-fehler nein "$(STATE='' _ready_case)"
-# Empfaengt der Dienst kern, gibt es keinen Orchestrator in n8n; der Bot antwortet trotzdem.
-eq K.bereit-dienst-empfaengt ja "$(kern_receives() { return 0; }; STATE='' _ready_case)"
-: > "$W/ready.env"
-eq K.bereit-ohne-schluessel ja "$(STATE='' _ready_case)"
-
 # Nach dem master-Wechsel macht der neue Helfer bei derselben Nachricht weiter, ohne Rueckschritt.
 # shellcheck disable=SC2034  # UP_* lesen die Funktionen aus update_progress.sh
 up_case() (
@@ -1741,12 +1654,6 @@ env_upsert "$UPDATE_TICK_STATE" LAST_CHECK 0; ( BACKUP_AUTO_AT=2400 update_tick 
 _g="$(_gap)"; eq K.ohne-meldung-volles-fenster ok "$(_rng "$_g" 7190 7200)"
 unset LIFEAGENTS_RUNTIME
 
-# ---------------------------------------------------------------------------- E: Ort fuer n8n-Eingabe-Dateien
-# n8n liest `import:*` im n8n-Container und sieht vom master nur das Volume /shared; ein Kindprozess ohne TMPDIR in der Umgebung
-# (Wizard-Abschluss nach dem Pairing) darf nie nach /tmp ausweichen.
-eq E.verbund-ohne-tmpdir '/shared' "$(unset TMPDIR; LIFEAGENTS_RUNTIME=compose n8n_input_dir)"
-eq E.verbund-mit-fremdem-tmpdir '/shared' "$(TMPDIR=/var/tmp LIFEAGENTS_RUNTIME=compose n8n_input_dir)"
-
 # ---------------------------------------------------------------------------- O: veroeffentlichte Ports (Wizard, Paperless)
 _ps_rows='{"image":"ghcr.io/paperless-ngx/paperless-ngx:2","ports":"0.0.0.0:8010->8000/tcp, [::]:8010->8000/tcp"}
 {"image":"postgres:17","ports":"0.0.0.0:8000->8000/tcp"}
@@ -1850,8 +1757,8 @@ rt_try_fn() {   # rt_try_fn <funktion> <fehlschlaege-vor-erfolg> [args…] -> "<
     rt_image_present() { return 1; }
     "$_fn" "$@" >/dev/null 2>&1; printf '%s/%s' "$?" "$(wc -l < "$W/rt.n" | tr -d ' ')" )
 }
-eq R.pull-zweiter-versuch 0/2 "$(rt_try_fn rt_stack_pull 1 n8n)"
-eq R.pull-gibt-nach-fuenf-auf 1/5 "$(rt_try_fn rt_stack_pull 9 n8n)"
+eq R.pull-zweiter-versuch 0/2 "$(rt_try_fn rt_stack_pull 1 kern)"
+eq R.pull-gibt-nach-fuenf-auf 1/5 "$(rt_try_fn rt_stack_pull 9 kern)"
 eq R.pull-warnung-je-fehlversuch-mit-meldung 4 "$(grep -c 'In [0-9]* Sekunden wird es von selbst neu versucht' "$W/rt.warn")"
 eq R.pull-warnung-nennt-letzte-meldung 4 "$(grep -c '(Versuch [1-4] von 5).*Rückfragen an die Hilfe: Schritt .*toomanyrequests' "$W/rt.warn")"
 # Am Ende bleibt der Lauf rot und sagt es mit der Ursache: Zahl der Versuche und letzte Meldung (der Daemon-Fehler allein nennt
@@ -1863,7 +1770,7 @@ printf '%s\n' ' Image n8nio/n8n:2.49.9 Pulling' 'Error response from daemon: Get
 case "$(_rt_cause "$W/rt.cause")" in *"connection refused"*) pass R.ursache-erste-netzzeile ;; *) fail R.ursache-erste-netzzeile "$(_rt_cause "$W/rt.cause")" ;; esac
 printf '%s\n' 'Error response from daemon: No such image: x' > "$W/rt.cause"
 case "$(_rt_cause "$W/rt.cause")" in *"No such image"*) pass R.ursache-ohne-netzzeile-letzte-fehlerzeile ;; *) fail R.ursache-ohne-netzzeile-letzte-fehlerzeile "$(_rt_cause "$W/rt.cause")" ;; esac
-eq R.dienst-zweiter-versuch 0/2 "$(rt_try_fn svc_up 1 n8n)"
+eq R.dienst-zweiter-versuch 0/2 "$(rt_try_fn svc_up 1 lifeagents-kern)"
 eq R.master-abbild-zweiter-versuch 0/2 "$(rt_try_fn rt_image_ensure 1 f img)"
 
 # D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch (Tick-Zustand), Tunnel (Tailscale).
@@ -1975,7 +1882,7 @@ dn_run() {   # dn_run [eval-text] -> ganze Ausgabe von doctor + fail=<n>
     svc_is_active() { case "$1" in postgresql) dn_an postgres ;; lifeagents-llm-gateway) dn_an gateway ;; *) dn_an "$1" ;; esac; }
     rt_container_running() { dn_an "${1#t-}"; }; rt_container_up() { dn_an "${1#t-}"; }; rt_netns() { echo net; }
     rt_container_running_known() { ! grep -qxF "${1#t-}" "$DN/unklar" || return 2; dn_an "${1#t-}"; }
-    rt_probe_internal() { grep -qx "$1" "$DN/offen"; }; n8n_exec() { return 1; }
+    rt_probe_internal() { grep -qx "$1" "$DN/offen"; }
     curl() { local k; case "$*" in '-K -'*) k="$(cat)"; echo "$*" >> "$DN/argv"
         case "$k" in *api.anthropic.com*) k=anthropic ;; *generativelanguage*) k=google ;; *) return 7 ;; esac; echo "$k" >> "$DN/gefragt"; cat "$DN/$k" ;; *:8095/health*) dn_an kern && cat "$DN/health" ;; *:8085/health*) ;; *) return 7 ;; esac; }
     http_fp() { printf '%s|abc|0|0' "$(cat "$DN/seite")"; }; reach_family() { if [ "$3" = 4 ]; then printf ok; else printf noaddr; fi; }
@@ -2068,120 +1975,22 @@ has_text UA.mit-daten "$(ua 1)" 'dieser Installer bricht ab, an deinen Daten wur
 no_text UA.mit-daten-ohne-n8n "$(ua 1)" 'n8n läuft'
 has_text UA.ohne-daten "$(ua '')" 'Sie enthält noch keine Daten'
 
-# G  Fingerabdruck des Workflow-Deploys (deploy_workflows.sh): die n8n-Version kommt im Docker-Verbund aus dem Image des
-#    laufenden n8n-Containers, nicht aus dem Pin von provision.sh. Sonst ergaebe dieselbe Instanz je Einstieg (Installer
-#    mit Pin, CLI ohne) zwei Fingerabdruecke und jeder CLI-Lauf spielte alle Workflows neu ein.
-# shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/seed_data.sh"   # wf_index_rows (wie in provision.sh und lifeagents immer mit geladen)
-# shellcheck source=/dev/null
-. "$ROOT/provisioning/lib/deploy_workflows.sh"
-gx() {   # gx <N8N_VERSION|-> <Image des n8n-Containers|-> -> Kontext-Zeile
-  ( export LIFEAGENTS_RUNTIME=compose LA_PROJECT=t LA_N8N_CONTAINER=t-n8n; N8N_ENV_FILE="$W/gx.env"; : > "$N8N_ENV_FILE"
-    owner_tg_token() { printf 'tok'; }
-    if [ "$1" = - ]; then unset N8N_VERSION; else N8N_VERSION="$1"; fi
-    if [ "$2" = - ]; then unset STUB_IMG_t_n8n; else export STUB_IMG_t_n8n="$2"; fi
-    _wf_deploy_context )
-}
-gx_img='n8nio/n8n:2.45.7@sha256:9a8d8dcea75667496695d7810d7e1fe018a65efb36cc499d347f3931b3957b5d'
-eq G.cli-und-installer-gleicher-fingerabdruck "$(gx 2.45.7 "$gx_img")" "$(gx - "$gx_img")"
-eq G.version-kommt-aus-dem-container 'n8n=2.45.7|' "$(gx - "$gx_img" | cut -d'|' -f1-1 | sed 's/$/|/')"
-eq G.versionswechsel-aendert-den-fingerabdruck 1 "$([ "$(gx - "$gx_img")" != "$(gx - 'n8nio/n8n:2.46.0@sha256:aa')" ] && echo 1 || echo 0)"
-eq G.ohne-container-gilt-der-pin 'n8n=2.45.7' "$(gx 2.45.7 - | cut -d'|' -f1)"
-mkdir -p "$W/gxb/bin"; printf '#!/bin/sh\n' > "$W/gxb/bin/n8n"; chmod +x "$W/gxb/bin/n8n"; printf '{"version":"9.9.9"}' > "$W/gxb/package.json"
-eq G.verbund-ignoriert-ein-lokales-n8n-binary 'n8n=2.45.7' "$( PATH="$W/gxb/bin:$PATH"; gx - "$gx_img" | cut -d'|' -f1 )"
-# Arbeitsordner der Einspielung: die je Installation geheimen Eingangs-ids und der App-Pfad stehen in den Dateien, also root:n8n
-# 0750/0640, und nie in einer Befehlszeile (jq-Attrappe protokolliert argv). Der Import (Attrappe) liest die Rechte und scheitert.
-# real-path-test: none (Rechte im echten Lauf: die kalte Installation des Test-Verbunds (bootstrap_test_stack.ps1 -Down, danach ohne Schalter = kalte Installation) faehrt denselben Weg bis zum Import)
-gs_case() (   # -> "<ordner>|<import-ordner>|<datei>|<geheimnis-in-argv?>"
-  local _gs="$W/gs" realjq; realjq="$(command -v jq)"; rm -rf "$_gs"; mkdir -p "$_gs/bin" "$_gs/in" "$_gs/repo/packages/core/workflows"
-  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "$_gs/argv" "$realjq" > "$_gs/bin/jq"; chmod +x "$_gs/bin/jq"
-  printf '{"id":"wfA","name":"core.main_x","nodes":[{"id":"n1","type":"n8n-nodes-base.telegramTrigger","webhookId":"w1"},{"id":"n2","parameters":{"p":"__APP_PATH__"}}]}' \
-    > "$_gs/repo/packages/core/workflows/wfA-core.main_x.json"
-  printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$_gs/core.env"
-  # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft wird nur der Arbeitsordner, nicht die Werte
-  export PATH="$_gs/bin:$PATH" N8N_API_KEY=x REPO_ROOT="$_gs/repo" N8N_OWNER_ENV_FILE="$_gs/core.env" LIFEAGENTS_DEPLOY_FULL=1 N8N_USER=n8n N8N_ENV_FILE=/dev/null
-  require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
-  _list_existing_creds() { printf '[]'; }; _build_cred_remap() { printf '{}'; }; _resolve_owner_chat_id() { printf 0; }
-  _schedule_placeholder_map() { printf '{}'; }
-  _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
-  _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_gs/in"; }
-  n8n_cli_env() {   # Rechte des Ordners, des Import-Ordners und einer Datei, wie n8n sie saehe
-    local s; s="$(ls -d "$_gs"/in/n8n_wf_deploy.*)"
-    stat -c '%a:%U:%G' "$s" "$s/import" "$s"/import/*.json | paste -sd'|' > "$_gs/perm"; return 1
-  }
-  ( deploy_workflows core ) >/dev/null 2>&1
-  local leak=nein
-  if grep -q 'test-fake-app-path-77\|test-fake-ingress-key' "$_gs/argv" 2>/dev/null; then leak=ja; fi
-  # die abgeleiteten ids: im Ordner ja, in der Befehlszeile nein
-  if grep -qF "$(_ingress_uuid test-fake-ingress-key n1)" "$_gs/argv" 2>/dev/null; then leak=ja; fi
-  printf '%s|%s' "$(cat "$_gs/perm" 2>/dev/null)" "$leak"
-)
-eq G.einspielung-ordner-privat-ohne-argv '750:root:n8n|750:root:n8n|640:root:n8n|nein' "$(gs_case)"
-# Optionaler Zugang ohne Schluessel (Manifest required:false, inject_credentials legt ihn nicht an): sein Platzhalter faellt aus dem
-# Knoten, sonst lehnt n8n 2.49.8 das Veroeffentlichen des ganzen Workflows ab ("Credential … no longer exists"). Bleiben: ein
-# vorhandener optionaler Zugang (live-id), ein fehlender Pflicht-Zugang (Fehler sichtbar) und bei nicht lesbarer Zugangsliste jeder
-# Platzhalter (sonst verloere ein vorhandener Zugang still seine Bindung).
-# real-path-test: none (die Ablehnung beim Veroeffentlichen zeigt nur ein echtes n8n; einmal im Test-Verbund belegt)
-go_case() (   # go_case <remap-json> <ok|fail> -> Zugaenge aller Knoten nach dem Patchen, sortiert ("ohne" = Knoten ohne Zugang)
-  local _go="$W/go"; rm -rf "$_go"; mkdir -p "$_go/in" "$_go/repo/packages/core/workflows"
-  printf '%s' '{"id":"wfO","name":"core.cron_x","nodes":[{"id":"n1","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"},"httpHeaderAuth":{"id":"__CRED_REQ__","name":"Req"}}},{"id":"n2","credentials":{"httpCustomAuth":{"id":"__CRED_OPTX__","name":"Opt X"}}}]}' \
-    > "$_go/repo/packages/core/workflows/wfO-core.cron_x.json"
-  printf '{"credentials":{"optx":{"placeholder":"__CRED_OPTX__","name":"Opt X","type":"httpCustomAuth","required":false},"req":{"placeholder":"__CRED_REQ__","name":"Req","type":"httpHeaderAuth","required":true}}}' \
-    > "$_go/repo/packages/core/manifest.json"
-  printf 'INGRESS_ID_KEY=test-fake-ingress-key\n' > "$_go/core.env"
-  # hand-injected: die Umgebung des Deploy-Schritts ist die Eingabe des Falls; geprueft wird nur die gepatchte Datei
-  export N8N_API_KEY=x REPO_ROOT="$_go/repo" N8N_OWNER_ENV_FILE="$_go/core.env" LIFEAGENTS_DEPLOY_FULL=1 N8N_USER=n8n N8N_ENV_FILE=/dev/null
-  GO_REMAP="$1"; GO_LIST="$2"
-  require_cmd() { :; }; require_su_tools() { :; }; n8n_bin_path() { printf /bin/true; }; _wf_noncore_agents() { :; }
-  _list_existing_creds() { [ "$GO_LIST" = ok ] && printf '[]'; }; _build_cred_remap() { printf '%s' "$GO_REMAP"; }
-  _resolve_owner_chat_id() { printf 0; }; _schedule_placeholder_map() { printf '{}'; }
-  _app_path() { printf 'test-fake-app-path-77'; }; _deactivate_live_triggers() { _DEPLOY_DEACTIVATED=(); }
-  _wf_deploy_context() { printf ctx; }; n8n_input_dir() { printf '%s' "$_go/in"; }
-  n8n_cli_env() { cp "$(ls -d "$_go"/in/n8n_wf_deploy.*)"/import/*.json "$_go/out.json"; return 1; }
-  ( deploy_workflows core ) >/dev/null 2>&1
-  jq -r '[.nodes[] | (.credentials // {} | to_entries[] | .value.id), (if has("credentials") then empty else "ohne" end)] | sort | join(",")' "$_go/out.json" 2>/dev/null
-)
-eq G.optionaler-zugang-ohne-schluessel-faellt-weg '__CRED_REQ__,ohne' "$(go_case '{}' ok)"
-eq G.pflicht-zugang-ohne-schluessel-bleibt-stehen 1 "$(go_case '{}' ok | grep -c '__CRED_REQ__')"   # Abbruch vorher: _inject_manifest_credentials die
-eq G.optionaler-zugang-vorhanden-bleibt '__CRED_REQ__,live1,live1' "$(go_case '{"__CRED_OPTX__":"live1"}' ok)"
-eq G.zugangsliste-unlesbar-alles-bleibt '__CRED_OPTX__,__CRED_OPTX__,__CRED_REQ__' "$(go_case '{}' fail)"
-# Google-Zugang ohne GOOGLE_API_KEY: der Gemini-Knoten verlangt einen Zugang (n8n 2.49.8 veroeffentlicht ihn sonst nicht, und mit der
-# Transkription bliebe der Orchestrator aus). Angelegt wird ein Platzhalter-Zugang auf einen geschlossenen lokalen Port (nichts verlaesst
-# den Rechner, zur Laufzeit Fehler-Ausgang -> voice_unavailable), ohne Verbindungs-Pruefung; nie, wenn schon ein Google-Zugang besteht.
-# real-path-test: .github/workflows/genericity.yml (compose-stack-cold installiert ohne GOOGLE_API_KEY, Assert: jeder Workflow veroeffentlicht)
-gm_case() (   # gm_case <vorhandene-id|-> -> "<host>|<pruef-ids>" des gestagten Google-Zugangs, leer = keiner gestagt
-  # shellcheck source=/dev/null
-  . "$ROOT/provisioning/lib/inject_credentials.sh"
-  GM_ID="$1"; _CRED_ITEMS='[]'; _CRED_TEST_IDS=''
-  _cred_matching_ids() { [ "$GM_ID" = - ] || printf '%s\n' "$GM_ID"; }; _gen_cred_id() { printf neu1; }
-  _cred_stage_google_placeholder
-  printf '%s|%s' "$(jq -r '.[] | select(.type == "googlePalmApi") | .data.host' <<<"$_CRED_ITEMS")" "$(printf '%s' "$_CRED_TEST_IDS" | cut -f1 | paste -sd,)"
-)
-eq G.google-ohne-schluessel-platzhalter-lokal 'http://127.0.0.1:9|' "$(gm_case -)"
-eq G.google-vorhanden-bleibt-unangetastet '|' "$(gm_case live9)"
-# Abbruch (TERM) mitten im Superuser-SQL bzw. im Zugangsdaten-Import laesst keine Datei mit Geheimnissen liegen.
+# G  Abbruch (TERM) mitten im Superuser-SQL laesst keine Datei mit Geheimnissen liegen.
 # real-path-test: none (ein Abbruch laesst sich im echten Installer nicht planbar ausloesen; die Attrappe haelt genau dort an)
-gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen liess (Treiber: neue /tmp/la_drv.*, Import: Eingabe-Ordner)
-  local d="$W/gk" lib="$ROOT/provisioning/lib" before p i stubs
-  rm -rf "$d"; mkdir -p "$d/in"; before="$(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l)"
-  stubs="pg_su_psql() { cat >/dev/null; : > '$d/bereit'; sleep 60; }; n8n_cli_env() { : > '$d/bereit'; sleep 60; }; n8n_input_dir() { printf '%s' '$d/in'; }"
+gk_case() (   # -> Anzahl neuer /tmp/la_drv.*, die der Abbruch liegen liess
+  local d="$W/gk" lib="$ROOT/provisioning/lib" before p i
+  rm -rf "$d"; mkdir -p "$d"; before="$(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l)"
   # Eigene Prozessgruppe (setsid) und TERM an die ganze Gruppe: so trifft Strg-C bzw. docker stop den Installer samt Kindern.
-  if [ "$1" = driver ]; then
-    setsid bash -c ". '$lib/common.sh'; . '$lib/runtime.sh'; $stubs; printf 'SELECT 1;\n' | psql_superuser_driver" >/dev/null 2>&1 &
-  else
-    setsid bash -c ". '$lib/common.sh'; . '$lib/runtime.sh'; . '$lib/inject_credentials.sh'; $stubs; N8N_USER=n8n N8N_ENV_FILE=/dev/null
-      _CRED_ITEMS='[{\"id\":\"c1\",\"name\":\"x\",\"type\":\"t\",\"data\":{\"k\":\"test-fake-secret\"}}]'; _cred_import_and_test" >/dev/null 2>&1 &
-  fi
+  setsid bash -c ". '$lib/common.sh'; . '$lib/runtime.sh'; pg_su_psql() { cat >/dev/null; : > '$d/bereit'; sleep 60; }; printf 'SELECT 1;\n' | psql_superuser_driver" >/dev/null 2>&1 &
   p=$!   # erst abbrechen, wenn die Attrappe erreicht ist: vorher gibt es die Datei mit den Geheimnissen noch nicht
   for i in $(seq 1 300); do [ ! -e "$d/bereit" ] || break; sleep 0.1; done
   [ -e "$d/bereit" ] || printf 'nie-erreicht '; kill -TERM -- "-$p" 2>/dev/null
   # Auf die ganze Gruppe warten: Die Teilschale mit der Aufraeum-Falle ueberlebt p kurz, kill -9 naehme ihr sonst das Aufraeumen.
   for i in $(seq 1 50); do kill -0 -- "-$p" 2>/dev/null || break; sleep 0.1; done
   kill -9 -- "-$p" 2>/dev/null; wait "$p" 2>/dev/null
-  if [ "$1" = driver ]; then printf '%s' "$(( $(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l) - before ))"; else find "$d/in" -mindepth 1 | wc -l | tr -d ' '; fi
+  printf '%s' "$(( $(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l) - before ))"
 )
-eq G.abbruch-sql-ohne-treiber-datei 0 "$(gk_case driver)"
-eq G.abbruch-import-ohne-zugangs-datei 0 "$(gk_case creds)"
+eq G.abbruch-sql-ohne-treiber-datei 0 "$(gk_case)"
 # Review-Funde: Funnel-Eintrag weg = Tunnel steht nicht; leerer Sicherungs-Zustand vor BACKUP_AUTO_AT ist noch kein Fehlalarm.
 eq D.tunnel-funnel-fehlt-rot '  [FAIL] Tunnel: Funnel-Einträge fehlen oder weichen ab — die Übersicht lädt nicht (docker exec -it t-master lifeagents reconfigure core → „Unverändert neu anwenden“)
 fail=1' "$(dd_ts tunnel 0 "$dd_ok" '{}')"
@@ -2347,18 +2156,19 @@ kz_term() (
   printf '%s' "$alive"
 )
 eq KZ.term-erreicht-den-schritt nein "$(kz_term)"
-# Ein abgebrochener Wechsel (Zeitgrenze mitten in provision.sh, n8n war fuer die Sicherung gestoppt) laesst den Bot nicht aus.
+# Ein abgebrochener Wechsel (Zeitgrenze mitten in provision.sh, der Dienst war fuer die Sicherung gestoppt) laesst den Bot nicht aus.
 kz_intr() (   # kz_intr <mode> -> gestartete Dienste
   master_swap_resolve() { printf interrupted; }; master_swap_close() { :; }; _ur_alert() { :; }
   _swap_get() { case "$1" in MODE) printf '%s' "$KZ_MODE" ;; TAG) printf v9.1.0 ;; *) : ;; esac; }
   svc_start() { echo "$*" >> "$W/kzi.log"; }
+  LA_KERN_DIR="$W/kzi"; mkdir -p "$LA_KERN_DIR"; echo x > "$LA_KERN_DIR/kern.env"
   rm -f "$W/kzi.log"; KZ_MODE="$1" _ur_swap_continue >/dev/null 2>&1; cat "$W/kzi.log" 2>/dev/null
 )
-eq KZ.unterbrochen-update-n8n-wieder-an n8n "$(kz_intr update)"
-eq KZ.unterbrochen-rueckweg-n8n-wieder-an n8n "$(kz_intr rollback)"
+eq KZ.unterbrochen-update-dienst-wieder-an lifeagents-kern "$(kz_intr update)"
+eq KZ.unterbrochen-rueckweg-dienst-wieder-an lifeagents-kern "$(kz_intr rollback)"
 
 # ---------------------------------------------------------------------------- KR: Hilfs-Container mit jedem Lauf erneuern
-# Rand, Gateway, Bild-Maler und laufende Profil-Dienste kommen auf den Stand der compose.yml dieses Laufs (neuer Pin = Neuanlage durch
+# Rand, Bild-Maler und laufende Profil-Dienste kommen auf den Stand der compose.yml dieses Laufs (neuer Pin = Neuanlage durch
 # Compose); anchor nie. Wird edge neu angelegt, muss tailscale (in seinem Namensraum) mit. Attrappe: docker (STUB_LOG).
 # real-path-test: none (Neuanlage im echten Verbund: Runde 8 im Bericht ob)
 kr_case() (   # kr_case <laufend> <edge-id-vorher> <edge-id-nachher> -> Compose-up-Aufrufe
@@ -2369,7 +2179,7 @@ kr_case() (   # kr_case <laufend> <edge-id-vorher> <edge-id-nachher> -> Compose-
   KR_AFTER="$3"; rm -f "$W/kr.calls"
   rt_stack_refresh >/dev/null 2>&1; tr '\n' ';' < "$W/kr.calls"
 )
-eq KR.rand-und-gateway 'up -d --no-deps edge cards;' "$(kr_case '' e1 e1)"
+eq KR.rand-und-bild-maler 'up -d --no-deps edge cards;' "$(kr_case '' e1 e1)"
 eq KR.wan-laeuft-mit 'up -d --no-deps edge cards wan;' "$(kr_case 'lifeagents-wan' e1 e1)"
 eq KR.tailscale-neuer-pin 'up -d --no-deps edge cards;up -d --no-deps tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e1)"
 eq KR.edge-neu-tailscale-neu 'up -d --no-deps edge cards;up -d --no-deps --force-recreate tailscale;' "$(kr_case 'lifeagents-tailscale' e1 e2)"
@@ -2377,10 +2187,6 @@ eq KR.ohne-tailscale-kein-tailscale 'up -d --no-deps edge cards;' "$(kr_case '' 
 # Der spaete Installer-Haken ruft die Erneuerung bei jedem Weg nach aussen (auch ohne FritzBox).
 kr_conv() ( rt_stack_refresh() { echo refresh; }; reach_edge_public_write() { return 1; }; reach_mode() { printf tunnel; }; reach_converge 2>/dev/null )
 eq KR.converge-erneuert refresh "$(kr_conv)"
-# Das KI-Gateway gehört nicht mehr dazu: Der Lauf fragt es nicht, wartet nicht und warnt nicht, auch wenn die Prüfung noch geladen ist.
-kr_gw() ( rt_stack_refresh() { :; }; reach_edge_public_write() { return 1; }; reach_mode() { printf tunnel; }
-          _wait_llm_gateway_health() { echo gefragt; return 1; }; warn() { echo "warn $*"; }; reach_converge 2>/dev/null )
-eq KR.gateway-nicht-gefragt '' "$(kr_gw)"
 kr_rand() ( rt_stack_refresh() { return 1; }; reach_edge_public_write() { return 1; }; reach_mode() { printf tunnel; }; warn() { echo "warn $*"; }; reach_converge 2>/dev/null | grep -oi 'gateway\|es läuft der vorherige' )
 eq KR.rand-scheitert-nennt-kein-gateway 'es läuft der vorherige' "$(kr_rand)"
 
@@ -2490,8 +2296,8 @@ rb_text() (   # rb_text -> Meldung, wenn das vorherige Programm-Paket nicht ladb
 eq RB.programm-paket-nicht-ladbar-text "Die vorherige Version ließ sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Rückweg abgebrochen, es wurde nichts geändert. Beides prüfen, dann 'lifeagents rollback' erneut starten." "$(rb_text)"
 
 # ---------------------------------------------------------------------------- KU: gescheitertes Update ohne master-Wechsel
-# Starb oder scheiterte ein Lauf nach upgrade_prepare, koennen n8n und der Dienst kern stehen: Solange der Merkzettel liegt, startet sie der
-# Minuten-Lauf, wer immer sie stehen liess (der Merkzettel bleibt, das naechste Update setzt fort).
+# Starb oder scheiterte ein Lauf nach upgrade_prepare, kann der Dienst kern stehen: Solange der Merkzettel liegt, startet ihn der
+# Minuten-Lauf, wer immer ihn stehen liess (der Merkzettel bleibt, das naechste Update setzt fort).
 ku_case() (   # ku_case <merkzettel 0|1> <laufende dienste> [pause|sperre|ohne-env] -> gestartete Dienste
   local d="$W/ku"; rm -rf "$d"; mkdir -p "$d/kern"; UPGRADE_MARKER="$d/upgrade.pending"; [ "$1" = 1 ] && : > "$UPGRADE_MARKER"
   RB_NOTE="$d/rollback.pending"; UPDATE_TICK_PAUSE_FILE="$d/pause"; LA_KERN_DIR="$d/kern"; KU_AN=" $2 " KU_ART="${3:-}"
@@ -2503,11 +2309,9 @@ ku_case() (   # ku_case <merkzettel 0|1> <laufende dienste> [pause|sperre|ohne-e
   svc_start() { echo "$*" >> "$d/s"; }
   update_run_requested >/dev/null 2>&1; printf '%s%s' "$(sort "$d/s" 2>/dev/null | tr '\n' ' ')" "$([ ! -e "$d/a" ] || echo gemeldet)"
 )
-eq KU.beide-stehen 'lifeagents-kern n8n gemeldet' "$(ku_case 1 '')"
-eq KU.n8n-steht 'lifeagents-kern n8n gemeldet' "$(ku_case 1 lifeagents-kern)"
-eq KU.dienst-steht 'lifeagents-kern n8n gemeldet' "$(ku_case 1 n8n)"
-eq KU.dienst-nicht-eingerichtet '' "$(ku_case 1 n8n ohne-env)"
-eq KU.beide-laufen '' "$(ku_case 1 'n8n lifeagents-kern')"
+eq KU.dienst-steht 'lifeagents-kern gemeldet' "$(ku_case 1 '')"
+eq KU.dienst-nicht-eingerichtet '' "$(ku_case 1 '' ohne-env)"
+eq KU.dienst-laeuft '' "$(ku_case 1 lifeagents-kern)"
 eq KU.ohne-merkzettel-nichts '' "$(ku_case 0 '')"
 eq KU.pause-nichts '' "$(ku_case 1 '' pause)"
 eq KU.sperre-belegt-nichts '' "$(ku_case 1 '' sperre)"
@@ -2520,7 +2324,7 @@ done; done
 # ---------------------------------------------------------------------------- SH: Frist fuer den Wechsel-Helfer
 # Haengt der Helfer (laeuft, schreibt aber 30 min nichts mehr; Frist wie doctor), haelt er sonst jeden Tick auf "wait" und
 # jeden neuen Auftrag dahinter. Nach der Frist: Helfer anhalten, nach dem eigenen Image entscheiden (wie bei einem
-# gestorbenen Helfer): Ausgang -> zurueckgerollt (Meldung, n8n an), Ziel -> fortsetzen.
+# gestorbenen Helfer): Ausgang -> zurueckgerollt (Meldung, Dienst an), Ziel -> fortsetzen.
 # real-path-test: none (haengender Helfer im echten Verbund nicht nachgestellt; Bericht ob)
 sh_case() (   # sh_case <minuten-seit-letztem-schritt> <eigenes-image> -> "<resolve>|<angehalten>"
   rm -rf "$SWAP_DIR"; mkdir -p "$SWAP_DIR"
@@ -2719,12 +2523,10 @@ eq RS.provision-bricht-vor-jeder-aenderung-ab '1|master_image|false|0|satz' "$(r
 # aber nirgends setzt, bricht die echte Installation mit „unbound variable“ ab (Fund: entfernter Schalter, Abfrage blieb).
 # Statisch, in Sekunden; der echte Weg ist der kalte Verbund-Lauf (genericity compose-stack-cold).
 uv_unset() (
-  # Die Dateien des angehaltenen n8n laedt provision.sh nicht mehr; ihre Vorgaben (N8N_HOME …) setzt dort niemand.
-  local f files=("$ROOT"/provisioning/provision.sh) all used v bare
-  for f in "$ROOT"/provisioning/lib/*.sh; do case "${f##*/}" in install_n8n.sh|n8n_patches.sh|install_llm_gateway.sh|inject_credentials.sh|pkg_teardown.sh|deploy_workflows.sh|wf_publish_order.sh) ;; *) files+=("$f") ;; esac; done
+  local f files=("$ROOT"/provisioning/provision.sh "$ROOT"/provisioning/lib/*.sh) all used v bare
   # Bewusst von aussen gesetzt (Antwort-Datei, Umgebung des Kerns/der Tests) oder kein Shell-Wert: jq-Namen ($ARGS, $ENV in
-  # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns. LIFEAGENTS_LIB und WF_*_FILE liest der Code nur hinter `${…:-}`.
-  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API LIFEAGENTS_LIB WF_INDEX_FILE WF_LIVE_FILE '
+  # jq-Programmen), Deskriptor-Variablen aus `exec {SC_OUT}>` des Kerns. LIFEAGENTS_LIB liest der Code nur hinter `${…:-}`.
+  local allow=' ARGS ENV SC_IN SC_OUT OWNER_FIRST_NAME OWNER_LAST_NAME OWNER_BIRTH_DATE BACKUP_PARENT_DIR LA_PG_IMAGE LA_TS_HOSTNAME LIFEAGENTS_TELEGRAM_API LIFEAGENTS_LIB '
   local builtin=' HOME PATH PWD UID EUID TERM TMPDIR LANG LC_ALL BASH_SOURCE LINENO RANDOM SECONDS USER BASH_SUBSHELL OSTYPE IFS PPID FUNCNAME PIPESTATUS REPLY BASH_REMATCH OPTARG OPTIND BASHPID HOSTNAME SHELL COLUMNS LINES '
   all="$(cat "${files[@]}")"
   used="$(grep -hoE '\$\{?[A-Z][A-Z0-9_]{2,}\}?' "${files[@]}" | grep -v -- '-' | tr -d '${}' | sort -u)"
@@ -2738,7 +2540,6 @@ uv_unset() (
   done
 )
 eq UV.keine-ungesetzte-variable '' "$(uv_unset)"
-eq UV.n8n-dateien-nicht-geladen '' "$(grep -oE '^\. "\$LIB_DIR/(install_n8n|n8n_patches|install_llm_gateway|inject_credentials|pkg_teardown|deploy_workflows|wf_publish_order)\.sh"' "$ROOT/provisioning/provision.sh")"
 
 # BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
 # der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ein nicht lesbarer Stand
@@ -2774,27 +2575,22 @@ eq BL.ledger-unbekannt-bricht-ab '1|failed|db|false|unlesbar|' "$(bl_guard 1 '?'
 eq BL.offenes-update-abfrage-fehler '1|failed|db|true|unlesbar|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 FAIL)"
 eq BL.offenes-update-zu-alt '1|failed|master_image|true|satz|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 'core finance')"
 eq BL.offenes-update-verspricht-nichts 0 "$(grep -c 'läuft weiter' "$W/bl.err")"
-# Der zweite Pflicht-Zwischenschritt: Erst v0.66.0 holt offene Karten und Zeitplaene aus n8n. Aelter, oder ein Vermerk kern-takeover.<paket> liegt
-# noch da: Abbruch vor jeder Aenderung, kein Dienst wird angefasst.
-bl_schritt() (   # bl_schritt <VERSION|-> [vermerk|offen] [baum alt|neu] [stand des Pakets im Vermerk, - = entfernt, FEHLER = nicht lesbar] -> <rc>|<grund>|<changed>|<genannte version>|<docker-aufrufe, die etwas aendern>
-  local d="$W/bls" rc=0; rm -rf "$d"; mkdir -p "$d/lib/provisioning/compose" "$d/state"; cp "$W/nn.${3:-alt}" "$d/lib/provisioning/compose/compose.yml"; : > "$STUB_LOG"
+# Die weiteren Pflicht-Zwischenschritte (LA_STEP_RELEASES): Fehlt einer, bricht das Update vor jeder Aenderung ab und nennt den aeltesten; kein
+# Dienst wird angefasst.
+bl_schritt() (   # bl_schritt <VERSION|-> [offen] -> <rc>|<grund>|<changed>|<genannte version>|<docker-aufrufe, die etwas aendern>
+  local d="$W/bls" rc=0; rm -rf "$d"; mkdir -p "$d/lib" "$d/state"; : > "$STUB_LOG"
   [ "$1" = - ] || echo "$1" > "$d/lib/VERSION"
-  case "${2:-}" in vermerk) echo 1 > "$d/state/kern-takeover.finance" ;; offen) printf 'SWAPPING=1\n' > "$d/state/upgrade.pending" ;; esac
-  BLS_PAKET="${4:-active}" LIFEAGENTS_RESULT_FILE="$d/erg" LIFEAGENTS_LIB="$d/lib" UPGRADE_STATE_DIR="$d/state" UPGRADE_MARKER="$d/state/upgrade.pending" LA_PROJECT=la-x \
-    bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"; schema_baseline_missing() { :; }
-      pg_su_psql() { case "$BLS_PAKET" in FEHLER) return 2 ;; -) echo core ;; *) printf "core\nfinance\n" ;; esac; }; schema_baseline_guard' _ "$ROOT" 2> "$W/bls.err" || rc=$?
+  [ "${2:-}" != offen ] || printf 'SWAPPING=1\n' > "$d/state/upgrade.pending"
+  LIFEAGENTS_RESULT_FILE="$d/erg" LIFEAGENTS_LIB="$d/lib" UPGRADE_STATE_DIR="$d/state" UPGRADE_MARKER="$d/state/upgrade.pending" LA_PROJECT=la-x \
+    bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"; schema_baseline_missing() { :; }; schema_baseline_guard' _ "$ROOT" 2> "$W/bls.err" || rc=$?
   printf '%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$d/erg" reason_code)" "$(read_env_value "$d/erg" changed)" \
     "$(sed -nE 's/.*„docker exec -it la-x-master lifeagents update --version ([^“]+)“.*/\1/p' "$W/bls.err")" "$(grep -cE '\|(up|start|stop|restart|down)\|' "$STUB_LOG")"
 )
-eq BL.schritt-aeltere-haelt-an '1|master_image|false|v0.66.0|0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.65.0) $(bl_schritt v0.64.0)"
-eq BL.schritt-satz 'Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „docker exec -it la-x-master lifeagents update --version v0.66.0“ ein und starte das Update danach erneut.' "$(grep -o 'Das Update wurde.*' "$W/bls.err")"
-eq BL.schritt-fertig-laeuft-durch '0||||0 0||||0 0||||0' "$(bl_schritt v0.66.0-rc.1) $(bl_schritt v0.66.0) $(bl_schritt v0.66.1)"
-eq BL.schritt-vermerk-haelt-an '1|master_image|false|v0.66.0|0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.66.0-rc.1 vermerk) $(bl_schritt v0.66.0 vermerk)"
-eq BL.schritt-vermerk-nie-rueckwaerts '1|master_image|false|v0.66.1|0' "$(bl_schritt v0.66.1 vermerk)"
-# Den Vermerk eines entfernten Pakets raeumt auch der Zwischenschritt nicht weg: Er hielte jedes Update fuer immer an.
-eq BL.schritt-vermerk-entferntes-paket '0||||0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.66.0 vermerk alt -) $(bl_schritt v0.66.0 vermerk alt FEHLER)"
+eq BL.schritt-nennt-den-aeltesten '1|master_image|false|v0.66.0|0 1|master_image|false|v0.66.0|0' "$(bl_schritt v0.65.0) $(bl_schritt v0.64.0)"
+eq BL.schritt-letzte-version-mit-n8n '1|master_image|false|v0.67.0|0 1|master_image|false|v0.67.0|0 1|master_image|false|v0.67.0|0' "$(bl_schritt v0.66.0-rc.1) $(bl_schritt v0.66.0) $(bl_schritt v0.66.1)"
+eq BL.schritt-satz 'Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „docker exec -it la-x-master lifeagents update --version v0.67.0“ ein und starte das Update danach erneut.' "$(grep -o 'Das Update wurde.*' "$W/bls.err")"
+eq BL.schritt-fertig-laeuft-durch '0||||0 0||||0 0||||0' "$(bl_schritt v0.67.0-rc.1) $(bl_schritt v0.67.0) $(bl_schritt v0.68.0)"
 eq BL.schritt-frisch-und-entwickler '0||||0 0||||0' "$(bl_schritt -) $(bl_schritt dev-0123abc)"
-eq BL.schritt-schon-ohne-n8n '0||||0' "$(bl_schritt v0.67.0 vermerk neu)"
 eq BL.schritt-offenes-update '1|master_image|true|v0.66.0|0' "$(bl_schritt v0.65.0 offen)"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
@@ -3025,7 +2821,7 @@ hl_not HL.kein-platzhalter "$HLD$HLE$HLO" '{'
 hl_not HL.verbund-englisch-kein-deutsch "$HLE" 'wartet'
 
 # ---------------------------------------------------------------------------- RH: Rueckweg-Hinweis im Verbund
-# Scheitert n8n nach einem Versionswechsel, druckt upgrade_rollback_hint den Rueckweg. Im Verbund gibt es kein systemctl,
+# Scheitert der Lauf nach einem Versionswechsel, druckt upgrade_rollback_hint den Rueckweg. Im Verbund gibt es kein systemctl,
 # runuser, dropdb oder install.sh: nur der Befehl, der hier laeuft (rollback mit -it, fragt nach), und wo das Protokoll
 # steht. Geht `lifeagents rollback` nicht (kein vorheriges Programm-Paket im Merkzettel), wird er nicht versprochen.
 rh_case() (   # rh_case <from_release> <master-image|-> -> Ausgabe des Hinweises
@@ -3054,20 +2850,13 @@ RHG="$(rh_case v0.9.0 reg.example/master@sha256:dddd)"
 rh_not RH.verbund-alt-ohne-journalctl "$RHG" 'journalctl'
 rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 
-# ---------------------------------------------------------------------------- PD: Korrektur-Ordner der n8n-Korrekturen (Verbund)
-. "$(dirname "${BASH_SOURCE[0]}")/patch_dir_cases.sh"
-
-
 # ---------------------------------------------------------------------------- SU: Linux-Einrichter (setup.sh)
 . "$(dirname "${BASH_SOURCE[0]}")/setup_cases.sh"
 
 # ---------------------------------------------------------------------------- SH: Fallen der Shell (argv, stderr, Sperre, pipefail)
 . "$(dirname "${BASH_SOURCE[0]}")/shell_trap_cases.sh"
 
-# ---------------------------------------------------------------------------- ZL: Zweitlauf ohne Aenderung (Seed-Fingerabdruck, Deploy ohne jq je Datei)
+# ---------------------------------------------------------------------------- ZL: Zweitlauf ohne Aenderung (Seed-Fingerabdruck)
 . "$(dirname "${BASH_SOURCE[0]}")/zweitlauf_cases.sh"
-
-# ---------------------------------------------------------------------------- PO: Veroeffentlichen in Aufruf-Reihenfolge (kein abgelehnter Versuch)
-. "$(dirname "${BASH_SOURCE[0]}")/publish_order_cases.sh"
 
 exit "$fails"

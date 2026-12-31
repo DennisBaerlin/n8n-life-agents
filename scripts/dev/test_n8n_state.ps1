@@ -5,7 +5,7 @@
 # Tier-Skripte lesen sie nur hier. Laeuft kein Verbund, brechen sie ab, statt gegen eine fremde Instanz zu feuern:
 #   . "$PSScriptRoot\dev\test_n8n_state.ps1"; $conn = Get-TestN8nConnection   # @{ Url; ApiKey; Container }
 # Bibliothek, nur dot-sourcen. Funktionsgruppen: Verbindung und Ziel (Get-TestN8nConnection [-AllowMissing -> $null statt Throw],
-#   Get-TestN8nState, Get-TestN8nTarget, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Log (Get-/Clear-MockTelegramRequests); HITL (Get-HitlResumeUrl, Invoke-HitlResume, Get-HitlTelegramSecret); LLM-Gateway und Kosten
+#   Get-TestN8nState, Get-TestN8nTarget, Invoke-TestN8nPsql/-PsqlFile); Attrappen-Log (Get-/Clear-MockTelegramRequests); HITL (Get-HitlResumeUrl, Invoke-HitlResume, Get-HitlTelegramSecret); Kostenschutz und Kosten
 #   (Assert-LlmGatewayUpstream, Get-LlmUsage, Write-LlmCostReport); Fall-Vorbereitung (Initialize-AgentTestState,
 #   Invoke-TestCaseSetup/-Teardown, Set-TestSenderPairing, Set-TestPackageOnboarding); Lauf (Wait-ExecResolvingGates,
 #   Write-CaseAbort); runData (Get-ToolCall, Get-CalledTool, Get-AgentOutput);
@@ -60,14 +60,14 @@ function Get-TestN8nConnection {
 # --- Ziel je Rolle (Zustandsdatei, scripts/lib/n8ntest_state_file.ps1) ---------------------------------------------------
 # Alle Helfer nehmen -Container (= container der Zustandsdatei = <projekt>-master) und loesen daraus die Container des Verbunds auf
 # (Namen aus Get-TestStackNames, Attrappen-Logs als Datei auf dem Rechner).
-# Ziel: Runtime, Master (docker exec fuer curl/Dateien), Postgres, Gateway, Project, MockLogDir.
+# Ziel: Runtime, Master (docker exec fuer curl/Dateien), Postgres, Project, MockLogDir.
 function ConvertTo-TestN8nTarget {
     param([Parameter(Mandatory)]$State)
     $rt = Get-TestN8nRuntime -State $State
     $c = [string]$State.container
     if (-not [string]$State.project) { throw "Zustandsdatei mit runtime=compose ohne 'project' - neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
     $n = Get-TestStackNames ([string]$State.project)
-    return [pscustomobject]@{ Runtime = $rt; Container = $c; Master = $n.Master; Postgres = $n.Postgres; Gateway = "$($n.Project)-gateway"
+    return [pscustomobject]@{ Runtime = $rt; Container = $c; Master = $n.Master; Postgres = $n.Postgres
         Project = $n.Project; MockLogDir = (Join-Path (Get-TestStackLogDir $n.Project) 'mocks') }
 }
 # Get-TestN8nTarget -Container <c> [-State <obj>] -- Ziel fuer genau diesen Container. Nur der master des Zustands ist ein gueltiges
@@ -445,54 +445,15 @@ function Invoke-HitlResume {
 # --- Mock-LLM-Server -----------------------------------------------
 # Der Mock (tests/mock_llm/server.js) laeuft im Container und beantwortet Anthropic-/v1/messages-Calls
 # gescriptet (tool_use/Text) -> deterministisches, gratis Routing/Tool-Path-Testen; jeder andere Pfad -> 404.
-# Aktiviert mit scripts/dev/enable_mock_llm.ps1 (biegt den Upstream des LLM-Gateways — die Anthropic-Credential
-# zeigt fest auf den Gateway — und optional den googlePalmApi-`host` der Transkription auf den Stub um). Jede
+# Aktiviert mit scripts/dev/enable_mock_llm.ps1. Jede
 # Entscheidung wird als JSON-Zeile geloggt (offered/task/decision/markers) —
 # das ist zugleich der Discovery-Kanal fuer die exakten (sanitisierten) Tool-Function-Namen.
 $script:MockLlmLog = '/tmp/mock_llm.jsonl'
 
-# --- LLM-Gateway (provisioning/llm_gateway): Upstream-Waechter + Kosten-Report ---------------------
-# Alle Claude-Aufrufe des Substrats laufen ueber den Gateway-Container (127.0.0.1:8090 im Netz-Namensraum des anchor). Er schreibt
-# je Anfrage eine JSON-Zeile {"ev":"usage",...} (nur Token-Zahlen) in sein Container-Log. Die Suiten merken sich am Start einen
-# Cursor (Docker-Zeitstempel der letzten Zeile, Get-LlmUsageCursorFromLogLines) und lesen am Ende nur die neueren Zeilen
-# -> Kostenuebersicht je Lauf.
-$script:LlmGatewayHealthUrl = 'http://127.0.0.1:8090/__health'
+# --- Kostenschutz + Kosten-Report ------------------------------------------------------------------
 $script:LlmCostLog = '.local\llm_cost_log.jsonl'
 
-# Get-LlmGatewayHealth — /__health des Gateways im Container ({ok, upstream, static_ttl}) oder $null.
-function Get-LlmGatewayHealth {
-    param([string]$Container, $Target)
-    # Im Verbund teilen master und gateway den Netz-Namensraum des anchor: 127.0.0.1:8090 gilt dort wie im einen Container.
-    $target = if ($Target) { $Target } else { Get-TestN8nTarget -Container $Container }
-    $out = & docker exec $target.Master curl -fsS --max-time 3 $script:LlmGatewayHealthUrl 2>$null
-    if ($LASTEXITCODE -ne 0 -or -not $out) { return $null }
-    try { return (($out -join '') | ConvertFrom-Json) } catch { return $null }
-}
-
-# Get-TestLlmGatewayRestartArgs -Target <t> -- docker-Argumente fuer den Gateway-Neustart (docker restart des Gateway-Containers).
-function Get-TestLlmGatewayRestartArgs {
-    param([Parameter(Mandatory)]$Target)
-    return @('restart', $Target.Gateway)
-}
-# Restart-TestLlmGateway -Container <c> -- Gateway neu starten (liest dabei seine Umgebung neu) und warten, bis /__health antwortet.
-function Restart-TestLlmGateway {
-    param([Parameter(Mandatory)][string]$Container, [int]$TimeoutSec = 30)
-    Enter-TestSubstrateLock
-    $target = Get-TestN8nTarget -Container $Container
-    $r = Invoke-Native docker (Get-TestLlmGatewayRestartArgs -Target $target)
-    if ($r.Code -ne 0) {
-        $hint = 'Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset'
-        throw "Neustart des LLM-Gateways fehlgeschlagen ($hint): $($r.Output -join "`n")"
-    }
-    $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    while ((Get-Date) -lt $deadline) {
-        if (Get-LlmGatewayHealth -Target $target) { return }
-        Start-Sleep -Milliseconds 300
-    }
-    throw "LLM-Gateway antwortet nach dem Neustart nicht ($TimeoutSec s, $script:LlmGatewayHealthUrl)."
-}
-
-# Im Verbund liegen die usage-Zeilen im Container-Log des Gateways (docker logs --timestamps). Cursor = groesster Zeitstempel der
+# Nur fuer die bezahlten Laeufer ueber n8n: usage-Zeilen aus dem Log von <projekt>-gateway (docker logs --timestamps). Cursor = groesster Zeitstempel der
 # letzten Zeilen, nicht der der letzten Zeile: stdout und stderr kommen ueber 2>&1 nicht zeitlich geordnet an. Docker schreibt ihn
 # mit fester Laenge (RFC 3339, 9 Nachkommastellen, UTC), darum genuegt der Textvergleich.
 function Get-LlmUsageCursorFromLogLines([object[]]$Lines) {
@@ -521,27 +482,20 @@ function Get-TestGatewayLogLines {
     $a = @('logs', '--timestamps')
     if ($Since) { $a += @('--since', $Since) }
     if ($Tail -gt 0) { $a += @('--tail', [string]$Tail) }
-    $r = Invoke-Native docker ($a + $Target.Gateway)
+    $r = Invoke-Native docker ($a + "$($Target.Project)-gateway")
     if ($r.Code -ne 0) { return @() }
     return $r.Output
 }
 
 # Assert-LlmGatewayUpstream — Schutz vor stillen Kosten bzw. Fake-Paessen: die kostenpflichtigen Suiten verlangen 'real' (sonst antworteten
-# gescriptete Mocks), die Gratis-Tiers 'mock' (sonst kostete der Lauf echte Credits). Geprueft werden der Dienst kern und, solange es laeuft, das Gateway.
+# gescriptete Mocks), die Gratis-Tiers 'mock' (sonst kostete der Lauf echte Credits). Geprueft wird das
+# Modell-Ziel des Dienstes kern.
 function Assert-LlmGatewayUpstream {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][ValidateSet('mock', 'real')][string]$Expect)
-    $target = Get-TestN8nTarget -Container $Container; $to = [ordered]@{}
-    if (Test-TestStackUsesGateway $target.Project) {
-        $h = Get-LlmGatewayHealth -Target $target
-        if (-not $h) { throw "LLM-Gateway antwortet im Verbund nicht ($script:LlmGatewayHealthUrl) — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
-        $to['LLM-Gateway'] = [string]$h.upstream
-    }
-    $to['Dienst kern'] = Get-TestKernModelUrl $target.Master
-    foreach ($k in $to.Keys) {
-        $isMock = Test-TestMockUpstream $to[$k]; $url = if ($to[$k]) { $to[$k] } else { 'keine Angabe' }
-        if ($Expect -eq 'real' -and $isMock) { throw "$k zeigt auf den Mock ($url) — die Suite bekaeme gescriptete Antworten statt echter. Erst (im Owner-Fenster): .\scripts\dev\bootstrap_test_stack.ps1 -RealLlm" }
-        if ($Expect -eq 'mock' -and -not $isMock) { throw "$k zeigt auf die ECHTE API ($url) — der Gratis-Tier wuerde Credits kosten. Erst: .\scripts\dev\enable_mock_llm.ps1" }
-    }
+    $to = Get-TestKernModelUrl (Get-TestN8nTarget -Container $Container).Master
+    $isMock = Test-TestMockUpstream $to; $url = if ($to) { $to } else { 'keine Angabe' }
+    if ($Expect -eq 'real' -and $isMock) { throw "Dienst kern zeigt auf den Mock ($url) — die Suite bekaeme gescriptete Antworten statt echter. Erst (im Owner-Fenster): .\scripts\dev\bootstrap_test_stack.ps1 -RealLlm" }
+    if ($Expect -eq 'mock' -and -not $isMock) { throw "Dienst kern zeigt auf die ECHTE API ($url) — der Gratis-Tier wuerde Credits kosten. Erst: .\scripts\dev\enable_mock_llm.ps1" }
 }
 
 # Get-LlmUsageCursor — aktueller Cursor im Log des Gateway-Containers (Start-Marke eines Laufs) oder $null.
@@ -932,7 +886,7 @@ END `$`$;
 }
 
 # --- Paketfreie Treiber-Helfer: kein Test-Treiber nennt ein Paket -------------------------
-# Route-Agenten = die provides.agents aller Manifeste (dieselbe Lese-+Pruefstelle wie build.ps1:
+# Route-Agenten = die provides.agents aller Manifeste (eine Lese- und Pruefstelle:
 # scripts/build/lib/agent_routing.ps1, 'orchestrator' ausgeschlossen, nach order sortiert).
 # Throw bei Vertrags-Verstoss (wie der Build) oder leerer Liste (eine leere Menge darf nie still "passen").
 function Get-TestRouteAgent {

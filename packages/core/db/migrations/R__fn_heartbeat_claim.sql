@@ -4,7 +4,7 @@
 --   MATERIALIZED CTE. Zaehlt je Signal die beobachtete Zeit seit dem letzten Beat und liefert die jetzt faelligen
 --   Owner-Texte fertig in der Owner-Sprache. Tabellen und Zweck: packages/core/db/core.heartbeats_init.sql.
 --   Beobachtete Zeit: Beitrag b = min(Luecke seit dem letzten Lauf, watch.step_cap_s); eine Luecke > watch.gap_s
---   (Rechner schlief, n8n stand), < 0 (Uhr zurueck) oder der erste Lauf ueberhaupt zaehlt 0. Je Signal
+--   (Rechner schlief, Dienst stand), < 0 (Uhr zurueck) oder der erste Lauf ueberhaupt zaehlt 0. Je Signal
 --   stale := min(stale + b, now - max(beat_at, busy_until)); solange busy_until in der Zukunft liegt 0.
 --   Eine Schleife fuer alles (master des Docker-Verbunds): solange sie faellig oder busy ist oder seit ihrem Alarm nicht
 --   wieder schlug, zaehlen und melden Pruefung und Sicherung nicht (Ursache vor Folge).

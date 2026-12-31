@@ -1,8 +1,7 @@
-// Eingang der Übersicht aus dem Internet: Seite, Köpfe, Schranken und Versand. Sollwerte der Köpfe an n8n gemessen; die Seite ist die, die der
-// Ablauf core.main_app_serve ausliefert. Belegter Port und Beenden: main.test.ts.
+// Eingang der Übersicht aus dem Internet: Seite, Köpfe, Schranken und Versand. Belegter Port und Beenden: main.test.ts.
 import assert from 'node:assert/strict';
-import { createHash, createHmac } from 'node:crypto';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
@@ -97,16 +96,6 @@ const post = (s: Setup, body: string | Buffer | JsonObject, headers?: Record<str
 const jsonOf = (r: Reply): JsonObject => JSON.parse(r.body.toString('utf8')) as JsonObject;
 const fromDb = async (body: string): Promise<JsonObject> => (await admin.one<{ r: JsonObject }>('SELECT core.fn_app_screen($1) AS r', [body]))!.r;
 const codeIn = (r: Reply): unknown => [r.status, jsonOf(r).ok, jsonOf(r).code];
-
-test('Die Seite ist byte-gleich mit der des ausgelieferten Ablaufs; der Renderer steht nur in ui_render.js', () => {
-  const dir = join(REPO, 'packages/core/workflows');
-  const file = readdirSync(dir).find((f) => f.endsWith('-core.main_app_serve.json'))!;
-  const { nodes } = JSON.parse(readFileSync(join(dir, file), 'utf8')) as { nodes: { name: string; parameters: { responseBody?: string } }[] };
-  const shipped = nodes.find((n) => n.name === 'Send page')!.parameters.responseBody!;
-  const sha = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
-  assert.deepEqual([Buffer.byteLength(page), sha(page)], [Buffer.byteLength(shipped), sha(shipped)]);
-  assert.ok(!readFileSync(join(REPO, 'scripts/build/lib/build_helpers.ps1'), 'utf8').includes('function uiRender('));
-});
 
 test('Seite = index.html, darin ui_render.js wörtlich an seiner Stelle', async () => {
   const [html, renderer] = ['index.html', 'ui_render.js'].map((f) => readFileSync(join(PAGE_DIR, f), 'utf8')) as [string, string];

@@ -6,6 +6,8 @@
 --   Checksumme => FALSE (unveraendert, nicht neu fahren); geaenderte Checksumme => TRUE
 --   (Inhalt geaendert -> neu fahren; mutabel, keine Drift-Exception — das ist der bewusste
 --   Gegensatz zum unveraenderlichen versioned-Pfad).
+--   Entferntes bleibt weg: Eine geloeschte R__- oder Init-Datei nimmt nichts aus einer bestehenden Datenbank, das tut nur ein
+--   DROP in einer V__ (Block 8).
 -- Self-contained: BEGIN ... ROLLBACK, kein Residual-State.
 
 BEGIN;
@@ -183,6 +185,25 @@ BEGIN
     END IF;
     PERFORM set_config('lifeagents.package', '', true);
     RAISE NOTICE 'PASS: schema_version Bestands-Backfill (M2: V951->finance:V951, kein Re-Run, idempotent)';
+END $$;
+
+-- 8) Entfernte Teile stehen nach dem Einspielen nicht mehr in der Datenbank, unter keiner Signatur.
+DO $$
+DECLARE v_left text;
+BEGIN
+    SELECT string_agg(o, ', ' ORDER BY o) INTO v_left FROM (
+        SELECT p.oid::regprocedure::text AS o FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname IN ('agent', 'core')
+           AND p.proname IN ('fn_record_ingress_message', 'fn_claim_ingress_burst', 'fn_expire_n8n_cards', 'fn_kern_alarm_note',
+                             'fn_set_router_memory_signal', 'fn_replace_memory_reply', 'fn_get_hitl_card_choice', 'fn_chat_memory_cleanup')
+        UNION ALL
+        SELECT 'agent.ingress_buffer' WHERE to_regclass('agent.ingress_buffer') IS NOT NULL
+        UNION ALL
+        SELECT 'core.config ' || category || '.' || key FROM core.config WHERE category = 'runtime' AND key = 'alarm_repeat_s') x;
+    IF v_left IS NOT NULL THEN
+        RAISE EXCEPTION 'FAIL: entfernte Teile stehen noch in der Datenbank: %', v_left;
+    END IF;
+    RAISE NOTICE 'PASS: entfernte Teile fehlen';
 END $$;
 
 ROLLBACK;

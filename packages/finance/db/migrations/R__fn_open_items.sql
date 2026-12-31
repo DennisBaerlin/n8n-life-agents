@@ -20,7 +20,7 @@
 --   Ziele-Seite; Fristen, die niemand als erledigt melden kann (Einspruch), sonst stuende der Hinweis wochenlang da.
 --   p: {person_id, chat_id, role, prompts:[{id, kind, payload}], reply_for, news:[Schluessel]}. reply (Text und Knoepfe wie die Erinnerung selbst) traegt nur
 --   der Eintrag reply_for.
---   RUECKGABE: jsonb-Array in der Form von core.fn_open_items. INVOKER unter der Host-Credential.
+--   RUECKGABE: jsonb-Array in der Form von core.fn_open_items. INVOKER unter der Host-Rolle.
 --   Tests: tests/db/finance/test_fn_open_items.sql
 -- ============================================================
 -- Eintrag „neue regelmaessige Buchungen“, als Listen-Frage und einzeln derselbe

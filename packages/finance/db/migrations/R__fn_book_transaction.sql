@@ -21,7 +21,7 @@
 --   bei Buchungsdatum im Startbetrag des Kontos (fn_opening_balance_reason) und {code:'reconciled', reason} bei
 --   Buchungsdatum <= letzter Saldo-Abgleich (fn_reconciled_reason), beide gegen Doppelzaehlung, reason nennt den
 --   naechsten Schritt; {code:'future_date', reason} bei einem Tag nach heute, ausser
---   in_transit = 'true' (INTERN, nie $fromAI: der Kontoauszug legt ein Bein unterwegs auf den Tag nach dem Abgleich); {code:'invalid_date'}.
+--   in_transit = 'true' (INTERN, nie vom Modell: der Kontoauszug legt ein Bein unterwegs auf den Tag nach dem Abgleich); {code:'invalid_date'}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_book_transaction(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$

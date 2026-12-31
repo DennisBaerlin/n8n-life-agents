@@ -20,7 +20,7 @@
 --   Context-Namen binden will, kollidiert beim Seed (ON CONFLICT sichtbar) statt still zu ueberschreiben.
 --
 -- Sicherheit (dyn. SQL im Trigger, CVE-2018-1058): validate_fn ist nur installer-geschrieben (nie
---   $fromAI/User-Input). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner
+--   vom Modell oder aus Nutzer-Eingaben). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner
 --   ohne Injection-Zeichen; der Trigger pinnt search_path=pg_catalog + ruft den voll qualifizierten Namen.
 --
 -- Schema-Wahl "core": cross-cutting System-Infrastruktur (wie core.config / core.package_registry),

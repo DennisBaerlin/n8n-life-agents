@@ -8,7 +8,7 @@
 --   acceptable -> "(can stay deliberately)", accept_via -> "(decided via the <accept_via>)".
 --   Eingaben: p_domain, p_chat_id (Absender; per_user-Plaene lesen dessen Person).
 --   Rueckgabe: text ('' = kein Block). Englische Rahmenzeilen (Modell-Instruktion), Punkte in der Sprache des Absenders.
---   SECURITY INVOKER (Haupt-RW wie der restliche Gespraechskopf).
+--   SECURITY INVOKER (Host-Rolle wie der restliche Gespraechskopf).
 --   Tests: tests/db/core/test_fn_advisor_review_block.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_review_block(p_domain text, p_chat_id text)

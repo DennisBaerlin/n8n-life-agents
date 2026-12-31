@@ -134,7 +134,7 @@ BEGIN
 
   -- ===== (2-audit) HITL-Vorpruef-fns der Tools lesen ohne permission denied =====
   -- tool_book_loan_payment / tool_close_account lesen fn_get_loan_payment_split / fn_get_account_close_blockers
-  -- (inkl. fn_recurring_due_open) VOR der Bestaetigungskarte unter ihrer Tool-Cred finance_rw (Prod-Pfad); finance_ro
+  -- (inkl. fn_recurring_due_open) VOR der Bestaetigungskarte unter der Rolle finance_rw (Prod-Pfad); finance_ro
   -- (Frei-SQL des Agenten) liest sie ebenfalls. Ein Kredit, den es nicht gibt, RAISEt 'not found' NACH dem
   -- Tabellen-Read -> beweist den Lesezugriff; insufficient_privilege waere FAIL.
   DECLARE v_role TEXT; BEGIN
@@ -478,8 +478,7 @@ BEGIN
   RAISE NOTICE 'PASS [finance_rw/estate_rw -> core.fn_resolve_input_dates]';
 
   -- ===== (2a) finance_rw: Modell zur Laufzeit =====
-  -- agent.finance.tool_extract_finance_document laeuft unter finance_rw; sein Knoten 'Load model config' liest
-  -- model.vision_extract ueber core.fn_config_get -> das Fenster muss unter finance_rw greifen und den Wert liefern.
+  -- model.vision_extract ueber core.fn_config_get: das Fenster muss unter finance_rw greifen und den Wert liefern.
   BEGIN
     SET LOCAL ROLE finance_rw;
     v_out := core.fn_config_get('finance', 'model', 'vision_extract');
@@ -523,8 +522,8 @@ BEGIN
   RAISE NOTICE 'PASS [core_ro -> direkter agent.core_contexts + core.config-Read (Erlaubnisliste)]';
 
   -- ===== (3b) core_ro -> agent.fn_resolve_sender =====
-  -- Das HITL-Gate (agent.tool_human_approval) loest den Sender unter core_ro auf (Resolve-Node). Das Gate haengt
-  -- hart davon ab, daher deterministisch verankern statt nur implizit ueber den agent.*-SELECT-Grant +
+  -- core.fn_hitl_texts (Karten-Texte des HITL-Gates) loest den Sender unter core_ro auf. Das Gate haengt
+  -- davon ab, daher deterministisch verankern statt nur implizit ueber den agent.*-SELECT-Grant +
   -- PUBLIC-EXECUTE-Default (sonst faellt jeder numerische Sender ins fail-closed-B0).
   BEGIN
     SET LOCAL ROLE core_ro;
@@ -539,7 +538,7 @@ BEGIN
   RAISE NOTICE 'PASS [core_ro -> agent.fn_resolve_sender (Gate-Resolve-Pfad, found=true)]';
 
   -- ===== (3b1) Router-Flags user_style + daypart: core_ro -> agent.fn_chat_style / core.fn_daypart =====
-  -- 'Resolve sender' laeuft unter core_ro; *_chat_memory steht auf der core_ro-Deny-Liste -> fn_chat_style ist ein
+  -- *_chat_memory steht auf der core_ro-Deny-Liste -> fn_chat_style ist ein
   -- DEFINER-Fenster (Grant am Rollen-Ort util_create_core_ro). Der REVOKE hier bildet die Deny-Liste fuer die vom Test
   -- angelegte Tabelle nach; expressive beweist, dass die fn die Zeilen wirklich liest (kein stiller neutral-Rueckfall).
   IF to_regclass('agent.orchestrator_chat_memory') IS NULL THEN
@@ -585,7 +584,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [core_ro -> core.fn_ui_texts]: {owner} nicht aufgeloest: %', v_out2; END IF;
   RAISE NOTICE 'PASS [core_ro -> core.fn_hitl_texts + fn_ui_texts (Gate-Textpfad)]';
 
-  -- ===== (3b3) Sprach-Picker: core_ro -> core.fn_ui_text + agent.fn_person_lang (core.sub_send_language_picker) =====
+  -- ===== (3b3) Sprach-Picker: core_ro -> core.fn_ui_text + agent.fn_person_lang =====
   BEGIN
     SET LOCAL ROLE core_ro;
     SELECT core.fn_ui_text('core.lang.picker', agent.fn_person_lang(NULL)->>'lang', '{"name":"X"}'::jsonb) INTO v_out;
@@ -598,7 +597,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [core_ro -> Sprach-Picker-Text]: kein Text geliefert'; END IF;
   RAISE NOTICE 'PASS [core_ro -> core.fn_ui_text + agent.fn_person_lang (Picker-Pfad)]';
 
-  -- ===== (3b3b) Persona-Picker: core_ro -> fn_ui_text + fn_ui_texts + fn_person_lang + family-Lesen (core.sub_send_persona_picker) =====
+  -- ===== (3b3b) Persona-Picker: core_ro -> fn_ui_text + fn_ui_texts + fn_person_lang + family-Lesen =====
   BEGIN
     SET LOCAL ROLE core_ro;
     SELECT core.fn_ui_text('core.persona.picker', y.lang)
@@ -697,7 +696,7 @@ BEGIN
   RAISE NOTICE 'PASS [core_ro -> core.fn_onboarding_status (Onboarding-Checkliste lesbar)]';
 
   -- (3c-b) Menue-Fenster je Person sind fuer core_ro gesperrt (REVOKE in util_create_core_ro.sql): dort waehlt das Modell die
-  -- chat_id selbst. Menues, Vermittler und Hilfe lesen mit der Haupt-Credential.
+  -- chat_id selbst. Menues, Orchestrator und Hilfe lesen mit der Host-Rolle.
   FOREACH v_out2 IN ARRAY ARRAY['core.fn_reminders_overview(''777'')', 'core.fn_onboarding_overview(''777'')',
                                 'core.fn_advisor_plan_status(''777'')', 'core.fn_get_next_step(''{"chat_id":"777"}''::jsonb)'] LOOP
     v_out := NULL;
@@ -713,9 +712,8 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'PASS [core_ro -> Menue-Fenster je Person gesperrt]';
 
-  -- (3c-c) core.sub_send_reminders_menu holt seine Texte + das Erinnerungs-Fenster im Schritt 'Read texts' unter core_ro. Genau
-  -- diese Abfrage: core.fn_ui_texts_for ist fuer core_ro nicht freigegeben -> permission denied,
-  -- das Menue zeigte nur rohe Keys (db_test als Superuser sieht es nicht).
+  -- (3c-c) Texte des Menues /reminders + Erinnerungs-Fenster unter core_ro: core.fn_ui_texts ist freigegeben,
+  -- core.fn_ui_texts_for nicht -> permission denied (db_test als Superuser sieht es nicht).
   BEGIN
     SET LOCAL ROLE core_ro;
     SELECT core.fn_ui_texts(agent.fn_person_lang(agent.fn_resolve_sender(777)->>'person_id')->>'lang',
@@ -732,7 +730,7 @@ BEGIN
   RAISE NOTICE 'PASS [core_ro -> /reminders-Texte (fn_ui_texts + Sprach-Kette + general.reminders_from)]';
 
   -- (3c-k) /kosten: core.fn_get_llm_cost_report ist fuer core_ro gesperrt (REVOKE in util_create_core_ro.sql): dort waehlt
-  -- das Modell die chat_id selbst. core.sub_send_cost_report liest mit der Haupt-Credential.
+  -- das Modell die chat_id selbst. Das Menue /kosten liest mit der Host-Rolle.
   v_out := NULL;
   BEGIN
     SET LOCAL ROLE core_ro;
@@ -814,7 +812,7 @@ BEGIN
   IF v_out IS NULL THEN RAISE EXCEPTION 'FAIL [core_ro -> core.fn_get_next_step_example]: kein Text'; END IF;
   RAISE NOTICE 'PASS [core_ro -> core.fn_get_next_step_example (DEFINER-Fenster)]';
 
-  -- ===== (3e-PINS) Router-Flags offener Entwurf: core.fn_advisor_pins laeuft nur unter der Host-Cred (Knoten Interview pin).
+  -- ===== (3e-PINS) Router-Flags offener Entwurf: core.fn_advisor_pins laeuft nur unter der Host-Rolle.
   -- person_id/role kommen vom Aufrufer -> core_ro (freie Abfragen von guide/monitor) und Paket-Rollen werden abgewiesen.
   BEGIN
     SET LOCAL ROLE core_ro;
@@ -872,8 +870,7 @@ BEGIN
   END;
 
   -- ===== (3e2) core_ro -> core.fn_render_welcome(text) + core.help_catalog =====
-  -- Der Orchestrator liest die Owner-Begruessung im /start-Zweig ('Start onboarding read') und die /help-Uebersicht
-  -- ('Load capabilities', core.help_catalog) unter core_ro. REVOKE PUBLIC in der R__, Grant am Rollen-Ort
+  -- Owner-Begruessung (/start) und /help-Uebersicht (core.help_catalog) sind unter core_ro lesbar. REVOKE PUBLIC in der R__, Grant am Rollen-Ort
   -- util_create_core_ro -> ohne ihn stiller permission denied.
   BEGIN
     SET LOCAL ROLE core_ro;
@@ -905,7 +902,7 @@ BEGIN
   END;
 
   -- ===== (3e2b) core_ro -> agent.fn_get_hitl_pending_state(bigint) =====
-  -- Der Orchestrator-Pre-Router ('Card open check') liest die Karte-offen-Sperre unter core_ro. REVOKE PUBLIC in
+  -- Die Karte-offen-Sperre ist unter core_ro lesbar. REVOKE PUBLIC in
   -- der R__, Grant am Rollen-Ort util_create_core_ro; INVOKER liest agent.hitl_pending ueber den agent.*-SELECT.
   INSERT INTO agent.hitl_pending (chat_id, execution_id, expires_at) VALUES (900199, 'role-test', now() + interval '5 minutes');
   BEGIN
@@ -921,7 +918,7 @@ BEGIN
   RAISE NOTICE 'PASS [core_ro -> agent.fn_get_hitl_pending_state (Karte-offen-Sperre lesbar)]';
 
   -- ===== (3e2c) Wiederhol-Sperre: Rolle des Gates -> fn_get_hitl_repeat_blocked + fn_set_hitl_pending_declined =====
-  -- Das Gate laeuft unter der Write-Credential (Laufzeit-Rolle N8N_DB_USER, Grants aus provisioning/lib/apply_schema.sh).
+  -- Das Gate laeuft unter der Host-Rolle (N8N_DB_USER, Grants aus provisioning/lib/apply_schema.sh).
   -- db_test kennt diese Rolle nicht -> hier eine Rolle mit genau diesen Grants; das ROLLBACK am Dateiende nimmt sie wieder weg.
   CREATE ROLE __rp_gate_write NOLOGIN;
   GRANT USAGE ON SCHEMA agent, core TO __rp_gate_write;
@@ -946,7 +943,6 @@ BEGIN
     v_out := agent.fn_open_hitl_card('{"execution_id":"role-card","stage":"owner","approver_uid":"900199","origin_chat_id":"900199","card_chat_id":"900199","choices":["a","d","t"],"ttl_minutes":10,"resume_url":"https://example.com/w"}'::jsonb)->>'token';
     PERFORM agent.fn_set_hitl_card_message(jsonb_build_object('token', v_out, 'messages', '[{"id":1}]'::jsonb));
     PERFORM agent.fn_tap_hitl_card(jsonb_build_object('data', 'hitl:' || v_out || ':a', 'chat_id', '900199', 'chat_type', 'private'));
-    PERFORM agent.fn_get_hitl_card_choice(jsonb_build_object('token', v_out));
     PERFORM agent.fn_get_hitl_card_message(jsonb_build_object('token', v_out));
     v_out := agent.fn_close_hitl_card(jsonb_build_object('token', v_out))->>'outcome';
     PERFORM agent.fn_claim_hitl_unchanged('{"chat_id":"900199","summary":{"title":"x"}}'::jsonb);
@@ -961,7 +957,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [core_ro NEGATIV]: agent.hitl_cards lesbar'; END IF;
   IF has_function_privilege('core_ro', 'agent.fn_claim_hitl_unchanged(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_tap_hitl_card(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_open_hitl_card(jsonb)', 'EXECUTE')
      OR has_function_privilege('core_ro', 'agent.fn_close_hitl_card(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_set_hitl_card_message(jsonb)', 'EXECUTE')
-     OR has_function_privilege('core_ro', 'agent.fn_get_hitl_card_choice(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_get_hitl_card_message(jsonb)', 'EXECUTE') THEN
+     OR has_function_privilege('core_ro', 'agent.fn_get_hitl_card_message(jsonb)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL [core_ro NEGATIV]: Karten-fn ausfuehrbar'; END IF;
   RAISE NOTICE 'PASS [Gate-Rolle -> Karten; core_ro ohne Tabelle und fns]';
   -- ===== (3e3) core_ro -> core.fn_stale_facts_count() =====
@@ -1959,8 +1955,8 @@ BEGIN
   RAISE NOTICE 'PASS [Rollen-Zaun generisch: % Paket-Rollen ohne agent-USAGE / Host-Tabellen / unpublizierte core-fns]', v_n;
 END $$;
 
--- ===== Mini-App (docs/package-contract.md §3.12): der Eingang laeuft nur unter der Host-Credential (Workflow
--- core.main_app_serve). Keine Leserolle darf ihn oder die initData-Pruefung ausfuehren; core.app_secret bleibt allen
+-- ===== Mini-App (docs/package-contract.md §3.12): der Eingang laeuft nur unter der Host-Rolle
+-- (provisioning/kern/src/app.ts). Keine Leserolle darf ihn oder die initData-Pruefung ausfuehren; core.app_secret bleibt allen
 -- Leserollen verwehrt (test_core_app_secret_acl.sql). Zusaetzlich gibt der Eingang einer Frei-SQL-Sitzung nichts. =====
 DO $$
 DECLARE v_role text; v_fn text;
@@ -1983,7 +1979,7 @@ BEGIN
 END $$;
 
 -- ===== Listen im Chat (docs/package-contract.md §3.13): der Verteiler core.fn_list_card laeuft nur unter der
--- Host-Credential (agent.tool_show_list) und nimmt eine chat_id entgegen; keine Leser-/Paket-Rolle darf ihn ausfuehren.
+-- Host-Rolle (agent.tool_show_list) und nimmt eine chat_id entgegen; keine Leser-/Paket-Rolle darf ihn ausfuehren.
 -- Die Listen-fns sind DEFINER-Lesefenster: Lese-Rollen nie (finance_rw bekommt sie per Bulk wie die Bildschirm-fns). =====
 DO $$
 DECLARE v_role text; v_fn text;
@@ -2235,7 +2231,7 @@ END $$;
 
 -- Dauerauftrags-Vorschlaege: tool_reconcile_bank_statement / tool_import_recurring_suggestions stagen unter finance_rw
 -- (Kandidaten, Bekannt-Filter, Name- und Haushalts-Pruefung, Sweep) ohne permission denied. Versand und Knopf laufen wie
--- tool_send_bank_todos / fn_handle_bank_todo_cb unter dem Haupt-Credential (lesen agent.fn_resolve_sender).
+-- tool_send_bank_todos / fn_handle_bank_todo_cb unter der Host-Rolle (lesen agent.fn_resolve_sender).
 DO $$
 DECLARE v_id int; v_r jsonb;
 BEGIN
@@ -2254,7 +2250,7 @@ BEGIN
   RAISE NOTICE 'PASS finance_rw -> fn_import_stage_recurring';
 END $$;
 
--- Nachhol-Gate der Kurs-Crons (cron_refresh_fx_rates / cron_refresh_market_prices): Gate-Knoten laufen unter finance_rw.
+-- Nachhol-Gate der Kurs-Crons (Zeitplan finance.refresh_catchup) laeuft unter finance_rw.
 DO $$
 BEGIN
   SET LOCAL ROLE finance_rw;
@@ -2410,7 +2406,7 @@ EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION 'FAIL [Rollen -> Steuerbescheid]: %', SQLERRM;
 END $$;
 
--- Saldo-Abgleich mit Herkunft unter der Tool-Cred finance_rw: Kartenwert im Read-Knoten (finance.fn_ui_value_origin,
+-- Saldo-Abgleich mit Herkunft unter der Rolle finance_rw: Kartenwert (finance.fn_ui_value_origin,
 -- core.fn_ui_money), Pruefung + Abgleich-Zeile mit value_origin (fn_reconcile_account), Vorschau (fn_reconcile_accounts_preview).
 DO $$
 DECLARE v_a INT; v_res JSONB; v_names JSONB;

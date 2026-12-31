@@ -19,13 +19,13 @@
 --   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?, mode? ('replace': append ersetzt die Bildunterschrift)}, force_reply?, then:'none'|'next'|'continue'|'text', continue?:{agent,
 --   text, as:'message'|'task'}, owner_notice? (Text der answer_fn an den Owner, Registry-Feld wie bei rsug), reply? ({text, buttons} oder ein Array davon: neue Nachrichten an den Tippenden)} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
 --   unknown_prompt, not_yours, outdated, unknown_option, answer_fn_missing, save_failed, error. Nie RAISE (Dispatcher-Vertrag).
---   run {service, args} (aus der answer_fn) = diesen Dienst im Hintergrund starten, seine Antwort kommt als neue Nachricht (core.sub_run_tapped).
+--   run {service, args} (aus der answer_fn) = diesen Dienst im Hintergrund starten, seine Antwort kommt als neue Nachricht (provisioning/kern/src/tapped.ts).
 --   rollout:true (aus der answer_fn) = danach laeuft die Gefuehrte Abfolge, wenn keine weitere Frage kam. Eine Folgefrage legt die
 --   answer_fn als queued-Zeile mit payload.asked_from = id der getippten an; sie geht vor jede andere offene Karte.
 --   Feine Autorisierung (Schreibrecht am Plan) machen die answer_fns ueber die Write-fns, die sie rufen.
 --   Familie: core.fn_prompt_answer_choice(p) = answer_fn der Art choice: der Optionstext laeuft weiter wie eine Nachricht
 --   ({then:'continue', continue:{agent, text, as:'message'}, append 'Gewählt: <Option>' (core.tap.chosen)}).
---   VOLATILE, INVOKER unter der Host-Cred des Dispatchers, search_path gepinnt.
+--   VOLATILE, INVOKER unter der Host-Rolle des Dispatchers, search_path gepinnt.
 --   Tests: tests/db/core/test_chat_prompts.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_answer_chat_prompt(p jsonb)

@@ -8,7 +8,7 @@
 --   Familie: fn_price_gap_items(p jsonb {role, news, reply_for}, p_lang) (READ, STABLE) = die Eintraege dazu fuer finance.fn_open_items_news. Eine Luecke
 --     mit ISIN oder ohne traegt run {service, args}: der Tipp startet die Suche (Dienst finance:search_price). Ein alter Kurs von Hand und ein
 --     fehlender Split brauchen keine Suche, der Tipp sagt, was zu schreiben ist.
---   INVOKER unter der Host-Credential. Tests: tests/db/finance/test_fn_price_gap_morning.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/finance/test_fn_price_gap_morning.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_price_gap_morning(p jsonb)
 RETURNS jsonb

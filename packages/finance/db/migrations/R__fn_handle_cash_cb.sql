@@ -8,7 +8,7 @@
 --   cash:yes -> Bargeld-Konto fuer den Tippenden schon da: Hinweis mit Namen als Zeile unter der Frage (edit.append). Sonst declined
 --               false (das Nein gilt nicht mehr) und eine neue Nachricht (reply) fragt nach dem Bestand nach dem Einkauf (wartet auf
 --               die Antwort); angelegt wird erst ueber tool_create_account (Karte). Der Bar-Einkauf selbst wird nicht nachgebucht.
---   Ohne append zeigt die Frage die Vergangenheitsform des Knopfs (Knopf-Ausgang core.sub_mark_tapped). Doppel-Tipp ist harmlos.
+--   Ohne append zeigt die Frage die Vergangenheitsform des Knopfs (Knopf-Ausgang, core.fn_tap_line). Doppel-Tipp ist harmlos.
 --   p: {data, chat_id, chat_type}. Rueckgabe {ok:true, toast?, edit?:{keep_text, append}, reply?:{text}, owner_notice?} |
 --   {ok:false, reason (not_allowed|unknown|error), toast}. Nie RAISE (EXCEPTION WHEN OTHERS).
 --   Tests: tests/db/finance/test_fn_handle_cash_cb.sql

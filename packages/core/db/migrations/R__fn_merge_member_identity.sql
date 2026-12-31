@@ -72,7 +72,7 @@ BEGIN
 END;
 $$;
 
--- Laeuft ueber die Haupt-Credential (wie die anderen Pairing-fns) -> EXECUTE-REVOKE fuer die Leserollen.
+-- Laeuft ueber die Host-Rolle (wie die anderen Pairing-fns) -> EXECUTE-REVOKE fuer die Leserollen.
 REVOKE ALL ON FUNCTION agent.fn_merge_member_identity(text, bigint, text) FROM public;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN

@@ -50,7 +50,6 @@
   "finance.enum.savings_move.relocate": "Move between reserve accounts (balance stays the same)",
   "finance.enum.savings_move.reassign": "Move the savings goal (no transfer)",
   "finance.label.target_amount_after": "Target amount (to)",
-  "finance.tpl.foreign_currency_amount": "{amount} (foreign currency)",
   "finance.label.from": "From",
   "finance.label.to": "To",
   "finance.label.plan": "Plan",

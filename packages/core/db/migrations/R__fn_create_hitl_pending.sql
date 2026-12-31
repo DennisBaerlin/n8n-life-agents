@@ -1,8 +1,8 @@
 -- ============================================================
 -- fn_create_hitl_pending (Karte-offen-Sperre)
---   Das HITL-Gate ruft sie direkt vor jedem sendAndWait: Zeile (Ursprungs-Chat, execution, own_card) mit
+--   Der Dienst kern (park.ts) ruft sie vor jeder Bestaetigungskarte: Zeile (Ursprungs-Chat, execution_id, own_card) mit
 --   expires_at = now() + ttl. Raeumt vorher abgelaufene Zeilen weg; erneutes Anlegen derselben
---   (chat, execution) setzt die Zeile zurueck (Upsert). Nicht-numerische chat_id (Test-Sentinel) -> keine Zeile.
+--   (chat_id, execution_id) setzt die Zeile zurueck (Upsert). Nicht-numerische chat_id (Test-Sentinel) -> keine Zeile.
 --   own_card (Default true) = die Karte liegt im Ursprungs-Chat; false = Freigabe durch jemand anderen.
 --   Laeuft im Chat eine "Bot denkt nach"-Schleife mit offenem Draft-Fenster (agent.thinking_lease.drafting_until),
 --   wartet sie es ab (<= 1 s) -> kein "Thinking..." nach der Karte.

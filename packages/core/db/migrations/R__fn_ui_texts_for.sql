@@ -8,7 +8,7 @@
 --   (gleiche Regel wie der Renderer). Deckel 500. Fallback der Texte wie core.fn_ui_texts (lang -> en -> Key).
 --   Nie ein RAISE beim Empfaenger: nicht-numerische/ueberlange/unbekannte chat_id oder ein kaputtes Dokument ->
 --   Owner bzw. nur p.keys (fail-open-Gates und Crons haengen daran). Liefert nie eine chat_id/Person.
---   Plain INVOKER (core_ro + Haupt-Credential lesen agent+core direkt; core.fn_hitl_texts baut darauf auf).
+--   Plain INVOKER (core_ro + Host-Rolle lesen agent+core direkt; core.fn_hitl_texts baut darauf auf).
 --   p: {chat_id?, keys?: [text], doc?: jsonb}
 --   Rueckgabe: {lang, locale, language (Eigenname), language_label ("ko (한국어)", Prompt-Label), t:{key:text}}
 --   Tests: tests/db/core/test_fn_ui_texts_for.sql

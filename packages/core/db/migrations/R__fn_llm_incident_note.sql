@@ -1,6 +1,6 @@
 -- ============================================================
 -- core.fn_llm_incident_note (ATOMIC WRITE) — eine Pause der KI melden (Anbieter sperrt oder ist gestoert)
---   Aufrufer: Fehlerausgang des Orchestrator-Agenten (mit Update und Absender) und die Stoerungs-Meldung des Dienstes (ohne),
+--   Aufrufer: der Eingang (provisioning/kern/src/ingress/pause.ts, mit Update und Absender) und die Stoerungs-Meldung (error_notify.ts, ohne),
 --   jeweils mit dem festen Code des Anbieter-Fehlers (provisioning/kern/src/model.ts).
 --   Art aus dem Code: spend_limit -> spend_limit, credit_empty -> credit_empty, auth -> auth, overloaded/upstream_error/
 --   unreachable -> outage; rate_limited/other -> kein Vorfall (der Aufrufer sendet den normalen Hinweis und den Roh-Alarm).
@@ -219,7 +219,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'kind', v_inc.kind, 'incident_id', v_inc.id, 'reply_text', v_reply,
         'reply_buttons', COALESCE(v_btn, '[]'::jsonb), 'owner_card', v_card, 'suppress_alert', true, 'held', v_held,
-        -- dieselben Texte als Sendeliste fuer core.sub_send_messages (Antwort an den Schreiber, Karte an den Owner)
+        -- dieselben Texte als Sendeliste fuer den Dienst (Antwort an den Schreiber, Karte an den Owner)
         'messages', (SELECT COALESCE(jsonb_agg(m), '[]'::jsonb) FROM (
             SELECT jsonb_build_object('chat_id', v_chat::text, 'text', v_reply, 'buttons', COALESCE(v_btn, '[]'::jsonb)) AS m
              WHERE v_reply IS NOT NULL AND v_chat IS NOT NULL

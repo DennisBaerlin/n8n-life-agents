@@ -5,16 +5,16 @@
 --                 ephemeral_1h_input_tokens, cache_read_input_tokens, output_tokens, web_search_requests}, ... ] }
 --   err = fester Code eines Anbieter-Fehlers; unbekannter Code -> err_code NULL (die Zeile zaehlt trotzdem).
 --   Pflicht je Zeile sind id und t; fehlende Zaehler werden 0.
---   Idempotent ueber id (ON CONFLICT DO NOTHING): die Abrufe ueberlappen bewusst um 10 Min (Uhr-Spruenge).
---   Ungueltige Zeilen werden uebersprungen und gezaehlt, nie RAISE: eine kaputte Zeile darf weder den Report noch die
---   anderen Zeilen derselben Seite blockieren. Vorfilter (id-Form, ISO-Zeitstempel, Zaehler ganze Zahlen >= 0, Websuche
+--   Idempotent ueber id (ON CONFLICT DO NOTHING): der Dienst (provisioning/kern/src/usage.ts) wiederholt ein gescheitertes Schreiben mit denselben Zeilen.
+--   Ungueltige Zeilen werden uebersprungen und gezaehlt, nie RAISE: eine kaputte Zeile darf die
+--   anderen Zeilen desselben Aufrufs nicht blockieren. Vorfilter (id-Form, ISO-Zeitstempel, Zaehler ganze Zahlen >= 0, Websuche
 --   hoechstens 9 Stellen), dann je Zeile ein eigener Block, der auch unmoegliche Daten (30. Februar) abfaengt. Zeilen mehr
---   als einen Tag in der Zukunft (Uhr falsch, z. B. vor NTP) werden verworfen. Ungueltiger Workflow-Name -> wf NULL.
---   rows kein Array -> RAISE (Bau-Fehler des Aufrufers; der /kosten-Sub ist fail-open).
+--   als einen Tag in der Zukunft (Uhr falsch, z. B. vor NTP) werden verworfen. Ungueltiger Name in wf -> wf NULL.
+--   rows kein Array -> RAISE (Bau-Fehler des Aufrufers).
 --   RUECKGABE: {ok:true, imported, skipped, after}. skipped = ungueltig/Zukunft (schon vorhandene ids zaehlen nicht).
---   after = 13-stellige Epoch-ms der juengsten Zeile bis jetzt minus 10 Min (Cursor fuer den naechsten
---   Abruf; eine Zukunfts-Zeile kann ihn nie festnageln), NULL bei leerer Tabelle. Ein Aufruf mit rows:[]
---   liefert nur den Cursor.
+--   after = 13-stellige Epoch-ms der juengsten Zeile bis jetzt minus 10 Min (eine
+--   Zukunfts-Zeile zaehlt nicht), NULL bei leerer Tabelle; der Dienst wertet es nicht aus. Ein Aufruf mit rows:[]
+--   liefert nur diesen Wert.
 --   Seiteneffekt: raeumt Zeilen aelter als 13 Monate weg (inline, kein Cron).
 --   Laeuft unter der Host-Rolle (SECURITY INVOKER).
 --   Tests: tests/db/core/test_fn_import_llm_usage.sql

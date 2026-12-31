@@ -9,7 +9,7 @@
 --     fn_morning_notes_due(p_pid) (WRITE): reserviert alles Ungesendete dieser Person fuer heute, eine Sache je Gruppe
 --       [{key: note:<gruppe>:<JJJJMMTT>, latches}]; loescht vor 30 Tagen Gesendetes.
 --     fn_morning_note_item(p_pid, p_key, p_reply) (READ): der Eintrag dazu fuer core.fn_open_items, NULL = keiner fuer diese Person.
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_morning_note.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_morning_note.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_morning_note(p jsonb)
 RETURNS jsonb

@@ -1,8 +1,8 @@
 -- ============================================================
 -- fn_set_hitl_pending_approved (ATOMIC WRITE — Karte endgueltig bestaetigt)
---   Das HITL-Gate agent.tool_human_approval ruft sie nur an seinen Erfolgs-Ausgaengen (Owner-/Co-Freigabe,
---   Info, Self) mit seiner eigenen Execution-id: alle Zeilen dieser Execution (Vier-Augen-Pfad = Mitglieds- und
---   Owner-Zeile) bekommen approved=true. Ablehnung, Timeout oder ein Mitglieds-Tipp mit spaeterer Owner-
+--   Das HITL-Gate (provisioning/kern/src/park.ts) ruft sie erst, wenn jede noetige Bestaetigung vorliegt, unmittelbar vor dem
+--   Schreiben, mit der Kennung der Karte (execution_id): alle Zeilen dieser Kennung (Vier-Augen-Pfad = Mitglieds- und
+--   Owner-Zeile) bekommen approved=true. Ablehnung, Ablauf oder ein Mitglieds-Tipp mit spaeterer Owner-
 --   Ablehnung erreichen sie nie -> approved bleibt NULL. Leser: agent.fn_claim_persona_sticker (Sticker 'top').
 --   Fail-open wie die ganze Sperre: kein RAISE, ein Fehler kostet nur den Sticker.
 --   p: {execution_id}

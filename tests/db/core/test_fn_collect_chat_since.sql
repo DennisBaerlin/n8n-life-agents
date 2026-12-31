@@ -1,17 +1,17 @@
 -- tests/db/core/test_fn_collect_chat_since.sql
 -- core.fn_collect_chat_since(): per-Quelltabelle die NEUEN Owner-Nachrichten seit dem Watermark.
 --   * id > guide_learn_watermark.last_seen_id (per agent_name; allererster Lauf -> 0)
---   * nur message->>'type'='human' (KI-Antworten ignoriert), nicht-leerer content (n8n legt type und content nebeneinander oben ab)
+--   * nur message->>'type'='human' (KI-Antworten ignoriert), nicht-leerer content (type und content liegen nebeneinander oben)
 --   * nur die Session des Owners (Mitglieder + Harness-Sessions raus); Owner nicht gepairt -> nichts
 --   * Quellen = alle agent.*_chat_memory ausser orchestrator (dynamisch, neue Agenten docken an)
 --   * nur Worte des Owners: dieselbe Nachricht steht als human-Zeile derselben Session im Verteiler; feste Auftraege (Knoepfe,
 --     Handoff, Abgabe-Netz) und [Proactive message] fallen weg
 --   * fehlende Watermark = 0 auch in einem laufenden Loop (neue Agent-Tabelle: erstes Gespraech zaehlt;
 --     die einmaligen Startmarken machen core:V023 und V045, nicht die fn); die fn schreibt nichts
--- Self-seedend (minimale n8n-Memory-Tabellen + family mit gepairtem Owner), BEGIN..ROLLBACK.
+-- Self-seedend (minimale Gedaechtnis-Tabellen + family mit gepairtem Owner), BEGIN..ROLLBACK.
 BEGIN;
 
--- n8n legt agent.<agent>_chat_memory zur Laufzeit an -> im hermetischen db_test fehlen sie.
+-- agent.<agent>_chat_memory entsteht erst zur Laufzeit -> im hermetischen db_test fehlen sie.
 CREATE TABLE IF NOT EXISTS agent.finance_chat_memory (id serial PRIMARY KEY, session_id text NOT NULL, message jsonb NOT NULL);
 CREATE TABLE IF NOT EXISTS agent.orchestrator_chat_memory (id serial PRIMARY KEY, session_id text NOT NULL, message jsonb NOT NULL);
 CREATE TABLE IF NOT EXISTS agent.zz_advisor_chat_memory (id serial PRIMARY KEY, session_id text NOT NULL, message jsonb NOT NULL);
@@ -64,7 +64,7 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS collect [laufender Loop: Watermark-Vorschub greift; Quelle ohne Watermark ab 0; read-only]';
 
-  -- ===== Wechsel-Block des Orchestrators (agent.orchestrator.ps1, New-AgentCall) ist kein Owner-Text =====
+  -- ===== Wechsel-Block des Orchestrators (provisioning/kern/src/ingress/net.ts) ist kein Owner-Text =====
   -- Die Nutzer-Zeile eines Spezialisten traegt hinter dem Satz des Owners die Antwort des vorigen Agenten;
   -- gelernt werden darf nur der Satz davor. Besteht die Zeile nur aus dem Block, faellt sie ganz weg.
   DELETE FROM agent.guide_learn_watermark;

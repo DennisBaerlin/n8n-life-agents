@@ -1,7 +1,7 @@
 -- tests/db/finance/test_money_input_contract.sql
 -- Geld-Eingaben je Werkzeug: "200.000" als Text ist 200000, auf der Karte (Probelauf) wie in der Datenbank.
 --   (1) Je Write-fn eines Werkzeugs mit Geldfeld: core.fn_dry_run nennt den gelesenen Wert dort, wo die Karte ihn liest (effective.<Feld>
---       bzw. das genannte Ergebnis-Feld), und der echte Write (Payload || effective, wie New-FnWriteGate) speichert dieselbe Zahl.
+--       bzw. das genannte Ergebnis-Feld), und der echte Write (Payload || effective, wie im Dienst) speichert dieselbe Zahl.
 --       Auch der Write mit dem Rohtext allein speichert sie (Aufrufer ohne Karte).
 --   (2) Unlesbares ("ca. 200") lehnt jede dieser fns ab, nie "nicht genannt" oder ein geratener Wert.
 --   (3) Vollstaendig: jedes Geldfeld, das eine finance-fn ueber die gemeinsamen Leser liest, hat hier eine Zeile (aus pg_proc abgeleitet);
@@ -200,7 +200,7 @@ BEGIN
     PERFORM pg_temp.chk('fn_set_insurance', x.k, jsonb_build_object('insurance_id', ins, 'schedule_unit', 'year', 'schedule_interval', 1, 'debit_account_id', g,
         'effective_from', t + 5), ARRAY[x.k], rpq) FROM unnest(ARRAY['premium_amount', 'annual_premium']) x(k);
 
-    -- die Karte von set_insurance liest die Summe aus fn_insurance_fields (Knoten Preview Rate)
+    -- die Karte von set_insurance liest die Summe aus fn_insurance_fields
     IF (finance.fn_insurance_fields('{"coverage_amount":"200.000"}')->>'coverage_amount')::numeric IS DISTINCT FROM 200000 THEN
         RAISE EXCEPTION 'FAIL [fn_insurance_fields coverage_amount]'; END IF;
 

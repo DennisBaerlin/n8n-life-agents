@@ -17,11 +17,11 @@
 --     * kein/unaufgeloester chat_id -> leere Menge (fail-closed, kein Owner-Fallback).
 --     * Aufruf aus einer Frei-SQL-Sitzung (core.fn_is_free_sql_session: Login-Rolle *_ro) -> leere Menge: dort waere
 --       die chat_id LLM-gesteuert. Der career_advisor liest seinen Plan ueber das gebundene read_plan-Werkzeug unter
---       der Haupt-Credential ("strikt privat").
+--       der Host-Rolle ("strikt privat").
 --
 --   Paketgrenze (core.fn_session_package): eine Paket-Rolle (<pkg>_ro/_rw) liest nur Domains, deren Berater-Zeile
 --   (core.advisors.package) ihr eigenes Paket nennt; fremde Domain oder Domain ohne Berater-Zeile -> leere Menge.
---   Haupt-Credential, core_* und Superuser sehen alle Domains.
+--   Host-Rolle, core_* und Superuser sehen alle Domains.
 --
 --   Rueckgabe: Tabelle (domain, plan_name, status, version, interview_state, plan_md, updated_at) mit den operativ
 --   relevanten Zeilen (draft + active), keine superseded-Historie. interview_state kommt gerendert: ein Abschnitt

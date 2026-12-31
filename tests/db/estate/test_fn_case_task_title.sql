@@ -20,7 +20,7 @@ BEGIN
 
   v_r := estate.fn_case_task_title_parts(v_task);
   IF v_r->>'title_key' IS DISTINCT FROM v_key OR v_r->>'title' IS NULL THEN RAISE EXCEPTION 'FAIL [parts Vorlage]: %', v_r; END IF;
-  -- Rollen-Perspektive: der Cron agent.estate.cron_remind_case_tasks ruft die Bausteine unter estate_rw.
+  -- Rollen-Perspektive: der Zeitplan estate.remind_case_tasks ruft die Bausteine unter estate_rw.
   SET LOCAL ROLE estate_rw;
   v_r := estate.fn_case_task_title_parts(v_task);
   RESET ROLE;

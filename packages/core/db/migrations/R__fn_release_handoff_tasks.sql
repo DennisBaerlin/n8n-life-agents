@@ -3,7 +3,7 @@
 --   p: { task_ids: [int, ...] } (die task_ids aus core.fn_handle_handoff_cb; fehlend/ungueltig -> released 0). working -> open; claimed_at
 --   bleibt als Provenienz der Runde (core.fn_handoff_position zaehlt "k von n" stabil weiter, auch nach "ueberspringen"); andere
 --   Zustaende bleiben (eine schon erledigte Aufgabe wird nie wieder offen). Rueckgabe {ok:true, released}.
---   Aufgerufen vom Orchestrator (Host-Cred) im Fehler-Ausgang von 'Run handoff <domain>'.
+--   Aufgerufen vom Dienst (Host-Rolle), wenn der Lauf hinter [Jetzt eintragen] nicht startet oder scheitert.
 --   Tests: tests/db/core/test_fn_handoff_tasks.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_release_handoff_tasks(p jsonb)

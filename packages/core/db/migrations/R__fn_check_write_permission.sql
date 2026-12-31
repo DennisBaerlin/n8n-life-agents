@@ -20,7 +20,7 @@
 --     numerisch aber found=false (nicht in family, anomal/Bootstrap) -> NULL (erlaubt). Diese Faelle laufen
 --     vor der Stufen-Pruefung durch, auch own_user_only ist hier fail-open. Die echte Absicherung
 --     unaufgeloester Sender bei per_user leisten die Aufrufer: person_id kommt aus fn_resolve_sender
---     (nie $fromAI), unaufgeloest -> {ok:false} vor diesem Aufruf.
+--     (nie vom Modell), unaufgeloest -> {ok:false} vor diesem Aufruf.
 --
 --   search_path nicht gepinnt: Paritaet zu fn_sender_is_member / fn_resolve_sender (keines pinnt; fahren auf
 --     dem Rollen-Default). Alle internen Aufrufe sind schema-qualifiziert (agent.fn_*) -> CVE-2018-1058-sicher.

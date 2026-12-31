@@ -2,10 +2,10 @@
 -- agent.fn_chat_style (grober Schreibstil eines Chats, read-only)
 --   Stufe aus den letzten 20 Nutzer-Nachrichten an den Router (agent.orchestrator_chat_memory, type 'human'), vorher
 --   ohne [attachment ...]-Marker und /befehle; leere Reste zaehlen nicht. Konsumenten: Router-Flag user_style
---   (Orchestrator 'Resolve sender', Emoji-Spiegeln).
+--   (Emoji-Spiegeln).
 --   Regeln (Konstanten unten): < 5 Nachrichten -> neutral; >= 30 % mit Emoji -> expressive; kein Emoji und
 --   Durchschnitt <= 25 Zeichen -> terse; sonst neutral. Emoji = Codepoints U+1F300-1FAFF und U+2600-27BF.
---   SECURITY DEFINER: 'Resolve sender' laeuft unter core_ro, und *_chat_memory steht auf der core_ro-Deny-Liste
+--   SECURITY DEFINER: *_chat_memory steht auf der core_ro-Deny-Liste
 --   (util_create_core_ro.sql) -> nur die Stufe verlaesst das Fenster, nie ein Wortlaut. Tabelle fehlt (frische DB,
 --   sie entsteht beim ersten Gebrauch), NULL-Chat oder jeder Fehler -> 'neutral' (nie RAISE: der Aufrufer ist die
 --   Absender-Aufloesung).

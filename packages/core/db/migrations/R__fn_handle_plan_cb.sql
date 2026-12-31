@@ -1,9 +1,9 @@
 -- ============================================================
 -- core.fn_handle_plan_cb(p) — Registry-Handler des Callback-Prefix 'plan' (member_permeable)
---   Der Knopf des Onboarding-Plan-Schritts (plan:<domain>, aus core.sub_send_onboarding_menu: Fertig-Karte, Bereichs-
---   ansicht, Uebersicht). Owner und Mitglied kommen beide ueber core.fn_dispatch_callback hierher (kein hartkodierter
---   'Callback action'-Arm). Bei Erfolg {ok:true, route:'plan', domain} -> der Orchestrator ('Plan route?') startet den
---   advisor_agent der Domaene mit festem Auftrag; sonst {ok:false, reason, toast} -> 'Answer dispatched cb'.
+--   Der Knopf des Onboarding-Plan-Schritts (plan:<domain>, aus ingress/menus/onboarding.ts: Fertig-Karte, Bereichs-
+--   ansicht, Uebersicht). Owner und Mitglied kommen beide ueber core.fn_dispatch_callback hierher (kein fester
+--   Owner-Weg). Bei Erfolg {ok:true, route:'plan', domain} -> der Dienst (ingress/callbacks/plan.ts) startet den
+--   advisor_agent der Domaene mit festem Auftrag; sonst {ok:false, reason, toast} -> der Dienst zeigt den Toast.
 --   p: { data:'plan:<domain>', chat_id (from.id), chat_type }.
 --   Regeln (Entscheid allein aus core.fn_advisor_plan_status = die eine Adresse):
 --     * nur Privatchat (die Agent-Identitaet message.chat.id muss der Tapper sein);
@@ -38,7 +38,7 @@
 --     task_id, kind, text, section_key, topic, plan_text (Inhalt des Themas im aktiven Plan, ohne passendes Thema alle Themen des
 --     Abschnitts, ohne Themen der Abschnittstext; hoechstens 600 Zeichen, NULL nur ohne Abschnitt im Plan); hoechstens 20; fuer den Auftrag "Eintrag pruefen".
 --   Nie RAISE (Dispatcher-Vertrag). Toasts aus dem Textkatalog in der Sprache des Tippenden (agent.fn_person_lang).
---   SECURITY INVOKER (laeuft unter der Host-Cred des Dispatchers; die Plan-Status-fn ist DEFINER), search_path gepinnt.
+--   SECURITY INVOKER (laeuft unter der Host-Rolle des Dispatchers; die Plan-Status-fn ist DEFINER), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_handle_plan_cb.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_handle_plan_cb(p jsonb)

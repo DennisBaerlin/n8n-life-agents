@@ -36,7 +36,7 @@
 --     'continue' mit festem Auftrag an den Berater (Phase change: die eine Frage ueber tool_publish_plan, kein weiterer Teil).
 --   Familie: agent.fn_prompt_save_failed(p_id, p_lang, p_task) -> Antwort einer answer_fn, deren Speichern abgelehnt wurde: die Zeile ist
 --     superseded, der Tippende bekommt einen Hinweis, ihr Berater den Auftrag p_task (Grund und was zu korrigieren ist).
---   VOLATILE, INVOKER (Host-Cred des Werkzeugs bzw. des Dispatchers), search_path gepinnt.
+--   VOLATILE, INVOKER (Host-Rolle des Werkzeugs bzw. des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_propose_topics.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_advisor_propose_topics(p jsonb)

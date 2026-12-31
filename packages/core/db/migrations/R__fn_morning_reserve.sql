@@ -3,7 +3,7 @@
 --   core.fn_should_notify mit der Frist general.morning_retry_minutes: core.fn_morning_done schreibt den Merker nach dem Senden fest oder
 --   gibt ihn zurueck; stirbt der Lauf dazwischen, meldet ihn der erste Lauf nach der Frist neu.
 --   RUECKGABE: true = jetzt melden, false = schon gemeldet oder gerade unterwegs.
---   INVOKER (Aufrufer: Host-Credential). Tests: tests/db/core/test_fn_morning_claim.sql, tests/db/core/test_fn_nudge_stage.sql
+--   INVOKER (Aufrufer: Host-Rolle). Tests: tests/db/core/test_fn_morning_claim.sql, tests/db/core/test_fn_nudge_stage.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_morning_reserve(p_source text, p_key text)
 RETURNS boolean

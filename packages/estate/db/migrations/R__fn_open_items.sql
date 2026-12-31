@@ -7,7 +7,7 @@
 --   (core.fn_advisor_hint_open, nur Owner, Schalter review_register).
 --   p: {person_id, chat_id, role, prompts, reply_for, news}. reply (Wortlaut und est:-Knoepfe des Reminders, dringendste Aufgabe zuerst) nur
 --   bei reply_for = case_tasks.
---   RUECKGABE: jsonb-Array in der Form von core.fn_open_items. INVOKER unter der Host-Credential.
+--   RUECKGABE: jsonb-Array in der Form von core.fn_open_items. INVOKER unter der Host-Rolle.
 --   Tests: tests/db/estate/test_fn_open_items.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION estate.fn_open_items(p jsonb)

@@ -64,7 +64,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [5 finance-Absenz-Zeile fehlt / Crash]: %', v_txt; END IF;
   RAISE NOTICE 'PASS [5] finance-Absenz graceful (kein Crash, sichtbare Zeile)';
 
-  -- ---------- TEST 6: mask_sensitive='' (LLM-Weglassung -> 4-arg-$fromAI-Default) -> kein Cast-Crash ----------
+  -- ---------- TEST 6: mask_sensitive='' (zaehlt wie weggelassen) -> kein Cast-Crash ----------
   v_txt := estate.fn_render_emergency_binder(jsonb_build_object('chat_id','111', 'mask_sensitive', ''));
   IF v_txt IS NULL OR v_txt NOT LIKE '%12345678901%' THEN
     RAISE EXCEPTION 'FAIL [6 mask_sensitive='''' crasht/maskiert statt Default false]: %', left(COALESCE(v_txt,'NULL'),80); END IF;

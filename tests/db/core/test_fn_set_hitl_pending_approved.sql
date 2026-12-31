@@ -1,7 +1,7 @@
 -- tests/db/core/test_fn_set_hitl_pending_approved.sql
--- agent.fn_set_hitl_pending_approved(p): das Gate markiert an seinen Erfolgs-Ausgaengen ALLE Zeilen seiner
---   Execution als endgueltig bestaetigt (Vier-Augen: Mitglieds- und Owner-Zeile derselben Gate-Execution).
---   * andere Executions bleiben unberuehrt; Default der Spalte = NULL (nicht bestaetigt)
+-- agent.fn_set_hitl_pending_approved(p): das Gate markiert nach der letzten Bestaetigung alle Zeilen seiner
+--   execution_id als endgueltig bestaetigt (Vier-Augen: Mitglieds- und Owner-Zeile derselben execution_id).
+--   * andere bleiben unberuehrt; Default der Spalte = NULL (nicht bestaetigt)
 --   * leere/fehlende execution_id -> {ok:false}, kein Write
 BEGIN;
 

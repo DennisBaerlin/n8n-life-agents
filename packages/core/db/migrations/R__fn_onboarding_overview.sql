@@ -1,9 +1,9 @@
 -- ============================================================
 -- fn_onboarding_overview (READ)
---   Das DB-getriebene Menue-Modell, Schnittstelle fuer core.sub_send_onboarding_menu. Eingabe: p_chat_id text
+--   Das DB-getriebene Menue-Modell, Schnittstelle fuer provisioning/kern/src/ingress/menus/onboarding.ts. Eingabe: p_chat_id text
 --   (optional; per_user-Pakete wie career sind person-gefaechert, ohne chat_id = alle per_user-Sektionen 'unknown').
 --   Liefert in einem Aufruf das vollstaendige Onboarding-Menue ueber den Core-Haushalt und alle aktiven Pakete;
---   der Menue-Builder braucht keine build-time-Sektions-Liste und kein Paket-Literal.
+--   das Menue braucht keine Sektions-Liste im Code und kein Paket-Literal.
 --
 --   RUECKGABE jsonb: { ok:true, sections:[ {package, key, label, status, ord, per_user, changed_at, for_roles}, ... ], viewer_role, active_packages }
 --     for_roles = Rollen, fuer die der Abschnitt gilt (Spalte <pkg>.onboarding_state.for_roles, aus sections.json geseedet);
@@ -13,15 +13,15 @@
 --     von core.fn_onboarding_nudges_due; das Menue ignoriert das Feld.
 --     per_user = core.fn_package_is_per_user(package) (core: false); viewer_role = Rolle des Tappers aus
 --     fn_resolve_sender(p_chat_id) (NULL = unaufgeloest) -> das Menue zeigt Mitgliedern nur persoenliche Bereiche als offen.
---     Eine flache Liste: der Build-menu-JS-Node liest daraus nur den Status, gekeyt auf '<package>:<key>';
---     die Anzeige-Reihenfolge legt der Menue-Build fest (abgeleitete Abhaengigkeits-Reihenfolge, nicht diese fn). Sortierung:
+--     Eine flache Liste;
+--     die Anzeige-Reihenfolge legt das Menue fest (abgeleitete Abhaengigkeits-Reihenfolge, nicht diese fn). Sortierung:
 --       (a) Core-Haushalt zuerst (package='core', keine package_registry-Zeile, explizit vorangestellt),
 --       (b) dann die aktiven Pakete alphabetisch (ORDER BY package, Parität fn_onboarding_pending_packages),
 --       (c) je Paket nach ord.
 --     status = 'unknown'|'completed'|'skipped' (Tri-State der <pkg>.onboarding_state-Zeile, 1:1).
 --
 --   D10 / Auth: SECURITY DEFINER (owned by postgres, der SELECT auf agent + jedes Paket-Schema hat) =
---   das publizierte Menue-Lesefenster. Gerufen nur mit der Haupt-Credential (Menue-Sub, core.fn_get_next_step,
+--   das publizierte Menue-Lesefenster. Gerufen nur mit der Host-Rolle (Menue, core.fn_get_next_step,
 --   Crons); core_ro ist gesperrt (packages/core/db/util/util_create_core_ro.sql), weil die Person an der uebergebenen
 --   chat_id haengt. Die Paket-Rollen lesen core.fn_onboarding_status.
 --   search_path auf pg_catalog gepinnt, alle Refs voll-qualifiziert (CVE-2018-1058). Das Suffix
@@ -112,7 +112,7 @@ BEGIN
         v_sections := v_sections || v_pkg_secs;   -- leeres onboarding_state -> '[]' -> kein Beitrag, kein Fehler
     END LOOP;
 
-    -- active_packages (≠core, sortiert) -> der Menue-Builder beschriftet build-time-Knoepfe
+    -- active_packages (≠core, sortiert) -> das Menue beschriftet die Knoepfe
     -- nicht aktiver Pakete ("nicht installiert"); gleiche Registry-Quelle wie die Paket-Schleife oben.
     -- viewer_role = Rolle des Tappers (owner/partner/child/...; NULL = unaufgeloest/ohne chat_id) -> das Menue zeigt
     -- Mitgliedern nur ihre persoenlichen Bereiche als 'fuer dich offen' (per_user je Sektion, gleiche Regel wie der Handler).

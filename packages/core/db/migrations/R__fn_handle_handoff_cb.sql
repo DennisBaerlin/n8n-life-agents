@@ -18,12 +18,12 @@
 --       alte aus dem Register und der Knopf legt keine zweite an).
 --     * handoff:<domain>:<max_task_id>:text = Knopf [Als Text zeigen] unter dem Bild der Eintrags-Liste: lesend, beansprucht nichts (nach dem Aufruf
 --       steht jede Aufgabe wie vorher), darum darf auch ein Mitglied ohne Schreibrecht ihn tippen (nur Privatchat). Erfolg {ok:true,
---       route:'handoff_text', domain, max_task_id} (nie route 'handoff'): der Orchestrator ('Handoff text route?') sendet die Text-Fassung samt Knopf
+--       route:'handoff_text', domain, max_task_id} (nie route 'handoff'): der Dienst (ingress/callbacks/routes.ts) sendet die Text-Fassung samt Knopf
 --       [Jetzt eintragen] neu, der Handler sendet nichts.
---   Erfolg {ok:true, route:'handoff', domain, task_ids:[...], tasks:[{id, kind, payload, text, why, wanted, rest}]} -> der Orchestrator
---   ('Handoff route?') startet den handoff_agent der Domain mit festem Auftrag; Dispatch-Fehler -> der Orchestrator gibt
+--   Erfolg {ok:true, route:'handoff', domain, task_ids:[...], tasks:[{id, kind, payload, text, why, wanted, rest}]} -> der Dienst
+--   (ingress/callbacks/handoff.ts) startet den handoff_agent der Domain mit festem Auftrag; scheitert der Start, gibt er
 --   die Claims mit core.fn_release_handoff_tasks frei. Sonst {ok:false, reason, toast}. Nie RAISE (Dispatcher-Vertrag).
---   VOLATILE (Claim), SECURITY INVOKER unter der Host-Cred des Dispatchers. Toasts in der Sprache des Tippenden.
+--   VOLATILE (Claim), SECURITY INVOKER unter der Host-Rolle des Dispatchers. Toasts in der Sprache des Tippenden.
 --   Tests: tests/db/core/test_fn_handoff_tasks.sql, tests/db/core/test_fn_handoff_register.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_handle_handoff_cb(p jsonb)

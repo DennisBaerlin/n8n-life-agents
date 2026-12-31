@@ -14,7 +14,7 @@
 --     Latch-Schicht darf keine Knopf-Flut ausloesen).
 --   Bewusst hingenommen: zwei fast gleichzeitige Gruesse lesen beide offer=true, der zweite Claim verliert -> sein Satz
 --     geht ohne Knopf raus.
---   SECURITY DEFINER (schreibt core.notification_state), search_path gepinnt; Aufrufer: Orchestrator unter der Host-Cred.
+--   SECURITY DEFINER (schreibt core.notification_state), search_path gepinnt; Aufrufer: Orchestrator unter der Host-Rolle.
 --   Tests: tests/db/core/test_fn_claim_next_step_offer.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_claim_next_step_offer(p jsonb)

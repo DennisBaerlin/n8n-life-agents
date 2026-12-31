@@ -6,10 +6,10 @@
 --   * zweite Karte im selben Chat = zweite Zeile (mehrere Karten koennen gleichzeitig offen sein); Upsert je execution
 --   * own_card=false (Freigabe durch jemand anderen) -> state 'other'; eine eigene Karte hat Vorrang ('own')
 --   * released: nur die eigene execution, Sperre bleibt bis zur Gnadenfrist (Kette antwortet noch); grace 0 = sofort frei
---   * delete (Orchestrator nach seiner Antwort) loescht nur freigegebene Zeilen des Chats, nie offene Karten
+--   * delete (der Dienst nach der Antwort) loescht nur freigegebene Zeilen des Chats, nie offene Karten
 --   * abgelaufene Zeile zaehlt nicht (expires_at ist die Wahrheit); create raeumt Abgelaufene weg
 --   * nicht-numerische chat_id (Test-Sentinel) -> {ok:false}, keine Zeile; fehlende Pflichtfelder (Bau-Fehler) -> RAISE
---   * leere execution_id beim Freigeben (Error-Trigger ohne execution) -> no-op statt RAISE; state(NULL) -> NULL
+--   * leere execution_id beim Freigeben (keine Karte) -> no-op statt RAISE; state(NULL) -> NULL
 -- BEGIN...ROLLBACK -> kein Residual-State.
 BEGIN;
 
@@ -127,7 +127,7 @@ END $$;
 
 -- Wiederhol-Sperre nach Abbrechen/Ablauf (agent.fn_set_hitl_pending_declined / fn_get_hitl_repeat_blocked / fn_hitl_repeat_key):
 --   * Treffer nur bei gleichem Schluessel, gleichem Chat und nicht abgelaufener Zeile; repeat_key geht vor dem Hash
---   * alle Zeilen der Execution werden markiert, fremde bleiben; Bestaetigen setzt keinen Schluessel
+--   * alle Zeilen der execution_id werden markiert, fremde bleiben; Bestaetigen setzt keinen Schluessel
 --   * fehlendes Summary ergibt keinen Schluessel (kein md5(NULL)-Treffer); nicht-numerische chat_id sperrt nie
 --   * nach fn_delete_hitl_pending kein Treffer, deren Rueckgabe bleibt unveraendert
 DO $$
@@ -189,7 +189,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL blocked [anderer repeat_key gesperrt]'; END IF;
   RAISE NOTICE 'PASS blocked [repeat_key geht vor dem Hash]';
 
-  -- ---------- alle Zeilen der Execution, fremde unberuehrt; Bestaetigen setzt nichts ----------
+  -- ---------- alle Zeilen der execution_id, fremde unberuehrt; Bestaetigen setzt nichts ----------
   INSERT INTO agent.hitl_pending (chat_id, execution_id, expires_at) VALUES
     (900203, 'r3', now() + interval '5 minutes'), (900204, 'r3', now() + interval '5 minutes'),
     (900205, 'r4', now() + interval '5 minutes');

@@ -21,8 +21,8 @@
 --   alle Refs voll-qualifiziert (CVE-2018-1058). Das Suffix '.onboarding_state' ist ein Literal (nie ein
 --   2. %I-Param) + Name-Regex + to_regclass-Guard -> die Leseoberflaeche ist strukturell auf
 --   *.onboarding_state-Fortschrittstabellen begrenzt (nur Flags section_key/status/label/ord, keine PII/
---   Finanzdaten), nie eine beliebige Tabelle (Cybertec "Abusing SECURITY DEFINER"). p_package ist immer ein
---   build-time-konstanter Paketschluessel (nie $fromAI/LLM).
+--   Finanzdaten), nie eine beliebige Tabelle (Cybertec "Abusing SECURITY DEFINER"). p_package steht immer
+--   fest im Code (nie vom Modell).
 --   Konvention statt Registry: <pkg>.onboarding_state ist aus dem Paketschluessel
 --   ableitbar -> kein Registry-Eintrag ("ein Fakt, eine Adresse"). Registry-Upgrade (core.onboarding_packages)
 --   erst, sobald ein Paket-Statustable nicht mehr <pkg>.onboarding_state heisst.

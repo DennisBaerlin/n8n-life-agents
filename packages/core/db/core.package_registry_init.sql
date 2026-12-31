@@ -5,8 +5,8 @@
 -- Zweck: Die DB-Wahrheit der paketbasierten Core/Package-Architektur.
 --   Pakete (Fach-Domaenen wie 'finance')
 --   werden ueber die CLI installiert/aktiviert/deaktiviert/deinstalliert; ihr
---   Lebenszyklus-Status lebt hier — der Orchestrator-Deploy materialisiert die
---   Routen aus `status='active'`, der Runtime-Pre-Router kappt deaktivierte.
+--   Lebenszyklus-Status lebt hier — vor jedem Paket-Agenten fragt der Dienst ihn
+--   ab (core.fn_package_status): nur ein aktives Paket antwortet.
 --
 -- Schema-Wahl "core": genuin cross-cutting System-Infrastruktur (wie core.config /
 --   core.schema_version), kein Agenten-Belang. Der Core selbst ist als Paket
@@ -41,7 +41,7 @@ $$;
 --   status-Lebenszyklus: installing -> active <-> inactive.
 --     installing = Migration/Deploy laeuft (Teil-Install sichtbar);
 --     active      = verdrahtet + geroutet;
---     inactive    = deaktiviert (Daten bleiben! nur Pre-Router-Gate kappt).
+--     inactive    = deaktiviert (Daten bleiben! nur seine Agenten antworten nicht).
 --   `active` wird immer zuletzt gesetzt (atomarer Konvergenz-Deploy).
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS core.package_registry (

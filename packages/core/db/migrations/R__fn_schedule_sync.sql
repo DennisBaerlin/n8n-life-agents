@@ -3,8 +3,8 @@
 --   Eingabe p: {keys: [<pkg>.<cron>, …], takeover? (Standard false)}. Rückgabe {ok:true, added (Zahl der neuen)}, mit takeover
 --   {ok:true, taken (Zahl aller)}. Ein neuer Zeitplan bekommt last_due_at = now(): Er beginnt jetzt und holt nichts nach. Bekannte bleiben
 --   unverändert, keiner wird gelöscht (ein abgeschalteter behält seinen Stand).
---   takeover = der Dienst übernimmt die Zeitpläne aus n8n: Auch ein bekannter rückt auf jetzt vor, sonst wiederholte er, was n8n eben
---   ausgeführt hat; eine spätere Zeit bleibt, das letzte Ergebnis auch.
+--   takeover = der Dienst übernimmt die Zeitpläne von einem anderen Ausführer: Auch ein bekannter rückt auf jetzt vor, sonst wiederholte
+--   er, was der andere eben ausgeführt hat; eine spätere Zeit bleibt, das letzte Ergebnis auch.
 --   Seiteneffekt: INSERT/UPDATE core.schedule_state. Tests: tests/db/core/test_fn_schedule_state.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_schedule_sync(p jsonb)

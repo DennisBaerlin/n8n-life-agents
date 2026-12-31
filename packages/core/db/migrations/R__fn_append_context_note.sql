@@ -12,7 +12,7 @@
 --   Rueckgabe: {ok:true, context_name, appended} | {ok:false, reason}; reason = owner_only, "context_name required",
 --   "note is empty", "context ... is not note-appendable ...".
 --   Seiteneffekt: UPDATE agent.core_contexts.content (Zeile FOR UPDATE gesperrt).
---   INVOKER (Orchestrator-Callback unter Host-RW-Cred). search_path-Pin (CVE-2018-1058) + REVOKE.
+--   INVOKER (Knopf der Lern-Karte unter der Host-Rolle). search_path-Pin (CVE-2018-1058) + REVOKE.
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_append_context_note(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql

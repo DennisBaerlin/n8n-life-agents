@@ -17,7 +17,7 @@
 --   answer_key) | superseded (neuer Vorschlag, Textantwort auf eine choice, zurueckgezogener
 --   Hinweis). In Pause (queued mit payload.parked_at, immer das ganze Gespraech, core.fn_chat_prompt_pause): die Person ist bei
 --   einem anderen Thema, Gezeigtes bleibt oben stehen, sein Tipp gilt. Senden macht immer der Orchestrator
---   (core.fn_next_chat_prompt am Lauf-Ende und im Knopf-Arm), den Tipp core.fn_answer_chat_prompt (Prefix q).
+--   (core.fn_next_chat_prompt am Lauf-Ende und nach einem Tipp), den Tipp core.fn_answer_chat_prompt (Prefix q).
 -- card = Karten-SPEZIFIKATION (Zeilen mit Katalog-Key oder Text, Fakten-Platzhalter), gerendert erst beim Senden in der
 --   Sprache des Chats (core.fn_render_prompt): "Stand heute" ist so bei jeder Anzeige frisch.
 -- Fluechtig wie agent.pairing_state: nicht im Backup (Gespeichertes liegt im Plan); erledigte Zeilen raeumt

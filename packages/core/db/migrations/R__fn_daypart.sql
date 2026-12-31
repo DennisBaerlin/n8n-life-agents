@@ -2,7 +2,7 @@
 -- core.fn_daypart (Tageszeit des Haushalts)
 --   Tageszeit zu einem Zeitpunkt in der Haushalts-Zeitzone (Sitzungs-Zeitzone wie core.fn_today), Standard p_at = now().
 --   Halboffene Grenzen nach lokaler Stunde: [5,11) morning, [11,17) day, [17,22) evening, sonst night.
---   Konsumenten: Router-Flag daypart (Orchestrator 'Resolve sender'), Tagesgruss in agent.fn_claim_persona_frame.
+--   Konsumenten: Router-Flag daypart, Tagesgruss in agent.fn_claim_persona_frame.
 --   Rueckgabe: 'morning' | 'day' | 'evening' | 'night'
 --   Tests: tests/db/core/test_fn_daypart.sql
 -- ============================================================

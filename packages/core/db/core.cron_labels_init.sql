@@ -10,7 +10,7 @@
 --       Plumbing-Crons (Kurse, Wechselkurse) ohne Nachricht stehen nicht drin und sind nur per Konsole schaltbar.
 --       Warum Mitgliedschaft statt is_toggleable-Bool: drei Repo-Praezedenzen (context_validators/
 --       _renderers/protected_contexts) — Zeile existiert ⇒ Faehigkeit; sicher, weil installer-only
---       geschrieben (D10: Paket-Rollen haben auf Schema core keinen Schreibzugriff, kein $fromAI-Pfad);
+--       geschrieben (D10: Paket-Rollen haben auf Schema core keinen Schreibzugriff, kein Weg vom Modell);
 --       ein separates Bool waere redundante zweite Wahrheitsquelle mit Widerspruchs-Risiko
 --       (docs/package-contract.md §8).
 --   (2) Texte: die Toast-/Meldungstexte je Richtung (an/aus) stehen im Textkatalog des deklarierenden Pakets
@@ -23,8 +23,8 @@
 --   Schreiber = Installer/Owner-Superuser; kein REVOKE noetig, PG grantet Tabellen ohnehin nicht an PUBLIC).
 --
 -- Layering: die fn gibt keine Texte zurueck (bleibt rein {ok,key,enabled},
---   trivial testbar ohne Wortlaut-Assertion). Der Orchestrator holt die Texte selbst (Presentation in der
---   Presentation-Schicht) — sein Postgres-Node liest neben dem fn-Call package aus dieser Tabelle + den Katalog.
+--   trivial testbar ohne Wortlaut-Assertion). Der Dienst holt die Texte selbst (Presentation in der
+--   Presentation-Schicht) — er liest nach dem fn-Aufruf package aus dieser Tabelle + den Katalog.
 --
 -- Eine Zeile je Cron (PRIMARY KEY cron_key).
 -- ============================================================

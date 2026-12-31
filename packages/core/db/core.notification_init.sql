@@ -19,7 +19,7 @@
 --
 -- Zugriff (D10): Producer schreiben ueber die publizierten SECURITY-DEFINER-Fenster core.fn_should_notify /
 --   core.fn_notify_commit / core.fn_notify_resolve / core.fn_notify_forget_before (enge Paket-Rollen wie finance_rw
---   haben kein direktes core-Tabellenrecht); die Advisor-Engine (breites Haupt-Credential) reconciled ueber das
+--   haben kein direktes core-Tabellenrecht); die Advisor-Engine (Host-Rolle) reconciled ueber das
 --   DEFINER-Fenster core.fn_notify_reconcile. Daneben loeschen/ersetzen Zeilen: agent.fn_claim_persona_frame (alte
 --   persona_greet-Latches), core.fn_backup_restore_filtered, core.fn_pkg_purge_data, core.fn_reset_user_data,
 --   agent.fn_remove_household_person. Keine direkten Tabellen-Grants noetig.

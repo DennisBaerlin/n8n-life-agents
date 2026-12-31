@@ -1,11 +1,11 @@
 -- ============================================================
--- core.fn_tap_result(p) (WRITE) -- was nach einem Lauf, den ein Knopf gestartet hat, in den Chat geht (core.sub_run_tapped)
+-- core.fn_tap_result(p) (WRITE) -- was nach einem Lauf, den ein Knopf gestartet hat, in den Chat geht (provisioning/kern/src/tapped.ts)
 --   Ein Knopf-Handler darf run {service, args} zurueckgeben (core.fn_handle_open_cb, core.fn_answer_chat_prompt); der Dienst antwortet mit
 --   {ok:true, prompt_id} (bereitgelegte Frage dieses Chats) oder {ok:true, lines [tpl]}. Alles andere wird die feste Zeile core.open.run_failed:
 --   wer getippt hat, bekommt immer eine Antwort.
 --   Gibt die Reservierung 'tap_run' frei, damit derselbe Knopf wieder starten kann.
 --   p: {chat_id, tap? (Schluessel des Knopfs), result}. RUECKGABE: {question:true} | {question:false, messages:[{chat_id, text, buttons:[]}]}.
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_tap_result.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_tap_result.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_tap_result(p jsonb)
 RETURNS jsonb

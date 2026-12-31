@@ -34,7 +34,7 @@
 --   Darf nie RAISEn: eine Exception kippt die Vorsorge-Hinweise der Morgen-Nachricht und deren Knopf. Alle Datums-/Cast-Pfade defensiv geguarded.
 --   Der Core-Wrapper faengt nur eine fehlende fn ab, nicht ein RAISE innerhalb.
 --
---   Rollen-Pfad: aufgerufen vom Core-Wrapper unter dem Haupt-RW-Credential (Owner/DDL) -> erreicht estate.*
+--   Rollen-Pfad: aufgerufen vom Core-Wrapper unter der Host-Rolle (Owner/DDL) -> erreicht estate.*
 --   + core.fn_household_persons()/fn_config_require() (DEFINER-Fenster) + finance.* (via fn_gap_report, guarded).
 --   estate.-qualifiziert (der Wrapper pinnt nur pg_catalog -> alles schema-qualifiziert). STABLE/INVOKER.
 --   Rueckgabe jsonb: { ok:true, alerts:[{metric_key,kind,label,value,target?,msg}] }.

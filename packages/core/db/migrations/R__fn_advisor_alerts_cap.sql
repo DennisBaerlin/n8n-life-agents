@@ -8,7 +8,7 @@
 --   latched = [{source, key}] der frischen Merker der behaltenen Punkte, dazu der Erst-Merker ihrer Quelle, wenn dieser Lauf
 --   ihn gesetzt hat (last_fired_at = Beginn der Transaktion: Evaluate und Kappung laufen in einer Anweisung). Der Aufrufer reicht
 --   sie als latches an core.fn_morning_done; scheitert das Senden, meldet der naechste Tag alles wie zuvor.
---   Seiteneffekt: core.fn_notify_resolve je gekuerztem Merker. SECURITY INVOKER wie der Evaluate-Aufrufer (Haupt-RW-Cron).
+--   Seiteneffekt: core.fn_notify_resolve je gekuerztem Merker. SECURITY INVOKER wie der Evaluate-Aufrufer (Host-Rolle).
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_alerts_cap(p_alerts jsonb, p_first_run boolean DEFAULT FALSE)
 RETURNS jsonb

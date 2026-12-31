@@ -6,7 +6,7 @@
 --   sie markiert accepted:{note, accepted_at} (Plan-Durchlauf und Berater-Block brauchen den vollen Satz).
 --   Eingaben: p_domain, p_person_id (optional), p_observations (optional, an die review_fn), p_include_accepted (Default false).
 --   Rueckgabe: {ok:true, alerts, digest} | {ok:false, error:'unknown_advisor_domain'|'review_fn_missing', alerts:[]}.
---   SECURITY INVOKER (Haupt-RW bzw. Host-Cred), review_fn kommt aus der Registry, nie vom Modell.
+--   SECURITY INVOKER (Host-Rolle), review_fn kommt aus der Registry, nie vom Modell.
 --   Familie: core.fn_advisor_alert_accepted(p_domain, p_person_id, p_alert) -> {note, accepted_at} | NULL: Eintrag in
 --     agent.advisor_accepted_alerts besteht, der Alert traegt jetzt acceptable:true und seine latch_keys sind in den
 --     gespeicherten enthalten (eine neue Stufe meldet neu). Gleiche Regel in evaluate, read und Block.

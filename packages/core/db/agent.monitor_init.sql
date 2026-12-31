@@ -1,9 +1,9 @@
 -- ============================================================
 -- Monitor — Schema fuer das generische Trigger-Monitoring (agent.monitor)
--- Zweck:   Trigger sind Daten, keine Workflows: jede Zeile beschreibt eine ueberwachte
+-- Zweck:   Trigger sind Daten, kein Code: jede Zeile beschreibt eine ueberwachte
 --          Bedingung (Schwellwert / Drawdown / Termin / wiederkehrende Info) inkl. eigener
 --          Pruef-Cadence und eigener Wert-Beschaffung ("Tool + Prompt"). Der Heartbeat-Cron
---          agent.monitor.cron_check_triggers waehlt faellige Zeilen (next_check_at), beschafft
+--          core.check_triggers waehlt faellige Zeilen (next_check_at), beschafft
 --          Werte (web_search per Claude-Websuche / sql in-fn unter core_ro / none / Paket-
 --          Methoden aus core.monitor_acquisition_methods, z. B. finance fx_rate) und wertet
 --          deterministisch in fn_monitor_evaluate aus.
@@ -13,8 +13,8 @@
 --
 -- Lifecycle: armed -> fired (One-Shot-Latch, nur fn_monitor_evaluate) -> Re-Arm/disabled
 --            (via set-Tool, HITL). recurring_info latcht nie (feuert jede faellige Runde).
---            Ohne HITL zurueck auf armed: agent.fn_monitor_reset_unsent (Fehlerweg von Send alerts im
---            Heartbeat-Cron, Ausloesung ohne zugestellte Nachricht).
+--            Ohne HITL zurueck auf armed: agent.fn_monitor_reset_unsent (der Heartbeat-Cron nach
+--            gescheitertem Senden, Ausloesung ohne zugestellte Nachricht).
 --
 -- Invarianten (DB-Gesetz, nicht Prompt):
 --   * Typ x Feld-Konsistenz als CHECK (date braucht due_date, threshold braucht comparator+
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS agent.monitor_triggers (
     due_date           date,               -- nur date
     warn_days_before   int NOT NULL DEFAULT 0 CHECK (warn_days_before >= 0),
 
-    -- Validierungs-Kaskade fuer beschaffte Werte (Stufen 2-4; Stufe 1 = Parse im Workflow)
+    -- Validierungs-Kaskade fuer beschaffte Werte (Stufen 2-4; Stufe 1 = Parse im Dienst)
     expected_unit      text,               -- Pflicht bei web_search (Unit-Echo-Check); sonst Render-Label
     min_plausible      numeric,
     max_plausible      numeric,
@@ -200,7 +200,7 @@ ALTER TABLE agent.monitor_triggers ADD  CONSTRAINT monitor_triggers_origin_chk C
 -- PACKAGE-OWNERSHIP: welches Paket besitzt diesen Trigger.
 -- Reiner Lifecycle-/Purge-Schluessel (Kubernetes-ownerReference-Muster, nicht die fachliche
 -- `domain`-Gruppierung, die der User/Monitor frei vergibt). Per-Binding fix gesetzt: der
--- finance_advisor schreibt 'finance', der Core-Monitor-Agent 'core' — nie vom LLM ($fromAI).
+-- finance_advisor schreibt 'finance', der Core-Monitor-Agent 'core' — nie vom Modell.
 -- core.fn_pkg_purge_data raeumt `WHERE package=<pkg> AND origin='user'` beim Paket-Deinstall
 -- (sonst leakt ein advisor-erzeugter Trigger in der Host-Tabelle agent.monitor_triggers, die
 -- `DROP SCHEMA <pkg> CASCADE` nicht erreicht). Default 'core' = Bestands-/geseedete Trigger gehoeren dem Host.

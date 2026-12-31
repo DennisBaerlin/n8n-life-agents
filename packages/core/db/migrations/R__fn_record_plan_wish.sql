@@ -4,8 +4,8 @@
 --   (core.fn_household_plan_active). Der Wunsch aendert den Plan nicht — der Owner entscheidet; er bekommt den Wortlaut
 --   ueber die HITL-Stufe owner_info des Tools agent.tool_record_plan_wish (Mitglied bestaetigt, Owner-Info in seiner
 --   Sprache). Wortlaut in Originalsprache, nur getrimmt (nie uebersetzt), plan_id = aktive Version (Provenienz).
---   p: { domain (fixer Binding-Input, nie LLM), chat_id (Identitaet, build-fix), wish_text (Pflicht, <= 2000 Zeichen) }
---   Probelauf vor der Karte ueber das generische core.fn_dry_run (New-FnWriteGate, immer zurueckgerollt).
+--   p: { domain (fest im Werkzeug, nie vom Modell), chat_id (Identitaet, setzt der Dienst), wish_text (Pflicht, <= 2000 Zeichen) }
+--   Probelauf vor der Karte ueber das generische core.fn_dry_run (immer zurueckgerollt).
 --   Rueckgabe: Erfolg -> {ok:true, wish_id, plan_id, plan_version}; korrigierbar (kein aktiver Plan, kein Partner/unbekannt, leer, zu lang) -> {ok:false, reason} ohne
 --     Write (kein RAISE -> kein Owner-Alert). CHECK am Tabellen-Wortlaut als Backstop.
 --   Tests: tests/db/core/test_fn_record_plan_wish.sql

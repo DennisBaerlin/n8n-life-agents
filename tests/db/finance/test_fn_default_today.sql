@@ -2,7 +2,7 @@
 -- "Datum leer = heute" sitzt in der DB, nicht im Prompt: fn_book_transaction,
 --   fn_book_transfer, fn_book_stock_buy, fn_book_stock_sell buchen ohne transaction_date auf core.fn_today()
 --   (Haushalts-Zeitzone) und melden den gesetzten Wert als effective.transaction_date zurueck. Der Probelauf vor der Karte
---   reicht effective fest in den echten Write (New-FnWriteGate) -> Karte und Buchung zeigen dasselbe Datum.
+--   reicht effective fest in den echten Write -> Karte und Buchung zeigen dasselbe Datum.
 --   Ein genanntes Datum bleibt unveraendert (effective traegt es ebenfalls).
 BEGIN;
 

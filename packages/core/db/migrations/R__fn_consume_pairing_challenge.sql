@@ -117,7 +117,7 @@ BEGIN
 END;
 $$;
 
--- EXECUTE-REVOKE fuer die Agent-Leserollen (Pairing laeuft ueber die Haupt-Credential).
+-- EXECUTE-REVOKE fuer die Agent-Leserollen (Pairing laeuft ueber die Host-Rolle).
 REVOKE ALL ON FUNCTION agent.fn_consume_pairing_challenge(jsonb) FROM public;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN

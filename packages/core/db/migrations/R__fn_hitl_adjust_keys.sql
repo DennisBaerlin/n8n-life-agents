@@ -2,7 +2,7 @@
 -- agent.fn_hitl_adjust_keys (gleiche Karte nach Anpassen: woran zwei Karten als gleich gelten; ein gemeinsamer Schluessel genuegt)
 --   1. Hash des Karteninhalts (agent.fn_hitl_repeat_key ohne repeat_key: Der steht bei den Plan-Werkzeugen fuer die Domain, eine
 --      geaenderte Karte gaelte damit als dieselbe).
---   2. adjust_key des Summary, wenn es einen hat (New-HitlSummary -AdjustKey): die Lage aus der Vorschau, wo der Kartentext je Aufruf
+--   2. adjust_key des Summary, wenn es einen hat: die Lage aus der Vorschau, wo der Kartentext je Aufruf
 --      anders gelesen sein kann (Foto eines Kontoauszugs).
 --   Ohne Summary keine Schluessel. plpgsql, weil agent.fn_hitl_repeat_key alphabetisch spaeter kommt.
 --   Eingabe: p_summary (jsonb). Rueckgabe: text[] (leer ohne Summary)

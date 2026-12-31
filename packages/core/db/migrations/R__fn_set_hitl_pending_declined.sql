@@ -1,8 +1,8 @@
 -- ============================================================
 -- fn_set_hitl_pending_declined (ATOMIC WRITE — Wiederhol-Sperre: Karte nicht bestaetigt)
---   Das HITL-Gate agent.tool_human_approval ruft sie an jedem Ausgang ohne Bestaetigung (Abbrechen oder abgelaufen, das Gate
---   unterscheidet es nicht) mit seiner eigenen Execution-id: alle Zeilen dieser Execution bekommen den Schluessel der Karte
---   (agent.fn_hitl_repeat_key). Der Lebenszyklus bleibt der der Zeile: Der Orchestrator loescht sie nach seiner Antwort,
+--   Das HITL-Gate (provisioning/kern/src/park.ts) ruft sie an jedem Ausgang ohne Bestaetigung (Abbrechen, Anpassen oder
+--   abgelaufen) mit der Kennung der Karte (execution_id): alle Zeilen dieser Kennung bekommen den Schluessel der Karte
+--   (agent.fn_hitl_repeat_key). Der Lebenszyklus bleibt der der Zeile: Der Dienst loescht sie nach seiner Antwort,
 --   sonst verfaellt sie mit expires_at. Leser: agent.fn_get_hitl_repeat_blocked.
 --   Fail-open wie die ganze Sperre: kein RAISE, ein Fehler kostet nur eine zweite Karte.
 --   p: {execution_id (Pflicht), summary (Karten-Struktur fuer den Schluessel)}

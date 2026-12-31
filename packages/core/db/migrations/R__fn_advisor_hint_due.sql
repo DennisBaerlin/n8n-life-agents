@@ -11,7 +11,7 @@
 --     fn_advisor_hint_open(p_domain, p_day, p_lang) (READ): die Punkte, die an diesem Tag gemeldet wurden und noch gelten, neu gerechnet ->
 --       {alerts, first_run, lines [Text], more Text | NULL, note_msg} | NULL. Eine eigene Ablage zeigte laengst Erledigtes.
 --     fn_advisor_hint_item(p_pid, p_key, p_reply) (READ): der Eintrag fuer core.fn_open_items | NULL.
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_advisor_hint_due.sql, tests/db/estate/test_fn_morning_due.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_advisor_hint_due.sql, tests/db/estate/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_scopes(p_domain text)
 RETURNS TABLE (person_id text, person_name text)

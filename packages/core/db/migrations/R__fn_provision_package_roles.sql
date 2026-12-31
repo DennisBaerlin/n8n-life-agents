@@ -325,7 +325,7 @@ BEGIN
     -- Geteilte Owner-Benachrichtigungs-Dedup-Schicht: die Paket-Write-fns (Echtzeit-Folds) + der
     -- Saldo-Trigger (Re-Arm) erreichen core.notification_state nur ueber diese DEFINER-Schreibfenster
     -- -> EXECUTE nur an _rw (das _ro-Profil ist default_transaction_read_only + latcht nie).
-    -- fn_notify_reconcile ist advisor-only (laeuft unter dem breiten Haupt-Credential) -> kein Paket-Grant.
+    -- fn_notify_reconcile ist advisor-only (laeuft unter der Host-Rolle) -> kein Paket-Grant.
     IF to_regprocedure('core.fn_should_notify(text,text,interval)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_should_notify(text,text,interval) TO %I', v_rw);
     END IF;
@@ -369,7 +369,7 @@ BEGIN
     IF to_regprocedure('core.fn_reminder_allowed(text,text)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_reminder_allowed(text,text) TO %I', v_rw);
     END IF;
-    -- Probelauf der Write-fn vor der HITL-Karte (Build-Helper New-FnWriteGate). INVOKER, fuehrt
+    -- Probelauf der Write-fn vor der HITL-Karte (provisioning/kern/src/write_tool.ts). INVOKER, fuehrt
     -- nur die eigene Paket-fn aus und rollt immer zurueck -> nur an _rw. "Heute" (Haushalts-Zeitzone) an beide Rollen.
     IF to_regprocedure('core.fn_dry_run(regprocedure, jsonb)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_dry_run(regprocedure, jsonb) TO %I', v_rw);

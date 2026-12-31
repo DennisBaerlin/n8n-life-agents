@@ -1,17 +1,15 @@
 -- ============================================================
 -- Agent AI-Models — Schema "agent", Registry-Tabelle "ai_models"
--- Zweck:   Wertevorrat ("Enum") der am Model Selector verdrahteten
---          LLMs. Eine Zeile je Modell, mit dem festen selector_index
---          (= physische Eingangs-Verdrahtung am modelSelector-Node).
+-- Zweck:   Wertevorrat ("Enum") der Modelle, die core.config
+--          auswaehlen darf. Eine Zeile je Modell; selector_index
+--          nummeriert die Chat-Modelle.
 --
 -- Rolle im System:
 --   * core.config (category='model') referenziert model_key dieser
 --     Tabelle -> Fremdschluessel (config_model_ref_fkey/_default_ref_fkey, ON DELETE
 --     RESTRICT) + Modell-Trigger in packages/core/db/core.config_init.sql.
 --   * packages/core/seed/ai_models.json ist die Source of Truth der Zeilen
---     (vom Installer seed_data.sh geseedet) UND zugleich die Build-Quelle der
---     Selector-Regeln (scripts/build/*) -> model_key<->selector_index
---     driftet nie zwischen DB und Workflow.
+--     (vom Installer seed_data.sh geseedet).
 --
 -- Diese Datei enthaelt nur das Schema (leere Tabelle). Zeilen kommen
 -- ausschliesslich per seed_data.sh aus packages/core/seed/ai_models.json.
@@ -27,9 +25,9 @@ CREATE SCHEMA IF NOT EXISTS agent;
 CREATE TABLE IF NOT EXISTS agent.ai_models (
     model_key      varchar(64) PRIMARY KEY,            -- stabiler Familien-Alias, z. B. 'claude-sonnet-latest'
     provider       varchar(32)  NOT NULL,              -- 'Anthropic' (Chat) | 'Google' (nur Embeddings)
-    n8n_model_id   varchar(128) NOT NULL,              -- gepinnte Version wie im LM-Node verdrahtet (z. B. 'claude-sonnet-5-5')
-    selector_index int          UNIQUE                 -- modelIndex am Model Selector (1..numberInputs);
-                       CHECK (selector_index >= 1),    --   NULL = Nicht-Selector-Modell (Embeddings)
+    n8n_model_id   varchar(128) NOT NULL,              -- gepinnte Version, so geht sie an den Anbieter (z. B. 'claude-sonnet-5-5')
+    selector_index int          UNIQUE                 -- feste Nummer eines Chat-Modells;
+                       CHECK (selector_index >= 1),    --   NULL = Embedding-Modell
     mode           text         NOT NULL,              -- Modell-Art 'chat' | 'embedding' (CHECKs unten)
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now()
@@ -40,12 +38,12 @@ ALTER TABLE agent.ai_models DROP COLUMN IF EXISTS tier;
 
 -- mode (Muster LiteLLM `mode`): welche Art Modell eine Zeile ist. core.fn_model_value_eligible
 -- (core.config_init.sql) laesst in einen Modell-Eintrag nur Modelle derselben Art wie sein Standard -> ein
--- Embedding-Modell landet nie am Chat-Umschalter. Die CHECKs stehen benannt per
+-- Embedding-Modell wird nie Chat-Modell. Die CHECKs stehen benannt per
 -- DROP/ADD hier (PG kennt kein ADD CONSTRAINT IF NOT EXISTS) — so laufen frische und Bestands-DB gleich.
 ALTER TABLE agent.ai_models ADD COLUMN IF NOT EXISTS mode text;
 ALTER TABLE agent.ai_models DROP CONSTRAINT IF EXISTS ai_models_mode_check;
 ALTER TABLE agent.ai_models ADD CONSTRAINT ai_models_mode_check CHECK (mode IN ('chat', 'embedding'));
--- Chat-Modelle haengen am Umschalter (selector_index Pflicht), Embeddings nie.
+-- Chat-Modelle tragen eine Nummer (selector_index Pflicht), Embeddings nie.
 ALTER TABLE agent.ai_models DROP CONSTRAINT IF EXISTS ai_models_mode_selector_check;
 ALTER TABLE agent.ai_models ADD CONSTRAINT ai_models_mode_selector_check
     CHECK ((mode = 'chat') = (selector_index IS NOT NULL));

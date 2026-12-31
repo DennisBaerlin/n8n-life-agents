@@ -5,7 +5,7 @@
 --   3) busy: busy_until = now + busy_s; ohne busy_s, mit busy_s <= 0 oder > 4 h -> Fehler; Folge-Beat ok raeumt busy
 --   4) backup: notified_at aus Epoch, fehlt es -> bleibt der alte Wert; notified_at an loop -> Fehler
 --   5) ungueltig: unbekanntes Signal, Status nicht zum Signal, help_url ohne https -> Fehler
---   7) veralteter Schluessel runtime (master vor V043 beim Tausch) wird angenommen und ignoriert; die Spalte gibt es nicht mehr
+--   7) veralteter Schluessel runtime (ein aelterer master beim Tausch) wird angenommen und ignoriert; die Spalte gibt es nicht mehr
 --   6) help_url: ein Beat ohne help_url behaelt den gespeicherten Link
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;

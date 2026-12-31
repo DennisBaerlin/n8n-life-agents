@@ -17,7 +17,7 @@
 --   reason:'not_ending'} (kein absehbares Ende mehr, z. B. abbezahlt oder pausiert).
 --   plpgsql: ruft weitere R__-fns (fn_loan_runoff, core.fn_ui_text).
 --   Familie: fn_loan_runoff_picture(p, dieselbe Eingabe) = dieselben Zahlen als Bild einer fertigen Nachricht {template 'progress', lang, data,
---   caption, buttons} (core.sub_send_messages); NULL, wo es keinen Text gibt. Monat je Feld nur, wenn fn_loan_runoff je Feld ein Datum
+--   caption, buttons} (Form ReadyMessage, provisioning/kern/src/ready.ts); NULL, wo es keinen Text gibt. Monat je Feld nur, wenn fn_loan_runoff je Feld ein Datum
 --   liefert; ob das Geld reicht, nur bei bekanntem Kurs (free_eur), die Marke nur bei fehlendem Geld.
 --   Tests: tests/db/finance/test_fn_loan_runoff_message.sql
 -- ============================================================

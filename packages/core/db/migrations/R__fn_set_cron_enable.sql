@@ -1,8 +1,8 @@
 -- ============================================================
 -- fn_set_cron_enable (ATOMIC WRITE) — Cron an/aus per Chat-Button
 --   Owner-Aktion (Inline-Button am Nudge / am Publish-Aktivierungs-Angebot / an der Lern-Karte, callback_query):
---   schaltet das Enable-Flag eines Crons in core.config (category 'cron_enable'). Die Owner-Auth liegt am
---   Orchestrator-Callback (from.id==Owner via 'Callback owner?').
+--   schaltet das Enable-Flag eines Crons in core.config (category 'cron_enable'). Die Owner-Auth liegt im
+--   Dienst vor diesem Aufruf (ingress/callbacks/fixed.ts).
 --
 --   Schaltbar = Mitgliedschaft in core.cron_labels: ein Key ist genau dann aus dem Chat schaltbar, wenn er dort eine
 --   Zeile hat. Always-on Crons (Default value='true') stehen nicht in der Registry -> strukturell nicht
@@ -12,14 +12,14 @@
 --
 --   UPDATE-only: die cron_enable-Config-Zeile muss existieren (vom Installer geseedet, ON CONFLICT DO NOTHING)
 --   -> kein INSERT-Pfad; package der Zeile bleibt unberuehrt (nie 'core' hartkodieren).
---   Die fn bleibt rein: Rueckgabe {ok,key,enabled} ohne Labels (Presentation macht der Orchestrator, der die
---   deutschen Toasts selbst aus core.cron_labels liest, docs/package-contract.md §8).
+--   Die fn bleibt rein: Rueckgabe {ok,key,enabled} ohne Labels (Presentation macht der Dienst, der die
+--   Texte selbst aus dem Katalog liest, docs/package-contract.md §8).
 --
 --   p: { key, enabled }  (key ∈ Mitglieder von core.cron_labels; enabled bool bzw. 'true'/'false')
 --   scope=person-Keys (agent.reminder_prefs je Person) -> {ok:false} (ihr cron_enable ist Konsolen-Notschalter).
 --   mandatory-Keys (Pflicht-Erinnerung, nur Anzeige in /reminders) -> {ok:false} (nur Konsole).
 --   Rueckgabe: {ok:true, key, enabled} | {ok:false, reason}  (kein RAISE -> kein Owner-Alert).
---   INVOKER: der Orchestrator ruft sie unter dem Haupt-RW/Host-Credential (besitzt core.config + core.cron_labels)
+--   INVOKER: der Dienst ruft sie unter der Host-Rolle (besitzt core.config + core.cron_labels)
 --   -> kein DEFINER-Eskalationsfenster (wie fn_block_knocker / fn_advisor_review_evaluate). search_path-Pin
 --   + REVOKE von PUBLIC + den Leserollen.
 --   Tests: tests/db/core/test_fn_set_cron_enable.sql

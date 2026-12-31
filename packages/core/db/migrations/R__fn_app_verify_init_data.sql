@@ -8,7 +8,7 @@
 --   Danach auth_date: nicht aelter als core.config app.init_data_max_age_s (Standard 3600 s), hoechstens 60 s in der
 --   Zukunft (Uhren-Toleranz), sonst expired. user.id kommt aus DERSELBEN geparsten Map wie die Pruefung.
 --   NIE EIN RAISE (Muell aus dem Internet darf keinen Owner-Alert ausloesen). p_now nur fuer Tests.
---   INVOKER unter der Host-Credential (liest core.app_secret, das keine Leserolle sieht); pgcrypto liegt in public.
+--   INVOKER unter der Host-Rolle (liest core.app_secret, das keine Leserolle sieht); pgcrypto liegt in public.
 --   p_init_data: Telegram.WebApp.initData (roh, URL-kodiert)
 --   RUECKGABE: {ok:true, telegram_user_id, language_code, auth_date} |
 --              {ok:false, code: malformed|bad_signature|expired|no_secret}

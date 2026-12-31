@@ -8,7 +8,7 @@
 --   sprengt die 90 Tage); (p_until) = Scheduler-Sicht mit 90-Tage-Rueckfenster, delegiert an die 2-arg-Form.
 --   Keine DEFAULT-Argumente ergaenzen: (date) und (date, date DEFAULT ...) machten jeden 1-arg-Aufruf mehrdeutig.
 --   Das Raster (first_payment_date/interval/unit/day_of_month bzw. feste Monatstage) rechnet die eine reine fn
---   finance.fn_schedule_occurrences (Init) -- dieselbe nutzt die Restschuld-Vorschau fn_loan_balance_at.
+--   finance.fn_schedule_occurrences (Init) -- dieselbe nutzt die Restschuld-Vorschau fn_loan_simulate.
 --   Gueltigkeit halboffen [valid_from, valid_to) wie alle Views/close_*/Split: ein Vorkommen
 --   am valid_to ist nicht mehr faellig (sonst waeren am Split-Stichtag alte und neue Rate faellig);
 --   Vorkommen vor valid_from sind nicht faellig (first_payment_date bleibt reiner Rhythmus-Anker -> Split

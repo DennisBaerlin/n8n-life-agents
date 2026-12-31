@@ -57,14 +57,14 @@ DO $$
 DECLARE v_t text;
 BEGIN
     FOREACH v_t IN ARRAY ARRAY[
-        'agent.core_contexts',           -- family-Leser (Orchestrator, Guide, Picker) + fn_resolve_sender/fn_person_lang; per_user-Zeilen sperrt RLS
-        'agent.guide_onboarding_state',  -- Orchestrator 'Onboarding pin', Guide 'Household status read', fn_render_welcome
+        'agent.core_contexts',           -- fn_resolve_sender/fn_person_lang; per_user-Zeilen sperrt RLS
+        'agent.guide_onboarding_state',  -- fn_render_welcome
         'agent.monitor_triggers',        -- Monitor-Frei-SQL (Heimtabelle)
         'agent.monitor_observations',    -- Monitor-Frei-SQL (Audit-Log, Reparatur-Pfad)
-        'core.config',                   -- reminders_menu liest reminders_from/until direkt; keine Secrets in config
-        'core.help_catalog',             -- Orchestrator 'Load capabilities'
-        'core.ui_texts',                 -- cost_report (wf-Labels) direkt; fn_ui_text(s), fn_hitl_texts
-        'core.ui_languages',             -- cost_report/language_picker direkt; fn_person_lang, fn_ui_text(s)
+        'core.config',                   -- Schwellen und Schalter; keine Secrets in config
+        'core.help_catalog',             -- Hilfe-Texte (fester Katalog, keine Personen-Daten)
+        'core.ui_texts',                 -- fn_ui_text(s), fn_hitl_texts
+        'core.ui_languages',             -- fn_person_lang, fn_ui_text(s)
         'core.package_registry',         -- fn_render_welcome, fn_stale_facts_count
         'core.context_validators',       -- fn_stale_facts_count (Monitor-Spec household_facts_freshness)
         'core.context_scopes'            -- dito
@@ -101,7 +101,7 @@ BEGIN
         SELECT format('%I.%I', schemaname, tablename) FROM pg_tables
          WHERE schemaname = 'agent'
            AND (right(tablename, 12) = '_chat_memory'
-                OR tablename IN ('pairing_state', 'ingress_buffer', 'hitl_pending', 'hitl_cards',
+                OR tablename IN ('pairing_state', 'hitl_pending', 'hitl_cards',
                                  'advisor_plan_wishes', 'dispatch_followup',   -- Mitglieder-Wuensche (Wortlaut einer Person) + Knopf-Folge-Bindung
                                  'handoff_tasks',    -- vereinbarte Plan-Aufgaben (Wortlaut + Werte einer Person)
                                  'plan_reminder_declines',
@@ -166,7 +166,7 @@ END $$;
 
 -- Menue-Fenster je Person: Sie zeigen, was eine einzelne Person betrifft (Stand auch des persoenlichen Karriereplans, naechster
 -- Schritt, Einrichtung, eingeschaltete Erinnerungen samt Pause) und haengen an der uebergebenen chat_id; im Frei-SQL-Pfad waehlt das
--- Modell sie selbst. Darum kein EXECUTE fuer core_ro (core_ro_eval erbt); Menues, Vermittler und Hilfe lesen mit der Haupt-Credential.
+-- Modell sie selbst. Darum kein EXECUTE fuer core_ro (core_ro_eval erbt); Menues, Orchestrator und Hilfe lesen mit der Host-Rolle.
 -- Ausdruecklicher REVOKE: Bestands-Installationen tragen die frueheren Grants. Gegenprobe: test_core_ro_deny_acl.sql.
 DO $$
 DECLARE v_f text;
@@ -193,14 +193,13 @@ DO $$ BEGIN
     IF to_regprocedure('core.fn_get_next_step_example(text,jsonb)') IS NOT NULL THEN
         GRANT EXECUTE ON FUNCTION core.fn_get_next_step_example(text, jsonb) TO core_ro;
     END IF;
-    -- Kinder-Sicht: Hilfe-Agent (Knotenwahl) und Monitor-Eingang fragen die eine Regel unter core_ro.
+    -- Kinder-Sicht: die eine Regel, ob eine Person den Haushalt sieht (DEFINER, nur ja/nein).
     IF to_regprocedure('core.fn_sender_sees_household(text)') IS NOT NULL THEN
         GRANT EXECUTE ON FUNCTION core.fn_sender_sees_household(text) TO core_ro;
     END IF;
 END $$;
 
--- EXECUTE auf die Owner-Begruessung core.fn_render_welcome(text) fuer core_ro (der Orchestrator
--- liest sie im /start-Zweig 'Start onboarding read' unter __CRED_POSTGRES_CORE_RO__, mit der Owner-Sprache). Die fn
+-- EXECUTE auf die Owner-Begruessung core.fn_render_welcome(text) fuer core_ro. Die fn
 -- REVOKEt PUBLIC in ihrer R__ -> Grant hier am Rollen-Ort (Muster oben). Guarded auf fn-Existenz.
 DO $$ BEGIN
     IF to_regprocedure('core.fn_render_welcome(text)') IS NOT NULL THEN
@@ -208,8 +207,8 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- Karte-offen-Sperre: EXECUTE auf agent.fn_get_hitl_pending_state(bigint) fuer core_ro — der Orchestrator-
--- Pre-Router ('Card open check') liest unter __CRED_POSTGRES_CORE_RO__. DEFINER (agent.hitl_pending steht auf der
+-- Karte-offen-Sperre: EXECUTE auf agent.fn_get_hitl_pending_state(bigint) fuer core_ro.
+-- DEFINER (agent.hitl_pending steht auf der
 -- Deny-Liste oben); die fn REVOKEt PUBLIC in ihrer R__ -> Grant hier am Rollen-Ort (Muster oben). Guarded auf fn-Existenz.
 DO $$ BEGIN
     IF to_regprocedure('agent.fn_get_hitl_pending_state(bigint)') IS NOT NULL THEN
@@ -217,7 +216,7 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- Router-Flag user_style: 'Resolve sender' (core_ro) ruft das DEFINER-Fenster agent.fn_chat_style(bigint); *_chat_memory steht auf
+-- Router-Flag user_style: DEFINER-Fenster agent.fn_chat_style(bigint); *_chat_memory steht auf
 -- der Deny-Liste oben, nur die Stil-Stufe verlaesst die fn. Die fn REVOKEt PUBLIC -> Grant hier am Rollen-Ort.
 DO $$ BEGIN
     IF to_regprocedure('agent.fn_chat_style(bigint)') IS NOT NULL THEN
@@ -226,8 +225,8 @@ DO $$ BEGIN
 END $$;
 
 -- /kosten: das Owner-Gate von core.fn_get_llm_cost_report(jsonb) haengt an der uebergebenen chat_id; im Frei-SQL-Pfad waehlt
--- das Modell sie selbst. Darum kein EXECUTE fuer core_ro (core_ro_eval erbt); core.sub_send_cost_report liest mit der
--- Haupt-Credential. Ausdruecklicher REVOKE: Bestands-Installationen tragen den frueheren Grant.
+-- das Modell sie selbst. Darum kein EXECUTE fuer core_ro (core_ro_eval erbt); das Menue liest mit der
+-- Host-Rolle. Ausdruecklicher REVOKE: Bestands-Installationen tragen den frueheren Grant.
 DO $$ BEGIN
     IF to_regprocedure('core.fn_get_llm_cost_report(jsonb)') IS NOT NULL THEN
         REVOKE ALL ON FUNCTION core.fn_get_llm_cost_report(jsonb) FROM core_ro;

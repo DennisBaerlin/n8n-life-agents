@@ -1,5 +1,5 @@
 -- tests/db/core/test_role_core_ro_reads.sql
--- Rollen-Perspektive core_ro (Credential der Orchestrator-/Cron-Knoten): die beiden reinen Lese-Helfer
+-- Rollen-Perspektive core_ro: die beiden reinen Lese-Helfer
 --   agent.fn_owner_person_id() (Owner-Slug aus family.facts) und core.fn_smalltalk_kind(text) (Dank/Gruß/Ping-Erkennung)
 --   werden direkt unter core_ro aufgerufen. Fixture und Assertions laufen als Superuser; fehlendes USAGE/EXECUTE
 --   (Schema agent/core, Helfer-fns, core_contexts-Lesezugriff) bricht den Block ab.

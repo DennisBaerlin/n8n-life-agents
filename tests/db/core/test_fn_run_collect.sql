@@ -1,5 +1,5 @@
 -- tests/db/core/test_fn_run_collect.sql
--- Antwort eines poll-Laufs: agent.fn_run_collect (n8n holt ab) und agent.fn_run_take_uncollected (der Kern sendet selbst).
+-- Antwort eines poll-Laufs: agent.fn_run_collect (der Aufrufer holt ab) und agent.fn_run_take_uncollected (der Kern sendet selbst).
 -- Invarianten:
 --   * genau einer spricht: abgeholt oder im eingestellten Fenster (90 s bis 60 min) selbst gesendet, auch bei zwei Sitzungen zugleich
 --   * der Text folgt dem gespeicherten Stand (nichts, ein Teil, alles); eine Ablehnung trägt ihren Code
@@ -224,7 +224,7 @@ BEGIN
   -- ---------- nach lost nur eine Neuigkeit ----------
   v_done := pg_temp.run('900501'); v_failed := pg_temp.run('900501'); v_late := pg_temp.run('900501'); v_race := pg_temp.run('900501'); v_rejected := pg_temp.run('900501');
   v_ids := ARRAY[v_done, v_failed, v_late, v_race, v_rejected];
-  -- v_failed hat vor dem Aufgeben fertig gespeichert: Das stand schon im Text für n8n.
+  -- v_failed hat vor dem Aufgeben fertig gespeichert: Das stand schon im Text für den Aufrufer.
   PERFORM pg_temp.write(v_failed, 'toolu_1', 9);
   UPDATE agent.run_steps SET created_at = created_at + interval '1 minute' WHERE run_id = v_failed AND kind = 'write_finished';
   PERFORM pg_temp.write(v_late, 'toolu_1', 9);
@@ -247,7 +247,7 @@ BEGIN
   -- Nicht dabei: v_failed und v_rejected.
   IF jsonb_array_length(r->'runs') <> 3 OR NOT r->'runs' @> jsonb_build_array(jsonb_build_object('run_id', v_done, 'output', 'Doch noch.'),
        jsonb_build_object('run_id', v_late, 'output', 'de alles'), jsonb_build_object('run_id', v_race, 'output', 'de alles')) THEN RAISE EXCEPTION 'FAIL take [nach lost: %]', r; END IF;
-  -- Holt n8n nach dem Aufgeben doch noch ab, gilt es als abgeholt.
+  -- Holt der Aufrufer nach dem Aufgeben doch noch ab, gilt es als abgeholt.
   r := pg_temp.collect(v_failed);
   IF r->>'output' IS DISTINCT FROM 'de alles' OR (SELECT collected_by FROM agent.runs WHERE run_id = v_failed) <> 'caller' THEN RAISE EXCEPTION 'FAIL collect [nach lost]'; END IF;
   RAISE NOTICE 'PASS take [89 s, 91 s, 59 und 61 min, Fenster aus der Einstellung, Empfänger, einmal, nach lost nur Neues]';

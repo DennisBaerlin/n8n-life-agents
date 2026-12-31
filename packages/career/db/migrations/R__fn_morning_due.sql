@@ -10,7 +10,7 @@
 --     fn_job_rows(p_pid, p_day, p_from) (READ): die Knopf-Reihen einer Seite aus dem Stand der Datenbank (Bewertetes fehlt) samt „weitere“.
 --     fn_job_list(p_pid, p_day, p_from) (READ): drei Stellen als eine Nachricht {text, parts, buttons}, ab der ersten Seite mit einer
 --       unbewerteten Stelle | NULL.
---   INVOKER unter der Host-Credential. Tests: tests/db/career/test_fn_morning_due.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/career/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION career.fn_morning_due(p jsonb)
 RETURNS jsonb

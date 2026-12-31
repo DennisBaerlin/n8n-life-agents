@@ -1,8 +1,8 @@
 -- ============================================================
--- agent.fn_close_hitl_card(p) — Karte des HITL-Gates schliessen; die einzige Stelle, aus der das Gate seine Entscheidung liest
---   {token}: schliesst atomar und liefert die Wahl genau einmal. Ohne vermerkte Wahl (Ablauf, gefaelschte Weck-Anfrage) ist das
+-- agent.fn_close_hitl_card(p) — Bestaetigungskarte schliessen; die einzige Stelle, aus der die Entscheidung kommt (Leser: agent.fn_run_claim_resume)
+--   {token}: schliesst atomar und liefert die Wahl genau einmal. Ohne vermerkte Wahl (Ablauf) ist das
 --   Ergebnis expired; ein zweites Schliessen liefert immer expired (eine Bestaetigung, ein Write). Ein Tipp danach findet keine offene
---   Karte mehr. {execution_id}: schliesst alle Karten einer gescheiterten Ausfuehrung (core.sub_error_notify) und gibt nie etwas frei.
+--   Karte mehr. {execution_id}: schliesst alle Karten dieser Kennung nach einem gescheiterten Lauf (agent.fn_run_finish) und gibt nie etwas frei.
 --   Rueckgabe {token}: {ok:true, choice, outcome: approved|adjust|declined|expired, messages (zum Markieren, agent.fn_set_hitl_card_message)}; {execution_id}: {ok:true, closed (Anzahl)}.
 --   Seiteneffekt: UPDATE agent.hitl_cards; der Karten-Inhalt wird dabei geleert (nach dem Schliessen braucht ihn niemand mehr). SECURITY DEFINER.
 --   Tests: tests/db/core/test_fn_hitl_card.sql

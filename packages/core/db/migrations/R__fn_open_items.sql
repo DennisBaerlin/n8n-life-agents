@@ -11,10 +11,10 @@
 --   Eintrag: {key (stabil, eindeutig, mit 'open:m:' hoechstens 64 Zeichen), package, state alert|warn, icon (Seite), emoji (Chat),
 --     name (Text oder tpl), text (tpl, ganzer Satz), banner? (tpl, eigener Satz fuer die Seite), button (tpl), due? (Datum),
 --     subjects? [Text] (dieselbe Sache als Banner eines Bildschirms, core.fn_app_nav zeigt sie dann nur einmal),
---     run? {service '<pkg>:<alias>', args} (nur aus p_news: der Tipp startet diesen Dienst, reply sagt es an, core.sub_run_tapped),
+--     run? {service '<pkg>:<alias>', args} (nur aus p_news: der Tipp startet diesen Dienst, reply sagt es an, provisioning/kern/src/tapped.ts),
 --     prompt_id (die Frage kommt per Tipp neu) oder keine (dann liefert der Tipp eine Nachricht)}.
 --     Texte sind immer Verweise (core.fn_ui_tpl), nie fertig gerendert.
---   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form von core.sub_send_messages; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
+--   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form ReadyMessage, provisioning/kern/src/ready.ts; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
 --     ohne p_key baut keine Quelle ihn (die Liste laeuft bei jedem Oeffnen der App).
 --   p_news: Schluessel von Sachen, die nur die Morgen-Nachricht nennt (core.fn_morning_claim), weil sie nicht warten: Neuigkeiten der Pakete,
 --     note:<gruppe>:<tag> (gemerkte Ereignisse, core.fn_morning_note), learn:<tag> (Merk-Vorschlaege, core.fn_learn_list), setup:<paket>:<abschnitt> (weiter einrichten) , plan:<domain> (angefangener Plan),
@@ -22,7 +22,7 @@
 --     rollout:<domain> (naechster Schritt nach einem Plan, core.fn_plan_rollout_item; statt reply traegt er rollout {domain, agent}). App und „Was ist offen?“ fragen ohne p_news.
 --   RUECKGABE: {items:[…] (alert vor warn, dann in Reihenfolge der Quellen), failed} ; failed = eine Quelle warf oder lieferte
 --     einen kaputten Eintrag: dann darf niemand „Alles in Ordnung“ sagen. Ohne Chat der Person oder in einer Frei-SQL-Sitzung leer.
---   INVOKER unter der Host-Credential wie core.fn_app_nav.
+--   INVOKER unter der Host-Rolle wie core.fn_app_nav.
 --   Tests: tests/db/core/test_fn_open_items.sql, tests/db/finance/test_fn_open_items.sql
 -- ============================================================
 DROP FUNCTION IF EXISTS core.fn_open_items(text, text);   -- Signaturwechsel (p_news), sonst zwei Ueberladungen

@@ -1,9 +1,9 @@
 -- ============================================================
 -- agent.fn_open_hitl_card(p) — Karte des HITL-Gates anlegen (vor dem Senden)
 --   Legt die Zeile in agent.hitl_cards an und vergibt das Token fuer callback_data hitl:<token>:<wahl>. Raeumt vorher Zeilen weg,
---   deren Ablauf laenger als cards.confirm_keep_days her ist. Ohne Zeile sendet das Gate nicht (kein onError am Knoten).
+--   deren Ablauf laenger als cards.confirm_keep_days her ist. Ohne Zeile sendet das Gate nicht (provisioning/kern/src/park.ts).
 --   Eingabe p: {execution_id, stage (owner|member|member_info|co|info|self), approver_uid, origin_chat_id, card_chat_id, choices (a|e|d|t),
---     ttl_minutes (= Wartegrenze des Wait-Knotens), resume_url (ausser info), card_parts?, buttons?, caption?, lang?, picture? (Kandidaten, ohne = Text-Fassung),
+--     ttl_minutes (= Gueltigkeit der Karte), resume_url (ausser info), card_parts?, buttons?, caption?, lang?, picture? (Kandidaten, ohne = Text-Fassung),
 --     summary? (nur fuer Schluessel (agent.fn_hitl_adjust_keys) und Gegenstand; wird nicht gespeichert)}.
 --   Rueckgabe {ok:true, token, expires_at}. Fehlende Pflichtfelder = Bau-Fehler des Aufrufers -> RAISE, verbotene Formen
 --   weisen die CHECKs der Tabelle ab.

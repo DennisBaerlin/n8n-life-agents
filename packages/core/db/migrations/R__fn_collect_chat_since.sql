@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_collect_chat_since() -> TABLE(agent_name text, source_id bigint, content text)
 --   Sammelt je Quelltabelle die neuen Owner-Nachrichten seit dem per-Tabelle-Watermark fuer den
---   opt-in Lern-Loop (agent.guide.cron_learn_context). die agent.<agent>_chat_memory-Tabellen
+--   opt-in Lern-Loop (Zeitplan core.learn_context). Die agent.<agent>_chat_memory-Tabellen
 --   haben je eine eigene id-Sequenz -> ein Cursor je agent_name (agent.guide_learn_watermark).
 --   Core kennt kein Paket:
 --     * Quellen = alle agent.*_chat_memory (dynamisch, Muster util_clear_chat_memory) ausser orchestrator
@@ -21,7 +21,7 @@
 --       provisioning/kern/src/ingress/net.ts): die angehaengte Antwort des
 --       vorigen Agenten ist kein Owner-Text; content = nur der Satz davor, ohne Satz faellt die Zeile weg
 --     * nicht-leerer message->>'content' (type und content liegen nebeneinander oben)
---     * der Satz steht wortgleich als human-Zeile derselben Session beim Verteiler ('Agent input' geht an beide). Nur so ist er
+--     * der Satz steht wortgleich als human-Zeile derselben Session beim Verteiler (beide bekommen dieselbe Nachricht). Nur so ist er
 --       belegt vom Owner: Fach-Agenten speichern auch feste Auftraege (Knoepfe, Handoff, Abgabe-Netz) als human-Zeile.
 --       '[Proactive message]' (agent.fn_note_proactive_turn) steht in beiden und faellt darum eigens weg. Keine
 --       Verteiler-Tabelle -> nichts
@@ -40,10 +40,10 @@ DECLARE
     v_tbl     text;
     v_a       text;
     v_wm      bigint;
-    -- Gegenstueck: Block-Anfang in agent.orchestrator.ps1 (New-AgentCall). Beide Seiten pruefen denselben Text:
+    -- Gegenstueck: Block-Anfang in provisioning/kern/src/ingress/net.ts (previousReply). Beide Seiten pruefen denselben Text:
     -- real_ingress ri110 (expect_task_contains) und test_fn_collect_chat_since.
     v_switch  text := E'\n\n[System context, not written by the user';
-    -- Gegenstueck: 'Chat message normalization photo/document' und Get-NoCaptionJs in agent.orchestrator.ps1.
+    -- Gegenstueck: provisioning/kern/src/ingress/update.ts.
     v_file    text := '^Der Nutzer hat (ein Foto|ein Dokument|mehrere Dateien) ohne Bildunterschrift gesendet\.| ?\[attachment file_id=[^]]*\]';
 BEGIN
     IF v_owner IS NULL OR to_regclass('agent.orchestrator_chat_memory') IS NULL THEN

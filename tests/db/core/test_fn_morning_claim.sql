@@ -4,7 +4,7 @@
 -- Faelligkeiten; die Finanz-Quellen testet tests/db/finance/test_fn_morning_due.sql. Werte erfunden, BEGIN..ROLLBACK.
 BEGIN;
 
-DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks; DELETE FROM agent.advisor_plans; DELETE FROM agent.ingress_buffer;
+DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks; DELETE FROM agent.advisor_plans; DELETE FROM agent.tg_updates;
 DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending; DELETE FROM core.proactive_budget; DELETE FROM core.notification_state;
 DELETE FROM core.app_screens; DELETE FROM core.advisors;
 UPDATE agent.guide_onboarding_state SET status = 'completed', status_changed_at = now() - interval '90 days';
@@ -60,7 +60,7 @@ BEGIN
 END; $f$;
 CREATE FUNCTION pg_temp.fresh(VARIADIC p_keys text[]) RETURNS void LANGUAGE sql AS $f$
   DELETE FROM zz_mor.src; DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; DELETE FROM agent.reminder_pause;
-  DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending;
+  DELETE FROM agent.tg_updates; DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending;
   INSERT INTO zz_mor.src (person_id, key) SELECT 'owner', k FROM unnest(p_keys) k WHERE k <> '';
 $f$;
 CREATE FUNCTION pg_temp.claim() RETURNS jsonb LANGUAGE sql AS $f$ SELECT core.fn_morning_claim('{}'::jsonb)->'items'; $f$;
@@ -124,30 +124,29 @@ BEGIN
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb OR pg_temp.traces() <> 0 THEN RAISE EXCEPTION 'FAIL [6 Fenster]'; END IF;
   UPDATE core.config SET value = CASE key WHEN 'reminders_from' THEN '0' ELSE '24' END WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
 
-  -- [7] Ruhe: Nachricht vor 29 Minuten haelt sie auf, vor 31 nicht; ein Knopf-Tipp zaehlt wie eine Nachricht
-  PERFORM agent.fn_record_ingress_message('{"exec_id":"x1","update":{"update_id":910001,"message":{"message_id":1,"chat":{"id":111},"from":{"id":111},"text":"/open"}}}');
-  UPDATE agent.ingress_buffer SET registered_at = now() - interval '29 minutes';
+  -- [7] Ruhe: Nachricht vor 29 Minuten haelt sie auf, vor 31 nicht; ein Knopf-Tipp zaehlt wie eine Nachricht. Die Zeilen sind erledigt,
+  -- sonst hielte schon das Warten auf
+  PERFORM agent.fn_record_update('{"update":{"update_id":910001,"message":{"message_id":1,"chat":{"id":111,"type":"private"},"from":{"id":111},"text":"/open"}}}');
+  UPDATE agent.tg_updates SET state = 'done', payload = NULL, lead_id = update_id, finished_at = now(), received_at = now() - interval '29 minutes';
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb OR pg_temp.traces() <> 0 THEN RAISE EXCEPTION 'FAIL [7 29 Minuten]'; END IF;
-  UPDATE agent.ingress_buffer SET registered_at = now() - interval '31 minutes';
-  PERFORM agent.fn_record_ingress_message('{"exec_id":"x2","update":{"update_id":910002,"callback_query":{"id":"9","data":"open:a","from":{"id":111},"message":{"message_id":7,"chat":{"id":111}}}}}');
-  IF NOT EXISTS (SELECT 1 FROM agent.ingress_buffer WHERE update_id = 910001) THEN RAISE EXCEPTION 'FAIL [7] die Zeile von vor 31 Minuten ist weg'; END IF;
+  UPDATE agent.tg_updates SET received_at = now() - interval '31 minutes';
+  PERFORM agent.fn_record_update('{"update":{"update_id":910002,"callback_query":{"id":"9","data":"open:a","from":{"id":111},"message":{"message_id":7,"chat":{"id":111,"type":"private"}}}}}');
+  UPDATE agent.tg_updates SET state = 'done', payload = NULL, lead_id = update_id, finished_at = now() WHERE update_id = 910002;
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 Tipp]'; END IF;
-  UPDATE agent.ingress_buffer SET registered_at = now() - interval '31 minutes';
+  UPDATE agent.tg_updates SET received_at = now() - interval '31 minutes';
   INSERT INTO agent.thinking_lease (execution_id, chat_id, opened_at, expires_at) VALUES ('zz', 111, now() - interval '40 minutes', now() + interval '5 minutes');
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 laufende Antwort]'; END IF;
   DELETE FROM agent.thinking_lease;
-  -- dasselbe im Eingang des Kerns: eine frische Zeile und eine alte, die noch wartet, halten auf; eine liegen gebliebene und eine alte erledigte nicht
-  PERFORM agent.fn_record_update('{"update":{"update_id":910003,"callback_query":{"id":"9","data":"open:a","from":{"id":111},"message":{"message_id":8,"chat":{"id":111,"type":"private"}}}}}');
-  UPDATE agent.tg_updates SET state = 'done', payload = NULL, lead_id = update_id, finished_at = now();
-  IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 Kern, Tipp]'; END IF;
-  UPDATE agent.tg_updates SET received_at = now() - interval '31 minutes', state = 'new', payload = '{}', finished_at = NULL;
-  IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 Kern, wartet noch]'; END IF;
+  -- eine alte Zeile, die noch wartet, haelt auf; eine liegen gebliebene nicht
+  UPDATE agent.tg_updates SET state = 'new', payload = '{}', finished_at = NULL;
+  IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 wartet noch]'; END IF;
   UPDATE agent.tg_updates SET received_at = now() - interval '3 days';
-  IF NOT core.fn_chat_quiet(111) THEN RAISE EXCEPTION 'FAIL [7 Kern, liegen geblieben]'; END IF;
-  UPDATE agent.tg_updates SET state = 'done', payload = NULL, finished_at = now();
+  IF NOT core.fn_chat_quiet(111) THEN RAISE EXCEPTION 'FAIL [7 liegen geblieben]'; END IF;
+  UPDATE agent.tg_updates SET state = 'done', payload = NULL, finished_at = now(), received_at = now() - interval '31 minutes';
   INSERT INTO agent.hitl_pending (chat_id, execution_id, opened_at, expires_at) VALUES (111, 'zz', now() - interval '40 minutes', now() + interval '5 minutes');
   IF pg_temp.claim() IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [7 offene Karte]'; END IF;
   DELETE FROM agent.hitl_pending;
+  IF (SELECT count(*) FROM agent.tg_updates WHERE chat_id = '111') <> 2 THEN RAISE EXCEPTION 'FAIL [7] die Zeilen von vor 31 Minuten sind weg'; END IF;
   IF jsonb_array_length(pg_temp.claim()) IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'FAIL [7 31 Minuten]'; END IF;
 
   -- [8] vier Sachen, die vierte eine Neuigkeit: Blaettern erreicht sie; jeder Knopf oeffnet seine Sache, die Knoepfe bleiben

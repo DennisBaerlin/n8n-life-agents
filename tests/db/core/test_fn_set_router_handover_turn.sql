@@ -7,7 +7,7 @@
 --   3) zwei Abgaben im selben Zug: Anker ist die letzte; Abgabe-Zeile mit Ziel steht roh in der Werkzeug-Zeile
 --   4) kein Eintrag: andere Antwort, anderer Abgebender, juengerer Zug mit gleichem FRAME, fremde juengere Zeile, anderes Signal,
 --      zweiter Aufruf, leerer und ungueltiger Agent, Gruppenchat; andere Chats bleiben unberuehrt
---   5) danach ersetzt fn_set_router_memory_signal eine eigene Router-Fassung in der neuen letzten Zeile
+--   5) steht statt des Signals eine eigene Router-Fassung in der letzten Zeile, wandert sie unveraendert ans Ende
 --   6) der Router gab selbst ab: Aufruf und Ergebnis nach der Nutzer-Zeile, sein Satz wird NOFRAME; Datei-Netz ohne Eintrag
 BEGIN;
 DO $$
@@ -105,16 +105,14 @@ BEGIN
   -- (5)
   PERFORM pg_temp.turn('778006', jsonb_build_array(jsonb_build_array('agent.finance_advisor', v_a)), 'Ich gebe das weiter.');
   v_res := agent.fn_set_router_handover_turn(v_p || '{"chat_id":"778006","raw":"Ich gebe das weiter."}'::jsonb);
-  PERFORM agent.fn_set_router_memory_signal('{"chat_id":"778006","raw":"Ich gebe das weiter.","signal":"NOFRAME"}'::jsonb);
   IF (v_res->>'recorded')::boolean IS DISTINCT FROM true
      OR (SELECT string_agg(CASE WHEN message->>'type' = 'ai' AND message->'tool_calls' = '[]'::jsonb THEN message->>'content' ELSE message->>'type' END, ',' ORDER BY id)
-           FROM agent.orchestrator_chat_memory WHERE session_id = '778006') <> 'human,ai,tool,ai,tool,NOFRAME' THEN RAISE EXCEPTION 'FAIL [5] Signal nach dem Eintrag'; END IF;
-  RAISE NOTICE 'PASS [5] fn_set_router_memory_signal trifft die neue letzte Zeile';
+           FROM agent.orchestrator_chat_memory WHERE session_id = '778006') <> 'human,ai,tool,ai,tool,Ich gebe das weiter.' THEN RAISE EXCEPTION 'FAIL [5] eigene Fassung nach dem Eintrag'; END IF;
+  RAISE NOTICE 'PASS [5] eigene Fassung des Routers bleibt die letzte Zeile';
 
   -- (6) der Router gab selbst ab (kein Abgebender): Aufruf und Ergebnis, sein Satz wird zum Signal
   PERFORM pg_temp.turn('778007', '[]'::jsonb, E'Ich gebe das weiter.\nHANDOVER: monitor');
   v_res := agent.fn_set_router_handover_turn(v_p || jsonb_build_object('chat_id', '778007', 'from_agent', '', 'from_output', '', 'router_handover', true, 'raw', E'Ich gebe das weiter.\nHANDOVER: monitor'));
-  PERFORM agent.fn_set_router_memory_signal(jsonb_build_object('chat_id', '778007', 'raw', E'Ich gebe das weiter.\nHANDOVER: monitor', 'signal', '', 'content', 'Ich gebe das weiter.'));
   IF (v_res->>'recorded')::boolean IS DISTINCT FROM true
      OR (SELECT string_agg(CASE WHEN message->>'type' = 'ai' AND message->'tool_calls' = '[]'::jsonb THEN message->>'content' ELSE message->>'type' END, ',' ORDER BY id)
            FROM agent.orchestrator_chat_memory WHERE session_id = '778007') <> 'human,ai,tool,NOFRAME'

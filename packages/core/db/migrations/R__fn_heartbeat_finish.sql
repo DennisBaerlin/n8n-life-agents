@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_heartbeat_finish (WRITE) — Ergebnis des Sendens eines Waechter-Textes
---   Gegenstueck zu core.fn_heartbeat_claim; Aufrufer core.cron_heartbeat_watch je Nachricht nach dem Telegram-Versuch.
+--   Gegenstueck zu core.fn_heartbeat_claim; Aufrufer Zeitplan core.heartbeat_watch, je Nachricht nach dem Telegram-Versuch.
 --   p: {key (Pflicht, Schluessel aus dem Claim), sent (Pflicht, boolean), at (nur Test: Zeitpunkt statt now())}
 --   sent=true:  Merker festgeschrieben (core.fn_notify_commit), Sende-Abstand zurueck. Stufe '<signal>:<epoch>:<n>' ->
 --               alert_stage = n, last_alert_at; '<signal>:<epoch>:clear' -> Vorfall geschlossen, last_clear_at;

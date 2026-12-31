@@ -31,7 +31,7 @@ SET search_path = pg_catalog, estate, agent, core, pg_temp
 AS $$
 DECLARE
     v_perm TEXT;
-    -- NULLIF: das Tool reicht mask_sensitive als '' durch, wenn das LLM es weglaesst (4-arg-$fromAI-Default) —
+    -- NULLIF: ein leeres mask_sensitive zaehlt wie ein fehlendes —
     -- ''::boolean wuerfe. NULLIF('','')=NULL -> COALESCE -> false (Default = vollstaendige Mappe).
     v_mask BOOLEAN := COALESCE(NULLIF(p->>'mask_sensitive','')::boolean, false);
     v_lang TEXT;

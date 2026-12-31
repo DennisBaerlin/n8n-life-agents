@@ -655,9 +655,9 @@ function Resolve-OrchestratorIngress {
     }
 }
 
-# Eindeutige Test-update_id: update_id ist der Dedupe-Schluessel der Eingangs-Buendelung (agent.ingress_buffer, PK,
-# 2 min) -> eine zufaellige Wiederholung liefe still als Duplikat (drop). Millisekunden-Zeit x 100 + Zufall
-# kollidiert praktisch nie und bleibt unter 2^53 (JSON-/JS-sicher).
+# Eindeutige Test-update_id: update_id ist der Dedupe-Schluessel der Eingangs-Buendelung (agent.tg_updates, PK,
+# bleibt runtime.update_keep_days Tage) -> eine zufaellige Wiederholung liefe still als Duplikat. Millisekunden-Zeit
+# x 100 + Zufall kollidiert praktisch nie und bleibt unter 2^53 (JSON-/JS-sicher).
 function New-TestUpdateId {
     return [long]([System.DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 100 + (Get-Random -Minimum 0 -Maximum 100))
 }

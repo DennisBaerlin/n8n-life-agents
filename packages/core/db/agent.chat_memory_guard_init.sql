@@ -82,28 +82,3 @@ BEGIN
         PERFORM agent.fn_chat_memory_attach_guard(v_tbl);
     END LOOP;
 END $$;
-
--- Bestand bereinigen (idempotent): Denkbloecke aus allen Zeilen, handgesetzte Vorgaenger der Sperre abraeumen.
---   Rueckgabe: Zahl der bereinigten Zeilen.
-CREATE OR REPLACE FUNCTION agent.fn_chat_memory_cleanup()
-RETURNS bigint LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
-DECLARE v_tbl text; v_n bigint; v_total bigint := 0; v_evt name;
-BEGIN
-    FOR v_evt IN SELECT e.evtname FROM pg_event_trigger e JOIN pg_proc p ON p.oid = e.evtfoid
-                  WHERE e.evtname <> 'chat_memory_guard_ddl' AND p.prosrc LIKE '%strip_thinking%'
-    LOOP
-        EXECUTE format('DROP EVENT TRIGGER %I', v_evt);
-    END LOOP;
-    FOR v_tbl IN SELECT tablename FROM pg_tables WHERE schemaname = 'agent' AND right(tablename, 12) = '_chat_memory'
-    LOOP
-        EXECUTE format('DROP TRIGGER IF EXISTS strip_thinking ON agent.%I', v_tbl);
-        IF EXISTS (SELECT 1 FROM information_schema.columns
-                    WHERE table_schema = 'agent' AND table_name = v_tbl AND column_name = 'message' AND data_type = 'jsonb') THEN
-            EXECUTE format($q$UPDATE agent.%I SET message = agent.fn_strip_thinking_blocks(message)
-                               WHERE message->'content' @? '$[*] ? (@.type == "thinking" || @.type == "redacted_thinking")'$q$, v_tbl);
-            GET DIAGNOSTICS v_n = ROW_COUNT;
-            v_total := v_total + v_n;
-        END IF;
-    END LOOP;
-    RETURN v_total;
-END $$;

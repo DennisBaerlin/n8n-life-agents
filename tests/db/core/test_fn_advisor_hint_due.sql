@@ -3,7 +3,7 @@
 -- fruehestens nach sieben Tagen wieder (auch wenn er zwischendurch weg war), gescheitertes Senden verliert nichts; der Knopf zeigt spaeter
 -- genau die Punkte dieses Morgens, soweit sie noch gelten. Werte erfunden.
 BEGIN;
-DELETE FROM agent.chat_prompts; DELETE FROM agent.advisor_plans; DELETE FROM agent.advisor_accepted_alerts; DELETE FROM agent.ingress_buffer;
+DELETE FROM agent.chat_prompts; DELETE FROM agent.advisor_plans; DELETE FROM agent.advisor_accepted_alerts;
 DELETE FROM agent.handoff_tasks; DELETE FROM core.proactive_budget; DELETE FROM core.notification_state; DELETE FROM core.advisors;
 UPDATE agent.guide_onboarding_state SET status = 'completed', status_changed_at = now() - interval '90 days';
 UPDATE core.package_registry SET status = 'inactive' WHERE package <> 'core';

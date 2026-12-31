@@ -9,8 +9,8 @@
 --          * agent.guide_learn_watermark — per-Quelltabelle Cursor: Die
 --            agent.<agent>_chat_memory-Tabellen haben je eine eigene id-Sequenz -> ein Cursor je agent_name.
 --          Beide sind ephemerer Loop-State -> bewusst nicht im Backup-Block (manifest .backup).
--- Schreibpfade: Cron (Haupt-Owner-Credential) -> guide_learn_* via agent.fn_record_learn_candidates
---          (atomar, Watermark-Vorschub in derselben Tx); Orchestrator-Callback -> Status-Transition
+-- Schreibpfade: Zeitplan core.learn_context (Host-Rolle) -> guide_learn_* via agent.fn_record_learn_candidates
+--          (atomar, Watermark-Vorschub in derselben Tx); Knopf der Lern-Karte -> Status-Transition
 --          via agent.fn_approve_learn_candidate / agent.fn_reject_learn_candidate.
 -- Usage:   db_apply.ps1 -File packages\core\db\agent.guide_learn_init.sql
 -- Tests:   tests/db/core/test_guide_learn_schema.sql (+ test_fn_record/approve/reject_learn_candidate)

@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_session_package() — Paket der Login-Rolle, die eine publizierte Lese-fn gerade aufruft (READ)
 --   Die eine Regel fuer die Paket-Grenze der Lesefenster auf agent.*: session_user (bleibt auch in SECURITY DEFINER die
---   Login-Rolle) der Form <pkg>_ro/<pkg>_rw -> '<pkg>'; core_ro/core_rw, Haupt-Credential und Superuser -> NULL (sieht alle
+--   Login-Rolle) der Form <pkg>_ro/<pkg>_rw -> '<pkg>'; core_ro/core_rw, Host-Rolle und Superuser -> NULL (sieht alle
 --   Pakete). Aufrufer vergleichen: v_pkg IS NULL OR v_pkg = <Paket der Zeile bzw. Domain>.
 --   Keine Eingabe, keine Tabelle. SQL STABLE INVOKER, search_path gepinnt.
 --   Konsumenten: core.fn_advisor_domain_visible, core.fn_advisor_read_plan, core.fn_handoff_tasks_read, core.fn_handoff_register.

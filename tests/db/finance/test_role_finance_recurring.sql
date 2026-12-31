@@ -1,6 +1,6 @@
 -- tests/db/finance/test_role_finance_recurring.sql
--- Rollen-Perspektive der Dauerzahlungs- und Sparplan-Werkzeuge: alle Aufrufe laufen unter finance_rw (so wie die
---   Agent-Workflows), Fixture und Assertions als Superuser. Schreib-fns zuerst als Probelauf (core.fn_dry_run, rollt
+-- Rollen-Perspektive der Dauerzahlungs- und Sparplan-Werkzeuge: alle Aufrufe laufen unter finance_rw (so wie im
+--   Dienst), Fixture und Assertions als Superuser. Schreib-fns zuerst als Probelauf (core.fn_dry_run, rollt
 --   zurueck), dann echt; Lese-fns direkt. Abgedeckt: Dauerzahlung anlegen/aendern/buchen/loeschen, Resolver, Faelligkeit,
 --   Raten-Kette (lineage/current), Sparplan aendern/Ausfuehrung lesen+buchen/schliessen, fn_annual_equivalent.
 --   Ein Block je Werkzeug-Familie; Namen sind eindeutig, alles laeuft in einer Transaktion mit ROLLBACK.
@@ -273,7 +273,7 @@ BEGIN
   RAISE NOTICE 'PASS close_savings_plan (finance_rw)';
 END $$;
 
--- Block 3: fn_annual_equivalent (reine Rechenfunktion, in Views/Workflow-Queries unter finance_rw gelesen)
+-- Block 3: fn_annual_equivalent (reine Rechenfunktion, in Views und Abfragen unter finance_rw gelesen)
 DO $$
 DECLARE
   v_month numeric;

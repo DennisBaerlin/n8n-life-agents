@@ -48,7 +48,7 @@ BEGIN
   IF r->'owner'->'t'->>'core.hitl.btn_create' IS DISTINCT FROM 'Bestaetigen-DE'
      OR r->'member'->'t'->>'core.hitl.btn_create' IS DISTINCT FROM 'Confirm-EN' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [Chrome-Key fehlt: %]', r; END IF;
-  -- eigener Knopf-Text (New-HitlSummary -ApproveKeyExpr): summary.approve_key kommt ins Buendel
+  -- eigener Knopf-Text: summary.approve_key kommt ins Buendel
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.test_approve', 'de', 'Risiko-DE', 'core'), ('core.test_approve_done', 'de', 'Risiko-Ja-DE', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
   IF core.fn_hitl_texts(jsonb_build_object('summary', s || '{"approve_key":"core.test_approve"}'::jsonb, 'chat_id', '111'))
@@ -100,7 +100,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL hitl_texts [NULL-Payload: %]', r; END IF;
 
   -- ---------- {owner} in den Karten-Texten: der Weg des Gates (Rolle core_ro) ----------
-  -- 'Compose messages' fuellt nur eigene Parameter; ein roher {owner} staende als Luecke auf der Karte. Darum muss das
+  -- Der Karten-Renderer fuellt nur eigene Parameter; ein roher {owner} staende als Luecke auf der Karte. Darum muss das
   -- Buendel selbst den Vornamen tragen, ohne Haushaltsdaten den Ersatztext. Die Test-DB traegt keinen Katalog: die Zeilen
   -- hier haben die Form der Katalog-Texte.
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES

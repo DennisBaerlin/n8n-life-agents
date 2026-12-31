@@ -1,5 +1,5 @@
 -- tests/db/core/test_fn_hitl_card.sql
--- Karten des HITL-Gates (agent.hitl_cards): fn_open_hitl_card / fn_set_hitl_card_message / fn_get_hitl_card_choice /
+-- Karten des HITL-Gates (agent.hitl_cards): fn_open_hitl_card / fn_set_hitl_card_message / fn_get_hitl_card_message /
 -- fn_tap_hitl_card / fn_close_hitl_card. Schutz-Zeilen, die hier belegt sind:
 --   * nur der Empfaenger tippt, nur im Privatchat; der erste Tipp zaehlt; eine Wahl ausserhalb choices wird abgewiesen
 --   * Vier-Augen: je Stufe eine Zeile mit eigenem Token, ein Tipp des Mitglieds entscheidet die Owner-Karte nicht
@@ -58,7 +58,7 @@ BEGIN
   IF (r->>'updated')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL message [unbekanntes Token: %]', r; END IF;
   RAISE NOTICE 'PASS message [ergaenzt, unbekanntes Token ohne Wirkung]';
 
-  -- ---------- Sende-Daten: alles, was core.sub_hitl_send braucht, nie die Weck-Adresse ----------
+  -- ---------- Sende-Daten: alles, was der Dienst zum Senden braucht, nie resume_url ----------
   r := agent.fn_get_hitl_card_message(jsonb_build_object('token', t1));
   IF r->>'card_chat_id' IS DISTINCT FROM '900301' OR r->>'caption' IS DISTINCT FROM 'Zeile' OR r->>'lang' IS DISTINCT FROM 'de' OR jsonb_array_length(r->'card_parts') <> 2
      OR jsonb_array_length(r->'picture') <> 1 OR jsonb_array_length(r->'buttons') <> 1 OR r->>'token' IS DISTINCT FROM t1 THEN RAISE EXCEPTION 'FAIL senden [%]', r; END IF;
@@ -90,15 +90,14 @@ BEGIN
   IF (SELECT status FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'FAIL text [entscheidet die Karte]'; END IF;
   RAISE NOTICE 'PASS text [nur das Token, Karte bleibt offen]';
 
-  -- ---------- choice vor dem Warten, erster Tipp zaehlt ----------
-  IF agent.fn_get_hitl_card_choice(jsonb_build_object('token', t1))->>'choice' IS NOT NULL THEN RAISE EXCEPTION 'FAIL choice [vor dem Tipp]'; END IF;
-  IF (SELECT status FROM agent.hitl_cards WHERE token = t1) <> 'open' THEN RAISE EXCEPTION 'FAIL choice [Lesen schliesst die Karte]'; END IF;
+  -- ---------- erster Tipp zaehlt ----------
+  IF (SELECT choice FROM agent.hitl_cards WHERE token = t1) IS NOT NULL THEN RAISE EXCEPTION 'FAIL choice [vor dem Tipp]'; END IF;
   r := agent.fn_tap_hitl_card(v_tap);
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'choice' IS DISTINCT FROM 'a' OR r->>'action' IS DISTINCT FROM 'decide'
      OR r->>'route' IS DISTINCT FROM 'hitl' OR r->>'resume_url' IS NULL OR r->>'stage' IS DISTINCT FROM 'owner' THEN RAISE EXCEPTION 'FAIL tap [%]', r; END IF;
   r := agent.fn_tap_hitl_card(v_tap || jsonb_build_object('data', 'hitl:' || t1 || ':d'));
   IF r->>'reason' IS DISTINCT FROM 'already_decided' OR r ? 'resume_url' THEN RAISE EXCEPTION 'FAIL tap [zweiter Tipp: %]', r; END IF;
-  IF agent.fn_get_hitl_card_choice(jsonb_build_object('token', t1))->>'choice' IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL tap [zweiter Tipp aendert die Wahl]'; END IF;
+  IF (SELECT choice FROM agent.hitl_cards WHERE token = t1) IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL tap [zweiter Tipp aendert die Wahl]'; END IF;
   r := agent.fn_close_hitl_card(jsonb_build_object('token', t1));
   IF r->>'outcome' IS DISTINCT FROM 'approved' OR r->>'choice' IS DISTINCT FROM 'a' THEN RAISE EXCEPTION 'FAIL close [Wahl: %]', r; END IF;
   IF jsonb_array_length(r->'messages') IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'FAIL close [Nachrichten zum Markieren: %]', r; END IF;

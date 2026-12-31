@@ -1,9 +1,9 @@
 -- ============================================================
--- agent.fn_run_collect(p) — die Antwort eines Laufs abholen, den n8n an den Dienst provisioning/kern gegeben hat (deliver poll)
---   Eingabe p: {run_id, lost? (n8n gibt auf, weil der Dienst nicht antwortet)}. Rückgabe {ok:true, final:false, state (running|waiting)}
+-- agent.fn_run_collect(p) — die Antwort eines Laufs abholen, dessen Aufrufer sie selbst abholt (deliver poll)
+--   Eingabe p: {run_id, lost? (der Aufrufer gibt auf, weil der Dienst nicht antwortet)}. Rückgabe {ok:true, final:false, state (running|waiting)}
 --     | {ok:true, final:true, state, output, error (Code oder null), events:[{package, area_all_skipped}]}
 --     | {ok:false, reason:'not_found'} (keine Wurzel mit deliver poll, auch bei einer Kennung, die keine UUID ist).
---   Beim Ende vermerkt sie collected_by caller: Dann spricht n8n, nicht der Dienst. Hat der Dienst schon gesendet, ist output NO_REPLY.
+--   Beim Ende vermerkt sie collected_by caller: Dann spricht der Aufrufer, nicht der Dienst. Hat der Dienst schon gesendet, ist output NO_REPLY.
 --   lost bei einem offenen Lauf liefert den Text nach dem Stand der Datenbank mit error kern_unreachable; ein rechnender Lauf wird als
 --   lost vermerkt (der Dienst darf später noch eine Neuigkeit senden), ein wartender nicht. Wiederholt: dieselbe Rückgabe.
 --   Seiteneffekt: UPDATE agent.runs. Tests: tests/db/core/test_fn_run_collect.sql

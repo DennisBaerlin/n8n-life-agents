@@ -21,7 +21,7 @@
 --     + date_short = {from, to}: Datums-Kurzform der Mini-App (Mini-App UX 2026-10-30): ein Datum in [heute - 3 Monate,
 --     heute + 9 Monate) zeigt der Renderer ohne Jahr; heute = core.fn_today (Haushalts-Zeitzone, nicht die Geraeteuhr),
 --     asymmetrisch, damit kein „15.11." zwei Jahre meinen kann. Chat/HITL/Cron setzen es nie (dort immer mit Jahr).
---   INVOKER unter der Host-Credential (Muster core.fn_dispatch_callback); handler_fn ist installer-geschrieben und per
+--   INVOKER unter der Host-Rolle (Muster core.fn_dispatch_callback); handler_fn ist installer-geschrieben und per
 --   CHECK schema-qualifiziert, nie Caller-Input.
 --   p: Request-Body als Text
 --   bot: echter Benutzername des Bots (core.fn_app_bot_username, sonst null) fuer die Chat-Nachricht der Zeilen „Das kannst du tun“.

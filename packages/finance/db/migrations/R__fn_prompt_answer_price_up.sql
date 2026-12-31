@@ -15,7 +15,7 @@
 --   Rueckgabe {ok:true, append, then:'none', owner_notice?} | {ok:false, reason, toast}; reasons gone, answered, not_allowed,
 --   set_failed, unknown_option. Schreibfehler faengt ein eigener Block (Status bleibt asked). Bei gone und answered schliesst die
 --   Frage selbst (agent.chat_prompts superseded, fn_price_up_close_prompt).
---   VOLATILE, INVOKER unter der Host-Cred des Dispatchers.
+--   VOLATILE, INVOKER unter der Host-Rolle des Dispatchers.
 --   Tests: tests/db/finance/test_fn_prompt_answer_price_up.sql
 -- ============================================================
 -- Endgueltige Ablehnung (gone, answered): die Frage schliesst selbst, sonst bliebe sie offen und finge weiter Freitext

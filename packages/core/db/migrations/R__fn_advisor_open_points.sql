@@ -6,7 +6,7 @@
 --   Verbraucher: Kontext-Kopf des Beraters, Themen-Karte ("Noch offen"), Schlussprüfung (Art open_point), Stand.
 --   Rueckgabe jsonb [{id, text, section_key, topic}] (topic NULL am Abschnitt), nur ungeschlossene, nach id.
 --   SECURITY DEFINER (liest agent.advisor_plans ueber das Lesefenster), STABLE, search_path gepinnt; EXECUTE an die
---   Paket-Rollen (core.fn_provision_package_roles) und die Host-Cred; bewusst nicht core_ro (Frei-SQL laese sonst Plan-Texte).
+--   Paket-Rollen (core.fn_provision_package_roles) und die Host-Rolle; bewusst nicht core_ro (Frei-SQL laese sonst Plan-Texte).
 --   Hilfs-fns derselben Familie: core.fn_plan_open_points(state) (alle Punkte eines interview_state, auch geschlossene) und
 --   core.fn_plan_close_points(state, ids, by) (setzt resolved_at/resolved_by; Aufrufer prueft die Ids vorher),
 --   core.fn_plan_merge_points(bisherige, neue) (anhaengen ohne Dublette eines noch offenen Texts).

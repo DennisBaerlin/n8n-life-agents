@@ -1,7 +1,7 @@
 -- tests/db/finance/test_role_finance_import_setup.sql
 -- Rollen-Perspektive der Import-/Ersteinrichtungs-Werkzeuge unter finance_rw (Fixture und Assertions als Superuser,
 --   zwischen SET LOCAL ROLE und RESET ROLE nur der Aufruf der fn unter Test):
---   fn_import_update_row (tool_update_staging_row), fn_import_sweep (cron_refresh_fx_rates), fn_import_bundle
+--   fn_import_update_row (tool_update_staging_row), fn_import_sweep (Zeitplan finance.refresh_fx_rates), fn_import_bundle
 --   (tool_commit_import: Probelauf dry_run + Commit), fn_setup_next / fn_setup_advance / fn_setup_reanchor
 --   (tool_import_setup; reanchor mit Probelauf ueber core.fn_dry_run), fn_cancel_handoff_task
 --   (Probelauf ueber core.fn_dry_run, dropped und done_elsewhere; agent.handoff_tasks nur ueber das DEFINER-Fenster).

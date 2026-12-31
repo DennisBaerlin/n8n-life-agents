@@ -2,7 +2,7 @@
 -- estate.fn_morning_due ueber core.fn_morning_claim: fehlende Vorsorge-Dokumente stehen einmal in der Morgen-Nachricht des Owners, mit ihrer Zahl;
 -- der Knopf nennt sie je Person, solange sie fehlen; lange nicht Bestaetigtes hat den allgemeinen Satz. Werte erfunden.
 BEGIN;
-DELETE FROM agent.chat_prompts; DELETE FROM agent.ingress_buffer; DELETE FROM agent.advisor_plans; DELETE FROM agent.advisor_accepted_alerts;
+DELETE FROM agent.chat_prompts; DELETE FROM agent.advisor_plans; DELETE FROM agent.advisor_accepted_alerts;
 DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; DELETE FROM core.advisors; DELETE FROM estate.cases;
 UPDATE agent.guide_onboarding_state SET status = 'completed', status_changed_at = now() - interval '90 days';
 INSERT INTO core.package_registry (package, status) VALUES ('core', 'active'), ('estate', 'active') ON CONFLICT (package) DO UPDATE SET status = 'active';

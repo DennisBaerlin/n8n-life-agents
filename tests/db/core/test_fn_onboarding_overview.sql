@@ -6,8 +6,7 @@
 --   Core-Haushalt + alle aktiven Pakete (package_registry.status='active') mit <pkg>.onboarding_state.
 --   JSON-Shape-Vertrag (exakt assertiert): { ok:true, sections:[{package,key,label,status,ord}] }
 --   Sortierung: Core-Haushalt zuerst (package='core'), dann Pakete alphabetisch, je Paket nach ord.
---   Der Menue-Builder (core.sub_send_onboarding_menu) liest daraus nur den Status je <package>:<key>; die
---   Anzeige-Reihenfolge legt der Build fest (Get-OnboardingPackageOrder), nicht diese fn.
+--   Die Anzeige-Reihenfolge legt das Menue fest (provisioning/kern/src/ingress/menus/onboarding.ts), nicht diese fn.
 -- db_test hat KEIN seed_data -> finance/career-Sektionen + package_registry-Zeilen self-seeden. BEGIN..ROLLBACK.
 -- Rollen-Perspektive (core_ro gesperrt) in tests/db/core/test_core_ro_deny_acl.sql.
 BEGIN;

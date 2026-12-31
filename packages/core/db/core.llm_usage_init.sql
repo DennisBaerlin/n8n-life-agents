@@ -4,7 +4,7 @@
 --          eingespielt ueber core.fn_import_llm_usage (idempotent ueber id).
 --          Kosten sind bewusst keine Spalte (abgeleitet aus agent.ai_models.pricing_usd_per_mtok, Preise koennen sich
 --          aendern) -> core.fn_get_llm_cost_report rechnet sie beim Lesen.
--- Privacy: nur Zahlen, Modell, Workflow-Name und Zeit — nie Prompt-, Antwort- oder Header-Inhalte.
+-- Privacy: nur Zahlen, Modell, Name des Aufrufers und Zeit — nie Prompt-, Antwort- oder Header-Inhalte.
 -- Retention: 13 Monate, aufgeraeumt inline beim Import (kein Cron).
 -- ============================================================
 

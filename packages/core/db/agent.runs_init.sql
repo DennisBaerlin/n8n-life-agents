@@ -1,5 +1,5 @@
 -- ============================================================
--- agent.runs, agent.run_steps — Läufe des Dienstes provisioning/kern (Agenten und Zeitpläne ohne n8n)
+-- agent.runs, agent.run_steps — Läufe des Dienstes provisioning/kern (Agenten und Zeitpläne)
 --   Anwenden via: db_apply.ps1 -File packages\core\db\agent.runs_init.sql
 --
 -- agent.runs: je Lauf eine Zeile. Ein Verteiler ist die Wurzel (depth 0), sein Fach-Agent das Kind (depth 1). Wartet eine Karte,
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS agent.runs (
 );
 ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS claim_id uuid;
 ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS collected_at timestamptz;   -- Ende ist beim Nutzer oder unterwegs dorthin
-ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS collected_by text;          -- caller (hat abgeholt), kern (hat selbst gesendet), lost (n8n gab auf, der Lauf rechnete noch)
+ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS collected_by text;          -- caller (hat abgeholt), kern (hat selbst gesendet), lost (der Aufrufer gab auf, der Lauf rechnete noch)
 ALTER TABLE agent.runs DROP CONSTRAINT IF EXISTS runs_collected_pair;
 ALTER TABLE agent.runs ADD CONSTRAINT runs_collected_pair CHECK ((collected_at IS NULL) = (collected_by IS NULL) AND (collected_by IS NULL OR collected_by IN ('caller', 'kern', 'lost')));
 ALTER TABLE agent.runs ADD COLUMN IF NOT EXISTS turn jsonb;

@@ -2,7 +2,7 @@
 -- fn_handle_account_emoji_cb (CALLBACK HANDLER) -- Registry-Handler des Callback-Prefix 'acem' (nicht member_permeable)
 --   acem:<id>:<zeichen> speichert ueber fn_set_account ohne HITL-Karte: bewusste Ausnahme (der Tipp des Owners ist die Bestaetigung,
 --   das Zeichen rechnet nichts und ist sofort wieder aenderbar; docs/reference/packages.md). acem:<id>:more:<seite> schreibt nichts
---   und liefert die naechste Seite als choice_card (der Orchestrator sendet sie, Zweig 'Choice card?').
+--   und liefert die naechste Seite als choice_card (der Dienst sendet sie).
 --   Alte Knoepfe sind harmlos: der letzte Tipp gilt, geschlossenes oder geloeschtes Konto = Hinweis-Toast.
 --   Nur der Owner darf. p: {data, chat_id, chat_type}. Rueckgabe {ok:true, toast[, choice_card]} |
 --   {ok:false, reason (not_allowed|unknown|account_unavailable|rejected|error), toast}. Nie RAISE (EXCEPTION WHEN OTHERS).

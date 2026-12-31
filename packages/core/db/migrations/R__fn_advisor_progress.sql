@@ -36,7 +36,7 @@
 --   Eingabe p: {domain, chat_id}. Rueckgabe {ok:true, mode, scope, changes, phase, parts_total, parts_done, current_key, open_points, check,
 --   handoffs, rollout_next, stages, stage_current, stage_boundary, current, parts} | {ok:false, reason} (unaufgeloester Absender, fehlende Domaene,
 --   persoenlicher Plan aus Frei-SQL).
---   SECURITY DEFINER (liest agent.*), STABLE, search_path gepinnt; EXECUTE core_ro (util_create_core_ro.sql) + Host-Cred.
+--   SECURITY DEFINER (liest agent.*), STABLE, search_path gepinnt; EXECUTE core_ro (util_create_core_ro.sql) + Host-Rolle.
 --   Tests: tests/db/core/test_fn_advisor_progress.sql, tests/db/cross/test_role_permissions.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_progress(p jsonb)

@@ -5,7 +5,7 @@
 --   auf einen Tipp, darum ohne Fusszeile).
 --   RUECKGABE: {text, parts, buttons} in der Sprache der Person.
 --   core.fn_morning_more(p_pid, p_day, p_from) (READ): die naechsten Sachen dieses Tages, soweit noch offen; NULL = nichts mehr offen.
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_morning_claim.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_morning_claim.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_morning_message(p_pid text, p_items jsonb, p_day text, p_from int DEFAULT 0)
 RETURNS jsonb

@@ -5,7 +5,7 @@
 --   Text-Nachricht dieses Chats liest den Hinweis einmalig (agent.fn_take_dispatch_followup) und reicht ihn dem Router als
 --   followup_agent. Eine Zeile je Chat, last write wins (ein neuer Knopf ueberschreibt). Muster "aktiver Handler je Chat"
 --   (Rasa active_loop / PTB ConversationHandler).
---   p: { chat_id (nur Privatchat, numerisch positiv), agent ('agent.<name>', build-fix aus dem Arm, nie LLM; leer = Bindung des Chats loeschen) }
+--   p: { chat_id (nur Privatchat, numerisch positiv), agent ('agent.<name>', setzt der Dienst, nie das Modell; leer = Bindung des Chats loeschen) }
 --   Rueckgabe: {ok:true} | {ok:false, reason} (ungueltig). Nie RAISE (Komfort; ein Fehler darf den Relay nie stoeren).
 --   Tests: tests/db/core/test_fn_dispatch_followup.sql
 -- ============================================================

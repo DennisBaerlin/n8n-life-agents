@@ -116,7 +116,7 @@ BEGIN
     ), dd AS (
         -- groesste zuerst; mehr als acht -> sieben + „weitere n“ mit dem Rest (L5)
         SELECT d1.bucket,
-               -- Kurse kommen nur aus dem taeglichen Abruf (cron_refresh_fx_rates): die Zeile sagt das, statt eine Handlung vorzutaeuschen
+               -- Kurse kommen nur aus dem taeglichen Abruf (Zeitplan finance.refresh_fx_rates): die Zeile sagt das, statt eine Handlung vorzutaeuschen
                CASE WHEN bool_or(d1.val IS NULL) THEN jsonb_build_array(
                         jsonb_build_object('label', core.fn_ui_tpl('finance.app.overview.i_fx_missing'), 'value', NULL, 'kind', 'info'),
                         jsonb_build_object('label', core.fn_ui_tpl('finance.app.overview.todo_fx_missing'), 'value', NULL, 'kind', 'todo',

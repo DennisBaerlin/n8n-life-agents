@@ -21,7 +21,7 @@
 --   open = dieselbe Liste in derselben Reihenfolge mit allen Feldern, fuer die Chat-Antwort (core.fn_open_items_message); an die Seite
 --   gehen nur screens und banners.
 --   p_pid = die vom Dispatcher aufgeloeste Person (Zero-Trust); erste Anweisung Frei-SQL-Schutz.
---   INVOKER unter der Host-Credential wie core.fn_app_screen; handler_fn ist installer-geschrieben (CHECK), nie Input.
+--   INVOKER unter der Host-Rolle wie core.fn_app_screen; handler_fn ist installer-geschrieben (CHECK), nie Input.
 --   RUECKGABE: {screens:[{screen, title:<tpl>, icon}], banners:[…alert/warn…] | [ok-Banner], open:[…], failed} |
 --              {screens:[], banners:[], open:[], failed:false} (Frei-SQL)
 --   Tests: tests/db/core/test_fn_app_screen.sql, tests/db/core/test_fn_open_items.sql

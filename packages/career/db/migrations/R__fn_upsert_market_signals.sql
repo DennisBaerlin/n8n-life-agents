@@ -4,7 +4,7 @@
 --   aufgerufen (keyless Bundesagentur-Jobsuche-Fetch -> diese fn, kein LLM). Muster finance.fn_upsert_market_prices:
 --   extrahiert + still-guarded, damit die Upsert-Invarianten deterministisch testbar sind
 --   (tests/db/career/test_fn_upsert_market_signals.sql) statt nur im Zeitplan zu leben. Laeuft unter dem
---   Haupt-RW-Cred (schreibt career.market_signals). Nur Posting-Count; das Gehaltsband liefert der Advisor
+--   Host-Rolle (schreibt career.market_signals). Nur Posting-Count; das Gehaltsband liefert der Advisor
 --   on-demand via web_search (Entgeltatlas blockt automatischen Zugriff).
 --
 --   p = { "as_of":  "2026-06-29",                  (optional, default CURRENT_DATE)

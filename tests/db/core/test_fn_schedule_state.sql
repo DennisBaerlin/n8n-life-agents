@@ -2,7 +2,7 @@
 -- Termine der Zeitpläne: core.fn_schedule_sync / fn_schedule_claim / fn_schedule_finish und das Gesetz „last_due_at geht nie zurück“.
 -- Invarianten:
 --   * ein neuer Zeitplan beginnt jetzt; bekannte behalten ihren Stand
---   * eine Übernahme aus n8n (takeover) beginnt jetzt, auch bei bekanntem Stand, und holt nichts nach
+--   * eine Übernahme von einem anderen Ausführer (takeover) beginnt jetzt, auch bei bekanntem Stand, und holt nichts nach
 --   * ein Termin wird höchstens einmal vergeben; zu früh, zu spät und unbekannt haben je einen eigenen Grund; Frist aus der Einstellung
 --   * das Ergebnis gehört zum beanspruchten Termin; ein überholter Lauf überschreibt nichts
 -- BEGIN...ROLLBACK -> kein Residual-State.

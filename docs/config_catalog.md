@@ -197,7 +197,6 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `alarm_repeat_s` | `600` | integer 60..86400 | Ist der Dienst nicht erreichbar, kommt dieselbe Meldung höchstens einmal in so vielen Sekunden. | packages/core/db/migrations/R__fn_kern_alarm_note.sql |
 | `burst_gap_ms` | `1500` | integer >= 1 | Nachrichten, die höchstens so viele Millisekunden auseinander ankommen, werden zusammen beantwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `burst_max_ms` | `5000` | integer >= 1 | Nach so vielen Millisekunden antwortet der neue Dienst, auch wenn weiter Nachrichten kommen. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `burst_quiet_ms` | `1000` | integer >= 1 | So viele Millisekunden Ruhe wartet der neue Dienst nach der letzten Nachricht, bevor er antwortet. | packages/core/db/migrations/R__fn_claim_update.sql |

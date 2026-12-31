@@ -31,7 +31,7 @@
 --     sonst continue mit festem Auftrag: zweiter (letzter) Durchgang, wenn ein Punkt oder ein Speichern seit dem Durchgang Themen geaendert hat
 --     (agent.fn_advisor_changed_after_check) und die Grenze
 --     nicht erreicht ist, sonst "Pruefung fertig, Veroeffentlichen vorschlagen".
---   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
+--   VOLATILE, INVOKER (Host-Rolle), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_record_check_findings.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_advisor_record_check_findings(p jsonb)

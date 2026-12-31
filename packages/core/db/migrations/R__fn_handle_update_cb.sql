@@ -13,7 +13,7 @@
 --   Eingabe p: { data, chat_id (from.id) }
 --   Rueckgabe: {ok:true, toast, request_id} | {ok:false, reason:'owner_only'|'invalid'|'unknown_release'|
 --              'already_open'|'no_retry', toast}. Toasts in der Sprache des Tippenden (core.update.toast.*). Nie RAISE.
---   SECURITY INVOKER (Host-Cred des Dispatchers, die core.* schreibt), search_path gepinnt.
+--   SECURITY INVOKER (Host-Rolle des Dispatchers, die core.* schreibt), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_update_requests.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_handle_update_cb(p jsonb)

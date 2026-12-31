@@ -108,6 +108,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS pairing_state_one_open_per_person
 -- core.notification_state (source='knock', key=uid), nicht in einer eigenen Tabelle
 -- -> eine Dedup-Adresse aller Producer; fn_register_knock ruft core.fn_should_notify.
 
--- Lesepfad: nur die Haupt-Credential (Pre-Router) und die Pairing-fns. Kein Grant an core_ro:
+-- Lesepfad: nur die Host-Rolle (Eingang des Dienstes) und die Pairing-fns. Kein Grant an core_ro:
 -- die offenen Einmal-Codes stehen im Klartext, der Frei-SQL-Pfad darf sie nie sehen (nicht auf der
 -- Erlaubnisliste in util_create_core_ro.sql, zusaetzlich auf deren Deny-Liste).

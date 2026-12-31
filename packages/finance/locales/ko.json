@@ -50,7 +50,6 @@
   "finance.enum.savings_move.relocate": "예비 계좌 간 이동 (잔액 변동 없음)",
   "finance.enum.savings_move.reassign": "저축 목표 옮기기 (이체 없음)",
   "finance.label.target_amount_after": "받는 금액",
-  "finance.tpl.foreign_currency_amount": "{amount} (외화)",
   "finance.label.from": "출금 계좌",
   "finance.label.to": "입금 계좌",
   "finance.label.plan": "플랜",

@@ -510,7 +510,7 @@ BEGIN
 
   -- ---------- TEST 18 (per_user-Validator-Dispatch + wertfreie Meldung) ----------
   -- Eine per_user-Zeile '<base>__<pid>' muss den Paket-Validator ihres BASIS-Namens laufen lassen (ein exakter
-  -- NEW.name-Treffer liefe nie). Die Meldung traegt keinen Wert (sie erreicht ueber sub_error_notify den Owner).
+  -- NEW.name-Treffer liefe nie). Die Meldung traegt keinen Wert (sie erreicht ueber die Fehler-Meldung den Owner).
   CREATE FUNCTION agent.zz_test_pv_validator(p jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $f$
     SELECT CASE WHEN (p->>'salary_floor')::numeric < 0 THEN format('salary_floor %s must be >= 0', p->>'salary_floor') END
   $f$;

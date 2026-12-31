@@ -5,7 +5,7 @@
 -- Zweck: der root-Teil (Update-Pruefung, Auftraege aus dem Chat, Sicherung) laeuft ausserhalb des Dienstes und kann still
 --   stehen bleiben (Schleife im master des Docker-Verbunds). Jeder Lauf schreibt sein Lebenszeichen
 --   ueber core.fn_heartbeat_record (root per pg_su_psql, provisioning/lib/common.sh heartbeat_record); der Zeitplan
---   core.cron_heartbeat_watch zaehlt je Lauf die beobachtete Zeit (core.fn_heartbeat_claim) und meldet dem Owner,
+--   core.heartbeat_watch zaehlt je Lauf die beobachtete Zeit (core.fn_heartbeat_claim) und meldet dem Owner,
 --   wenn ein Signal zu lange schweigt. Eine Uhr: now() der DB; einzige Ausnahme ist notified_at (Zeitpunkt der letzten
 --   eigenen Sicherungs-Meldung, vom root-Teil mitgegeben).
 --   Bei uns anders als ein externer Heartbeat-Dienst (Healthchecks/Uptime Kuma): kein fremder Dienst (Owner-Entscheid);

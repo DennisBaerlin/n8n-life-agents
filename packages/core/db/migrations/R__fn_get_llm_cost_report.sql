@@ -25,7 +25,7 @@
 --   DB mit dem Kurs aus core.fn_currency_rate('USD', <Waehrung>) (Anbieter-Registry §3.14, kein Paket beim Namen). Ohne
 --   Waehrung (leerer Wert), ohne Anbieter oder ohne Kurs fehlt der Block, die Anzeige bleibt bei Dollar.
 --   Betraege auf 4 Nachkommastellen gerundet; die Anzeige formatiert nur.
---   Auth: nur die Haupt-Credential ruft sie (/kosten-Sub); core_ro ist ausdruecklich gesperrt (util_create_core_ro.sql), weil im
+--   Auth: nur die Host-Rolle ruft sie (Menue /kosten); core_ro ist ausdruecklich gesperrt (util_create_core_ro.sql), weil im
 --   Frei-SQL-Pfad das Modell die chat_id waehlt. SECURITY DEFINER, search_path gepinnt, alles voll-qualifiziert,
 --   kein dynamisches SQL in der fn selbst (den Kurs holt core.fn_currency_rate, INVOKER; es ruft die Anbieter-fn aus
 --   core.rate_providers per EXECUTE).
@@ -105,7 +105,7 @@ BEGIN
                COALESCE(sum(k.c_total), 0) AS usd30
           FROM k WHERE NOT k.unpriced GROUP BY k.wf
     ), wf_ranked AS (
-        -- Rang nach 30 Tagen; ohne Workflow immer zuletzt (landet in Sonstige)
+        -- Rang nach 30 Tagen; ohne Namen (wf NULL) immer zuletzt (landet in Sonstige)
         SELECT p.wf, p.usd7, p.usd30, row_number() OVER (ORDER BY (p.wf IS NULL), p.usd30 DESC, p.wf) AS rn FROM per_wf p
     ), mdl AS (
         SELECT model,

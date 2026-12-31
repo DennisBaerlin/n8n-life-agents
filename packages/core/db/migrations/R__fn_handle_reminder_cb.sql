@@ -7,17 +7,17 @@
 --     * mandatory         -> nie schaltbar (Pflicht-Erinnerung, z. B. Fristen im Ereignisfall): Toast core.toast.reminder_mandatory;
 --     * unbekannt/kaputt  -> Toast core.toast.reminder_unavailable.
 --   'rem:pause:on|off[:m]' = die tippende Person setzt oder beendet ihre Pause (core.fn_set_proactive_pause); falscher Text -> Toast.
---   Suffix ':m' = Knopf aus dem /reminders-Menue -> Rueckgabe route:'reminders' (der Orchestrator sendet das Menue mit dem
+--   Suffix ':m' = Knopf aus dem /reminders-Menue -> Rueckgabe route:'reminders' (der Dienst sendet das Menue mit dem
 --   neuen Stand neu); ohne Suffix (Karten-Knopf, z. B. [Nicht mehr erinnern]) ist die Bestaetigung die Zeile unter der Karte
 --   (edit.append, Knopf-Ausgang docs/reference/packages.md): <pkg>.cron.<key>.on_message|off_message, bei einer
---   Haushalts-Erinnerung aus dazu core.cron.off_reminders_hint (wie der feste cron_off-Arm); keine zweite Nachricht.
+--   Haushalts-Erinnerung aus dazu core.cron.off_reminders_hint (wie der feste Owner-Knopf cron_off); keine zweite Nachricht.
 --   Erreicht ueber core.fn_dispatch_callback (Member-Gate re-resolvt den Sender, member_permeable=true); der Owner
---   kommt ueber denselben generischen Dispatch (rem ist kein hartkodierter Orchestrator-Arm).
+--   kommt ueber denselben generischen Dispatch (rem hat keinen festen Owner-Weg).
 --   Eingabe p: { data, chat_id (from.id) }; chat_type wird nicht gelesen (kein Privatchat-Check).
 --   Rueckgabe: {ok:true, key, enabled, route? | edit?:{keep_text, append}} | Pause {ok:true, enabled, until_date, toast, route?}
 --     | {ok:false, reason (invalid_verb|unknown_key|mandatory|owner_only|reason der Schreib-fn), toast}.
 --   Erfolg ohne Toast (die Karte zeigt die Bestaetigung); Ablehnungs-Toasts in der Sprache des Tippenden. Nie RAISE.
---   SECURITY INVOKER (Host-Cred des Dispatchers, die core.config + agent.* schreibt), search_path gepinnt.
+--   SECURITY INVOKER (Host-Rolle des Dispatchers, die core.config + agent.* schreibt), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_reminder_prefs.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_handle_reminder_cb(p jsonb)

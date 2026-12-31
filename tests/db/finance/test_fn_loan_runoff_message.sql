@@ -2,7 +2,7 @@
 -- finance.fn_loan_runoff_message: die Nachricht „Kredit bald abbezahlt“ als fertiger Text (eine Adresse fuer Cron und
 -- „Als Text zeigen“). Erwartet wird jeweils der ganze Wortlaut.
 --   [1] Volltilgung, 2 offene Raten, letzte kleiner, Kreditgeber, Kaestchen (de) + Knopf Wohin mit dem Geld? + Abschalt-Knopf.
---   [2] Gegenprobe gegen die bisherige Workflow-Ausgabe (Intl, ko): Geld €200.00, Datum YYYY. MM. DD., Monat <Jahr>년 <M>월.
+--   [2] Gegenprobe gegen die Ausgabe von Intl (ko): Geld €200.00, Datum YYYY. MM. DD., Monat <Jahr>년 <M>월.
 --   [3] eine offene Rate ohne Kreditgeber, letzte nicht kleiner; mehr als 8 offen -> ohne Kaestchen.
 --   [4] groessere letzte Rate: Geld reicht (Knopf Wohin mit dem Geld?) / fehlt / alles verplant (Knopf Letzte Rate planen) /
 --       fehlender Kurs -> ohne Geld-Zeile.
@@ -95,7 +95,7 @@ BEGIN
     RAISE EXCEPTION E'FAIL [1] Volltilgung:\n%\n--- erwartet ---\n%\n%', m->>'text', v_exp, m; END IF;
   RAISE NOTICE 'PASS [1] Volltilgung de';
 
-  -- [2] Gegenprobe ko (Form der bisherigen Workflow-Ausgabe)
+  -- [2] Gegenprobe ko (Form der Ausgabe von Intl)
   m := finance.fn_loan_runoff_message(jsonb_build_object('loan_id', v_id, 'lang', 'ko', 'on', t));
   v_exp := '🎉 대출 „🧾 __lrm_auto__“ (Beispielbank) 상환이 곧 끝나요.' || E'\n'
         || '남은 상환 2회, 마지막 상환은 ' || to_char((r->>'last_due')::date, 'YYYY. MM. DD.') || ' (예상 €200.00).' || E'\n'

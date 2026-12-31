@@ -317,7 +317,7 @@ CREATE OR REPLACE FUNCTION finance.fn_monthly_equivalent(
 $$;
 
 -- fn_period_months: Monate je Periode eines Rhythmus (day/week ueber fn_days_per_month normalisiert). Die eine Adresse
--- fuer den Zins-Faktor einer Kreditrate (fn_loan_period_months, fn_loan_balance_at) und den Jahreswert.
+-- fuer den Zins-Faktor einer Kreditrate (fn_loan_period_months, fn_loan_simulate) und den Jahreswert.
 CREATE OR REPLACE FUNCTION finance.fn_period_months(p_interval int, p_unit finance.schedule_unit)
 RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
     SELECT GREATEST(COALESCE(p_interval, 1), 1) * CASE p_unit
@@ -360,7 +360,7 @@ $$;
 -- Monatsend-Clamping gegen den Anker, sonst fester Tag) bzw. jeder Tag aus p_days (feste Monatstage). Rein und
 -- IMMUTABLE (explizite timestamp-Casts + make_interval: keine Zeitzonen-Abhaengigkeit), LANGUAGE sql ohne STRICT/SET
 -- -> inlinebar. Gerufen u. a. von fn_recurring_due_open (Scheduler, Gueltigkeit/Status/gebucht dort) und fn_loan_simulate
--- (Restschuld-Vorschau, ueber fn_loan_balance_at) -> Erinnerung und Vorschau rechnen dasselbe Raster. Im Init,
+-- (Restschuld-Vorschau) -> Erinnerung und Vorschau rechnen dasselbe Raster. Im Init,
 -- weil Views es (indirekt) nutzen.
 CREATE OR REPLACE FUNCTION finance.fn_schedule_occurrences(
     p_anchor date, p_interval int, p_unit finance.schedule_unit, p_dom smallint, p_days smallint[],
@@ -466,18 +466,16 @@ BEGIN
 END;
 $$;
 
--- fn_loan_balance_at: voraussichtliche Restschuld zum Zieldatum -- rein, alle Eingaben als Argumente.
+-- fn_loan_simulate: die eine Simulation eines Kredits (Restschuld, Tilgungsende, Zinsen) -- rein, alle Eingaben als Argumente.
 --   p_balance  = Restschuld heute (positiv), p_rate_pct = Jahreszins, p_segments = die Raten-Glieder der Kette
 --   [{anchor, interval, unit, dom, days, valid_from, valid_to (exklusiv), amount (positiv)}], p_after = juengster
 --   erledigter (gebuchter/uebersprungener) Faelligkeitstermin der Kette (NULL = keiner), p_target, p_today.
 --   Rechnet jeden Rasterpunkt d mit d > p_after, valid_from <= d < valid_to, d <= p_target in Datumsfolge: Zins =
 --   fn_loan_monthly_interest(Restschuld, Zins, fn_period_months) (dieselbe Formel + Rundung wie jede Buchung), Tilgung =
 --   Rate - Zins. Faellige, noch nicht gebuchte Raten zaehlen mit; Annahme: gleicher Zins, keine Sondertilgung.
---   RUECKGABE: Restschuld (2 Nachkommastellen), 0 sobald getilgt; NULL bei Ziel <= heute, ohne Segmente (pausiert /
---   ohne Rate) oder ueber 2.400 Termine (Iterationsdeckel). Im Init, weil loan_overview (R__finance_views laeuft vor
---   allen R__fn_*) sie nutzt. Duenner Wrapper ueber fn_loan_simulate (eine Simulation, auch fuer das Tilgungsende).
--- fn_loan_simulate: der gemeinsame Kern (gleiche Argumente) -> (balance, payoff_date, interest_total):
---   balance        = wie fn_loan_balance_at;
+--   Guard (Ziel <= heute, ohne Segmente = pausiert / ohne Rate) und Deckel (ueber 2.400 Termine): alles NULL.
+--   Im Init, weil loan_overview (R__finance_views laeuft vor allen R__fn_*) sie nutzt.
+--   balance        = voraussichtliche Restschuld zum Zieldatum (2 Nachkommastellen), 0 sobald getilgt;
 --   payoff_date    = Termin der Rate, die die Restschuld auf <= 0 bringt (NULL: bis p_target nicht getilgt, schon
 --                    getilgt, Deckel oder Guard);
 --   interest_total = Summe der Zinsanteile aller simulierten Raten bis p_target bzw. bis zur Tilgung (inkl. der
@@ -552,12 +550,6 @@ BEGIN
     interest_total := v_int;
     remaining_count := v_n;
 END;
-$$;
-
-CREATE OR REPLACE FUNCTION finance.fn_loan_balance_at(
-    p_balance numeric, p_rate_pct numeric, p_segments jsonb, p_after date, p_target date, p_today date
-) RETURNS numeric LANGUAGE sql IMMUTABLE AS $$
-    SELECT (finance.fn_loan_simulate(p_balance, p_rate_pct, p_segments, p_after, p_target, p_today)).balance;
 $$;
 
 -- fn_valid_schedule_days: Domaene einer Liste fester Monatstage (recurring_payments.schedule_days_of_month,
@@ -3712,7 +3704,7 @@ $$;
 -- R__finance_views laeuft vor allen R__fn_*), hier am Ende, weil sie transactions/account_balances lesen.
 --   fn_recurring_last_done(rp): juengster erledigter (gebuchter oder uebersprungener) Faelligkeitstermin der ganzen
 --     Kette ("gebucht" keyt auf recurring_due_date). NULL = noch keiner.
---   fn_recurring_segments(rp): die aktiven Glieder der Kette als Segment-Liste (p_segments von fn_loan_balance_at/
+--   fn_recurring_segments(rp): die aktiven Glieder der Kette als Segment-Liste (p_segments von
 --     fn_loan_simulate; Schluessel anchor/interval/unit/dom/days = first_payment_date/schedule_interval/_unit/
 --     _day_of_month/_days_of_month; Gueltigkeit [valid_from, valid_to), Betrag positiv).
 --   fn_loan_projected_balance(loan, target, today): voraussichtliche Restschuld zum Zieldatum (bei gleichem Zins, ohne

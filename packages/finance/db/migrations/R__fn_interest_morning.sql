@@ -7,7 +7,7 @@
 --   p: {person_id, chat_id, role}, p_on Stichtag. RUECKGABE: [{key 'interest:<konto>:<JJJJMMTT>', latches}]; nur Owner, Schalter remind_interest.
 --   Familie: fn_interest_prompt(p_ask jsonb {account_id, account_name, account_label, amount, currency, period_end, value_date}) (READ) = Frage mit
 --     card, options und payload, auch fuer die Nachfrage bei geaendertem Betrag (finance.fn_prompt_answer_interest).
---   INVOKER unter der Host-Credential. Tests: tests/db/finance/test_fn_interest_morning.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/finance/test_fn_interest_morning.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_interest_prompt(p_ask jsonb)
 RETURNS jsonb

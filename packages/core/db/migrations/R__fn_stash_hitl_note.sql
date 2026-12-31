@@ -7,11 +7,11 @@
 --   Eingabe p: {chat_id (Telegram-Zahl), text}. Rueckgabe {ok:true, stored: Anzahl Zeilen, entry} | {ok:false, reason}. Nie RAISE.
 --   entry = die Person des Chats (core.fn_handoff_person) hat einen frisch beanspruchten vereinbarten Eintrag (working, claimed_at
 --   juenger als advisor.handoff_claim_ttl_minutes): die offene Karte gehoert zum Eintragen, geaendert wird dort nichts (der
---   Orchestrator verweist auf das Plan-Gespraech, Build-ToolCancelled sagt dem Modell dasselbe).
+--   Orchestrator verweist auf das Plan-Gespraech, die Auskunft ueber die abgebrochene Karte sagt dem Modell dasselbe).
 --   Familie: agent.fn_take_hitl_note(p) {execution_id, approved} -> {note: text|null}: liest und leert den Text an den Zeilen
---     der Execution; bei approved = true wird er nur geleert (die Karte galt, der Wunsch ist ueberholt). Nie RAISE (laeuft im
+--     der Karte (execution_id); bei approved = true wird er nur geleert (die Karte galt, der Wunsch ist ueberholt). Nie RAISE (laeuft im
 --     Gate neben agent.fn_set_hitl_pending_declined).
---   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
+--   VOLATILE, INVOKER (Host-Rolle), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_hitl_note.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_stash_hitl_note(p jsonb)

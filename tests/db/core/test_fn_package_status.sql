@@ -1,6 +1,6 @@
 -- tests/db/core/test_fn_package_status.sql
--- core.fn_package_status — die Laufzeit-Weiche des Core-Vermittlers
---   agent.sub_dispatch_agent ("ist das Ziel-Paket nutzbar?"). Status-Matrix: keine Registry-Zeile -> not_installed;
+-- core.fn_package_status — die Laufzeit-Weiche vor jedem Paket-Agenten
+--   ("ist das Ziel-Paket nutzbar?"). Status-Matrix: keine Registry-Zeile -> not_installed;
 --   installing/installed -> incomplete; inactive -> inactive; active -> ok. is_owner = der Absender ist der Owner
 --   (fn_resolve_sender role='owner'); nicht-numerische/fehlende chat_id -> false (nie Exception).
 BEGIN;

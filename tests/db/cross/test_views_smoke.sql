@@ -34,8 +34,8 @@ BEGIN
   IF to_regclass('finance.account_overview') IS NULL THEN
     RAISE EXCEPTION 'FAIL views_smoke: Sentinel finance.account_overview fehlt';
   END IF;
-  IF to_regclass('career.v_job_matches') IS NULL THEN
-    RAISE EXCEPTION 'FAIL views_smoke: Sentinel career.v_job_matches fehlt';
+  IF to_regclass('estate.v_register_gaps') IS NULL THEN
+    RAISE EXCEPTION 'FAIL views_smoke: Sentinel estate.v_register_gaps fehlt';
   END IF;
 
   RAISE NOTICE 'PASS views_smoke: % Views existieren + abfragbar (alle Paket-Schemas)', v_count;

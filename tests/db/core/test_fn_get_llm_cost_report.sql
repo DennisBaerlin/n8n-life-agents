@@ -1,7 +1,7 @@
 -- tests/db/core/test_fn_get_llm_cost_report.sql
 -- core.fn_get_llm_cost_report(p) — Datenmodell von /costs (/kosten): KI-Kosten 7/30 Tage aus core.llm_usage x
 --   agent.ai_models.pricing_usd_per_mtok. Prueft die Preis-Mathematik (Input, Cache schreiben 5m/1h, Cache lesen,
---   Output, Websuche, Langkontext-Stufe), den Warmhalte-Topf, unbepreiste Modelle, Top-N + Sonstige je Workflow,
+--   Output, Websuche, Langkontext-Stufe), den Warmhalte-Topf, unbepreiste Modelle, Top-N + Sonstige je Agent,
 --   je Modell, Vorwoche + Hochrechnung, Kaltstarts (Schwelle Default 20000), teuersten Tag in der Sitzungs-Zeitzone
 --   (= Haushalts-Zeitzone), Cache-Trefferquote, das DB-Owner-Gate (Mitglied/unbekannt -> owner_only).
 --   core_ro darf die fn nicht rufen (test_core_ro_deny_acl.sql). Alle Werte erfunden.
@@ -45,7 +45,7 @@ BEGIN
     ('1000000000004-aaaaaa-000004', noon - interval '13 days', 'agent.guide', 'zz-model-a', false, 0, 0, 0, 0, 100000, 0, 200),
     -- r5 heute Kaltstart: 30000 1h x 4 = 0,12
     ('1000000000005-aaaaaa-000005', noon, 'agent.finance', 'zz-model-a', false, 0, 30000, 30000, 0, 0, 0, 200),
-    -- r6 heute Langkontext: 2000 Input > 1000 -> Stufe input 3 -> 0,006; ohne Workflow -> Sonstige
+    -- r6 heute Langkontext: 2000 Input > 1000 -> Stufe input 3 -> 0,006; ohne wf -> Sonstige
     ('1000000000006-aaaaaa-000006', noon, NULL, 'zz-model-lc', false, 2000, 0, 0, 0, 0, 0, 200),
     -- r7 heute 00:30 Berlin (= gestern in UTC): 1 Mio Output x 10 = 10,00 -> teuerster Tag ist HEUTE nur in Haushalts-TZ
     ('1000000000007-aaaaaa-000007', (current_date + time '00:30')::timestamptz, 'agent.orchestrator', 'zz-model-a', false, 0, 0, 0, 0, 1000000, 0, 200);
@@ -84,7 +84,7 @@ BEGIN
   IF abs((e->>'usd')::numeric - 0.5) > 0.0001 THEN RAISE EXCEPTION 'FAIL [Warmhalten]: %', r->'kinds_d7'; END IF;
   IF (r->'kinds_d7'->0->>'kind') <> 'output' THEN RAISE EXCEPTION 'FAIL [Kostenarten absteigend]: %', r->'kinds_d7'; END IF;
 
-  -- Workflows: Top 2 nach 30 Tagen (Orchestrator 10,00, Finanzen 5,22), Rest = Sonstige (Guide 1,00 + ohne wf 0,006)
+  -- by_workflow: Top 2 nach 30 Tagen (Orchestrator 10,00, Finanzen 5,22), Rest = Sonstige (Guide 1,00 + ohne wf 0,006)
   IF r->'by_workflow'->0->>'workflow' <> 'agent.orchestrator' OR r->'by_workflow'->1->>'workflow' <> 'agent.finance'
      OR abs((r->'by_workflow'->1->>'usd_d7')::numeric - 5.22) > 0.0001 THEN
     RAISE EXCEPTION 'FAIL [Top-Workflows]: %', r->'by_workflow'; END IF;
@@ -114,7 +114,7 @@ BEGIN
     ON CONFLICT (category, key) DO UPDATE SET value = EXCLUDED.value;
   r := core.fn_get_llm_cost_report(jsonb_build_object('chat_id', '7601'));
   IF (r->'insights'->>'cold_starts_d7')::int <> 1 THEN RAISE EXCEPTION 'FAIL [Schwelle aus Config]: %', r->'insights'; END IF;
-  -- Default top_n 5: alle drei Workflows + Sonstige (nur ohne-wf-Zeile)
+  -- Default top_n 5: alle drei Namen + Sonstige (nur ohne-wf-Zeile)
   IF jsonb_array_length(r->'by_workflow') <> 4 THEN RAISE EXCEPTION 'FAIL [Default top_n]: %', r->'by_workflow'; END IF;
 
   -- Owner-Gate in der DB

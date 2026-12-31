@@ -11,7 +11,7 @@
 --   | {ok:false, reason: nothing_due, toast, edit:{append:''}} (nichts fehlt mehr: Einblendung, die Knoepfe verschwinden).
 --   Paket aus: die Registry prueft das nicht, deshalb hier (core.fn_package_active). Owner-only ueber die Registry (kein
 --   member_permeable; die Erinnerung geht nur an den Owner). Kein Write; ein Doppel-Tipp schickt den Text zweimal (bewusst,
---   wie die Listen). Nie RAISE (Dispatcher-Vertrag). SECURITY INVOKER (Host-Cred des Dispatchers), search_path gepinnt.
+--   wie die Listen). Nie RAISE (Dispatcher-Vertrag). SECURITY INVOKER (Host-Rolle des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/finance/test_fn_handle_docs_text_cb.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_handle_docs_text_cb(p jsonb)

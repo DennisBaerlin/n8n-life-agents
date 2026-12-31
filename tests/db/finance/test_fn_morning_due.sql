@@ -9,7 +9,7 @@ UPDATE finance.loans SET status = 'paid_off' WHERE status = 'active';
 UPDATE finance.recurring_payments SET status = 'paused' WHERE status = 'active';
 DELETE FROM finance.bank_todos; DELETE FROM finance.price_up_notices; DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks;
 DELETE FROM agent.advisor_plans; DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; DELETE FROM agent.reminder_pause;
-DELETE FROM agent.ingress_buffer; DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending;
+DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending;
 UPDATE core.package_registry SET status = 'inactive' WHERE package NOT IN ('core', 'finance');
 INSERT INTO core.package_registry (package, status) VALUES ('core', 'active'), ('finance', 'active') ON CONFLICT (package) DO UPDATE SET status = 'active';
 INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__md_o__', 'Olli Muster', 'owner'), ('__md_p__', 'Petra Muster', 'partner'), ('__md_k__', 'Kim Muster', 'child')
@@ -37,7 +37,7 @@ INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
   ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
 ON CONFLICT (kind) DO NOTHING;
 
--- due(Person, Tag): Schluessel in Reihenfolge; Merker liegen danach reserviert in pg_temp.l. done(sent) schliesst ab wie der Workflow.
+-- due(Person, Tag): Schluessel in Reihenfolge; Merker liegen danach reserviert in pg_temp.l. done(sent) schliesst ab wie der Zeitplan.
 CREATE TEMP TABLE l (latches jsonb) ON COMMIT DROP;
 CREATE FUNCTION pg_temp.due(p_pid text, p_on date DEFAULT core.fn_today()) RETURNS text LANGUAGE plpgsql AS $f$
 DECLARE r jsonb;

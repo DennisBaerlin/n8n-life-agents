@@ -5,7 +5,7 @@
 --   vereinbarter Eintraege nach dem Veroeffentlichen erinnert sie nie: die Liste kommt einmal (core.fn_plan_rollout_next),
 --   danach bleibt sie still im Menue sichtbar (handoffs_open). Den Text baut
 --   core.fn_advisor_resume_message (auch fuer den Tipp auf die Zeile der Morgen-Nachricht).
---   p: { person_id? (nur diese Person), order:["core:household","<pkg>:<key>",…], plan_order:["<domain>",…] } — build-time wie beim Orchestrator, damit
+--   p: { person_id? (nur diese Person), order:["core:household","<pkg>:<key>",…], plan_order:["<domain>",…] } — aus den Manifesten wie bei core.fn_get_next_step, damit
 --      core.fn_get_next_step dieselbe Antwort gibt wie beim Gruss.
 --   Ausserhalb core.fn_in_reminder_window() -> leere Liste. Je Person mit Telegram-Verbindung, hoechstens ein Item:
 --     * core.fn_reminder_allowed('advisor_resume', person) (Knopf rem:off:advisor_resume, Notschalter
@@ -28,7 +28,7 @@
 --       {topic_part} = core.advisor_resume.topic_part {topic} oder ''; msg[1] bei offenen Punkten
 --       core.advisor_resume.open_tasks {n} bzw. open_task_one; Knopf [Weiter] plan:resume:<domain>:<plan_id>.
 --     Den zweiten Knopf [Nicht mehr erinnern] (rem:off:advisor_resume) setzt core.fn_open_items.
---   Aufrufer: core.fn_morning_claim. VOLATILE (reserviert Merker ueber core.fn_nudge_stage). INVOKER unter der Host-Cred, search_path gepinnt, Body schema-qualifiziert. Kein Write-Tool: nur Merker.
+--   Aufrufer: core.fn_morning_claim. VOLATILE (reserviert Merker ueber core.fn_nudge_stage). INVOKER unter der Host-Rolle, search_path gepinnt, Body schema-qualifiziert. Kein Write-Tool: nur Merker.
 --   Tests: tests/db/core/test_fn_advisor_resume_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_resume_due(p jsonb DEFAULT '{}'::jsonb)

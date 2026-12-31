@@ -13,7 +13,7 @@
 --     goals_triggers    je aktives Sparziel: Stand von Ziel
 --     risk_profile, crossborder und unbekannte Teile: []
 --   Absender nicht aufgeloest oder Kind -> [] (Haushaltszahlen nur fuer Erwachsene).
---   INVOKER (Host-Cred des Renderers), plpgsql (late-bound).
+--   INVOKER (Host-Rolle des Renderers), plpgsql (late-bound).
 --   Tests: tests/db/finance/test_fn_plan_section_facts.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_plan_section_facts(p_section_key text, p_chat_id text)

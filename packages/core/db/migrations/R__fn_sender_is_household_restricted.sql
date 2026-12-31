@@ -4,7 +4,7 @@
 --   Backstop der Werkzeug-fns (Monitor-Trigger): sperrt nur eine aufgeloeste Person, die den Haushalt nicht sieht (Kind,
 --   Rolle fehlt). Unbekannte oder nicht-numerische chat_ids laesst sie durch: echte Unbekannte erreichen kein Werkzeug (das
 --   Sender-Gate des Orchestrators endet vorher), und die Werkzeug-Harnesses arbeiten mit Test-chat_ids ohne Person. Das
---   fail-closed-Tor vor Agenten bleibt core.fn_sender_sees_household (Vermittler, Monitor-Eingang, Hilfe-Agent).
+--   fail-closed-Tor vor Agenten bleibt core.fn_sender_sees_household (provisioning/kern/src/agent.ts, Hilfe-Agent).
 --   Rueckgabe boolean, nie NULL. search_path gepinnt, REVOKE PUBLIC (Aufrufer: DEFINER-/Host-fns).
 --   Tests: tests/db/core/test_monitor_child_view.sql
 -- ============================================================

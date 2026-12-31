@@ -7,7 +7,7 @@
 --   Eingabe p: {prompt (Zeile agent.chat_prompts), key, chat_id, lang}.
 --   Rueckgabe {ok:true, append, then:'none', run?} | {ok:false, reason, toast}; reasons not_allowed, unknown_option, gone (inzwischen gibt es
 --   einen Kurs, eine andere Quelle oder die Position nicht mehr; die Frage schliesst selbst), set_failed.
---   INVOKER unter der Host-Cred des Dispatchers. Tests: tests/db/finance/test_fn_price_gap_morning.sql
+--   INVOKER unter der Host-Rolle des Dispatchers. Tests: tests/db/finance/test_fn_price_gap_morning.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_prompt_answer_price_symbol(p jsonb)
 RETURNS jsonb

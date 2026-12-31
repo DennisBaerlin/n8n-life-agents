@@ -1,6 +1,6 @@
 -- ============================================================
 -- core.fn_advisor_pins(p) — offener Berater-Entwurf einer Person als Router-Flags (READ)
---   Die eine Adresse fuer "wer hat einen offenen Entwurf": der Orchestrator-Knoten 'Interview pin' liest beide Flags
+--   Die eine Adresse fuer "wer hat einen offenen Entwurf": der Dienst (provisioning/kern/src/ingress/flags.ts) liest die Flags
 --   in den Laufzeit-Block des Router-Prompts (Regel 3 bzw. 3c in orchestrator_agent_instructions.md).
 --   Massgeblich ist der juengste Entwurf (status draft) der Person, dessen Paket aktiv ist (Join core.advisors +
 --   core.package_registry):
@@ -17,7 +17,7 @@
 --                         Frage kapert das Routing nicht, eine in Pause (core.fn_chat_prompt_pause) auch nicht.
 --   Eingabe p: { person_id, role } aus agent.fn_resolve_sender (nie LLM), optional chat_id (ohne -> open_prompt_agent null).
 --   Rueckgabe jsonb genau { interview_advisor, paused_advisor, open_prompt_agent } (text|null); wirft nie (Fehler -> alle null).
---   STABLE, INVOKER, nur Host-Cred: person_id und role kommen vom Aufrufer, ein core_ro-Grant
+--   STABLE, INVOKER, nur Host-Rolle: person_id und role kommen vom Aufrufer, ein core_ro-Grant
 --   liesse jede freie core_ro-Abfrage (guide/monitor postgres_select) fremde Entwuerfe erfragen. search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_pins.sql, tests/db/cross/test_role_permissions.sql (core_ro abgewiesen)
 -- ============================================================

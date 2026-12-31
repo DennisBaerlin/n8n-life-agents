@@ -1,6 +1,6 @@
 -- tests/db/estate/test_role_estate_cases.sql
 -- Rollen-Perspektive der estate-Werkzeuge rund um Fälle, Vorsorge-Register und Fundstellen: alle fns laufen unter
---   estate_rw (so wie die n8n-Knoten sie aufrufen). Schreib-Werkzeuge mit Karte rufen zuerst den Probelauf
+--   estate_rw (so wie der Dienst sie aufruft). Schreib-Werkzeuge mit Karte rufen zuerst den Probelauf
 --   core.fn_dry_run (zurückgerollt) und nach dem Tipp die fn direkt; fn_create_case_task (kein HITL) und die
 --   Lese-fns (fn_preview_case, fn_resolve_storage_place) direkt. Geprüft wird die echte Wirkung auf die Tabellen
 --   (Zahlen/Werte), nicht nur "kein Fehler": fehlende Tabellen-/Sequenz-/EXECUTE-Rechte bricht den Block ab.

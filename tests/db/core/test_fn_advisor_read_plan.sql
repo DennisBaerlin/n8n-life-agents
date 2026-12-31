@@ -6,7 +6,7 @@
 --   LLM-gesteuert). Die zentrale Isolations-Aussage: Person B (222 -> lena) bekommt B's Plan, nie A's (erika).
 --   core_ro (Frei-SQL guide/monitor) liest agent.advisor_plans nicht; die RLS dahinter laesst nur Haushalts-Plaene
 --   (person_id NULL) durch.
---   (Das gebundene read_plan-Tool des career_advisor ruft genau diese fn mit der build-fixen chat_id.)
+--   (Das gebundene read_plan-Tool des career_advisor ruft genau diese fn mit der chat_id des Laufs.)
 -- db_test seedet kein context_scopes -> die per_user-Zeile career_planning wird hier selbst geseedet (sonst
 --   COALESCE -> household -> person_id NULL -> kein Person-Scope). core.advisors leer -> plan_context-Fallback
 --   '<domain>_planning' = 'career_planning'. BEGIN..ROLLBACK -> kein Residual-State.

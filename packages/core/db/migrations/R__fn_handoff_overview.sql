@@ -74,7 +74,7 @@ REVOKE ALL ON FUNCTION core.fn_handoff_list_shown_at(text) FROM public;
 --   handoff:<domain>:<max_task_id> -> core.fn_handle_handoff_cb beansprucht nur bis dahin (eine spaeter vereinbarte
 --   Aufgabe kommt in die naechste Uebersicht). Es zaehlen die Aufgaben, die core.fn_handoff_status_now als open
 --   sieht (auch working mit abgelaufenem Claim: ein abgebrochener Lauf darf nichts verstecken).
---   Nur lesend, Host-Cred. Tests: tests/db/core/test_fn_handoff_tasks.sql
+--   Nur lesend, Host-Rolle. Tests: tests/db/core/test_fn_handoff_tasks.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_handoff_overview(p jsonb)
 RETURNS jsonb

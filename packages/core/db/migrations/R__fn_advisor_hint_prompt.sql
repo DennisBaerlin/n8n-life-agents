@@ -24,7 +24,7 @@
 --     later -> Merker (core.fn_advisor_defer_hint_key, 30 Tage), then none.
 --   Familie: agent.fn_advisor_defer_hint(p) — Werkzeug tool_defer_hint (ohne Gate; "bitte nicht mehr danach fragen"):
 --     {domain, chat_id, key} -> {ok:true, key} | {ok:false, code: invalid_input | unknown_hint {keys} | no_permission}.
---   VOLATILE, INVOKER (Host-Cred), search_path gepinnt; Paket-fns nur ueber Registry + to_regprocedure.
+--   VOLATILE, INVOKER (Host-Rolle), search_path gepinnt; Paket-fns nur ueber Registry + to_regprocedure.
 --   Tests: tests/db/finance/test_fn_advisor_hints.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_hint_row(p_domain text, p_hint jsonb, p_lang text)

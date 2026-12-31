@@ -26,7 +26,7 @@
 --     reinen Monaten (ausser Termin-Triggern) bekommt den Anker-Tag anchor_day (der Tag von "next 31st", sonst des Starts): fn_next_check
 --     haelt ihn, ein 31. wird in kurzen Monaten zum Monatsende und kehrt zurueck. Zahl-Felder als Text mit Punkt oder Komma
 --     (agent.fn_parse_decimal_or_null); unlesbar -> {ok:false}.
---     package (Lifecycle-Owner, Binding-fix, nie $fromAI; Default 'core'), chat_id (fuer die Kinder-Sicht-Pruefung).
+--     package (Lifecycle-Owner, Binding-fix, nie vom Modell; Default 'core'), chat_id (fuer die Kinder-Sicht-Pruefung).
 --   Rueckgabe (Post-State): {ok:true, trigger_id, status:'armed', next_check_at,
 --     check_interval (normalisiert — DB-berechnet), due_date (aufgeloest, nur date-Trigger), armed_count (Domain),
 --     card_lines (Karten-Zeilen der DB-Werte, sonst []); nur drawdown zusaetzlich reference_value, reference_as_of,
@@ -46,7 +46,7 @@ CREATE OR REPLACE FUNCTION agent.fn_create_monitor_trigger(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_domain   TEXT := COALESCE(NULLIF(trim(p->>'domain'), ''), 'general');
-    v_pkg      TEXT := lower(trim(COALESCE(p->>'package', 'core')));  -- Lifecycle-Owner (Binding-fix, nie $fromAI); Default core = Host
+    v_pkg      TEXT := lower(trim(COALESCE(p->>'package', 'core')));  -- Lifecycle-Owner (Binding-fix, nie vom Modell); Default core = Host
     v_label    TEXT := trim(COALESCE(p->>'label', ''));
     v_type     TEXT := NULLIF(trim(COALESCE(p->>'trigger_type', '')), '');
     v_method   TEXT := COALESCE(NULLIF(trim(p->>'acquisition_method'), ''), 'none');

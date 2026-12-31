@@ -4,14 +4,14 @@
 --   ohne Suffix bleiben "Abschnitt erneut oeffnen". Veraltet heisst: der callback ist nicht mehr der aktuelle Schritt des
 --   Tippenden (neu gerechnet), nicht "Status <> unknown" — ein Zuerst-Abschnitt eines Plans darf erledigt oder
 --   uebersprungen sein. Rolle und for_roles sind damit mitgeprueft (ein Kind kann keinen fremden career-Knopf nutzen).
---   Eingabe p: { chat_id, data, order, plan_order } (order/plan_order wie core.fn_get_next_step, build-time).
+--   Eingabe p: { chat_id, data, order, plan_order } (order/plan_order wie core.fn_get_next_step).
 --   Rueckgabe jsonb:
 --     ohne Suffix                     -> { ok:true, data }                 (unveraendert)
 --     aktuell                         -> { ok:true, data:<ohne Suffix> }   + Wiederholungs-Zaehler dieses Schritts zurueck
 --                                        (core.fn_notify_resolve je Key: ein gueltiger Tipp ist kein ignoriertes Angebot)
 --     veraltet / unbekannter Absender -> { ok:false, reason:'stale', toast } (core.toast.step_done, Sprache des Tippenden);
 --                                        der Orchestrator sendet danach die Uebersicht.
---   Wirft nie. SECURITY DEFINER (schreibt core.notification_state), search_path gepinnt; Aufrufer: Orchestrator (Host-Cred).
+--   Wirft nie. SECURITY DEFINER (schreibt core.notification_state), search_path gepinnt; Aufrufer: Orchestrator (Host-Rolle).
 --   Tests: tests/db/core/test_fn_check_next_step_tap.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_check_next_step_tap(p jsonb)

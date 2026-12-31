@@ -34,7 +34,7 @@
 --   (monitor_triggers.problem_pending_at) und im ersten Lauf im Fenster nachgereicht, solange der Trigger noch scheitert.
 --   Eingabe jsonb: { now? (Test-Injektion), observations?: [{trigger_id, ok, value,
 --     unit, as_of, source_url, reason}], fail_alert_streak? (Override; Default zur Laufzeit aus
---     core.config monitor.fail_alert_streak, bewusst kein Build-Time-Baking) }.
+--     core.config monitor.fail_alert_streak, bewusst nicht fest im Code) }.
 --   Budget: Die Sammelnachricht je Lauf belegt den Tages-Slot 'monitor' des Owners: faellige Daten als deadline (immer, auch in
 --   der Pause), Vorwarnungen und Info als normal und nur mit Platz. Ohne Platz bleibt die Zeile unveraendert faellig. Wert-Trigger ohne Claim.
 --   Rueckgabe: { ok, checked, in_window (false = der Cron sendet ohne Ton), fired:[...], info:[...], problems:[...] },

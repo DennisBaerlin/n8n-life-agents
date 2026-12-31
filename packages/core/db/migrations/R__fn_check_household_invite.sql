@@ -3,7 +3,7 @@
 --   Pre-Gate-Pruefung des tool_invite_household_member-Tools (agent.guide): laeuft vor dem HITL-Gate
 --   und vor jedem pairing_state-Write. Deterministische Pruefungen:
 --     1. Owner-Gate: nur der gepairte Haushalts-Owner darf einladen. Die Sender-Identitaet kommt
---        aus der Telegram-chat_id (Privatchat: chat.id == from.id), nie aus $fromAI.
+--        aus der Telegram-chat_id (Privatchat: chat.id == from.id), nie vom Modell.
 --        fn_resolve_sender(uid).role muss 'owner' sein.
 --     1b. Bot-Name bekannt (core.fn_app_bot_username), sonst keine Einladung.
 --     2. Ziel-Person: existiert genau eine family-Person zum Namen (gleiche Match-Logik wie
@@ -14,7 +14,7 @@
 --   "only the household owner can issue member invitations", "person_name is required", Name unbekannt/mehrdeutig,
 --   "the owner cannot be invited as a member", "... is already paired to a Telegram account".
 --   Wird auch von fn_invite_household_member (Write-Pfad) als gemeinsamer Validierungs-Kern gerufen.
---   Lesepfad unter der Haupt-Credential (agent direkt erreichbar).
+--   Lesepfad unter der Host-Rolle (agent direkt erreichbar).
 --   Invarianten-Tests: tests/db/core/test_fn_invite_household_member.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_check_household_invite(p jsonb)

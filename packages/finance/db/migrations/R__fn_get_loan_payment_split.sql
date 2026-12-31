@@ -26,7 +26,7 @@ $$;
 
 -- ============================================================
 -- fn_get_loan_payment_split (READ) -- die eine Zins/Tilgungs-Formel einer Kreditrate
---   Gerufen von der HITL-Vorschau in tool_book_loan_payment (read-only, Tool-Cred finance_rw; auch unter
+--   Gerufen von der HITL-Vorschau in tool_book_loan_payment (read-only, Rolle finance_rw; auch unter
 --   finance_ro lesbar), von fn_book_loan_payment (Buchung) und von fn_recurring_occurrence_amount (Erinnerung)
 --   -> Karte, Erinnerung und Buchung zeigen garantiert dieselben Zahlen. Den Zins entscheidet fn_loan_allocate (ein
 --   Monatszins je Termin mal Monate der Raten-Periode, auf die Restschuld an diesem Termin, genau einmal).

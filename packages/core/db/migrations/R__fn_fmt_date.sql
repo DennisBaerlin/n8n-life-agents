@@ -7,7 +7,7 @@
 --   date-Parameter), nutzen diese fn.
 --   Fehlt das Muster oder die Sprache -> ISO 'YYYY-MM-DD'. NULL -> NULL.
 --   Kein eigener Grant: liest core.ui_languages; wer sie unter einer Paket-Rolle ruft, braucht dort SELECT
---   (Aufrufer heute: SECURITY-DEFINER-fns wie estate.fn_render_emergency_binder und das Haupt-Credential).
+--   (Aufrufer heute: SECURITY-DEFINER-fns wie estate.fn_render_emergency_binder und die Host-Rolle).
 --   Tests: tests/db/core/test_fn_fmt_date.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_fmt_date(p_date date, p_lang text)

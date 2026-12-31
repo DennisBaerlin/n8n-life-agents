@@ -64,7 +64,7 @@
 --   Partial-tolerant: jeder Soll-Block optional; fehlt der Plan/das Fakt, entfaellt die Metrik still
 --   (kein Crash, leeres alerts moeglich). Robust bei leeren Live-Daten.
 --
---   Rollen-Pfad: aufgerufen vom Core-Wrapper unter dem Haupt-RW-Credential -> erreicht finance.*-Views
+--   Rollen-Pfad: aufgerufen vom Core-Wrapper unter der Host-Rolle -> erreicht finance.*-Views
 --   direkt; agent.* nur ueber die publizierten Fenster core.fn_advisor_read_plan / fn_monitor_trigger_
 --   summary (eine finance-schema-fn liest agent.* nicht direkt). STABLE/INVOKER.
 --

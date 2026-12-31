@@ -16,24 +16,24 @@
 --   Seiteneffekt: kippt der household-Bereich offen<->fertig -> core.fn_menu_refresh_request() (Menue-Knopf neu setzen).
 --
 --   SECURITY INVOKER (bewusst kein DEFINER) — der Write kreuzt keine Schema-Grenze, die der
---   Aufrufer nicht ohnehin darf: der Guide/Host-Cred schreibt agent.*, finance_rw schreibt nur finance.*.
+--   Aufrufer nicht ohnehin darf: der Guide/Host-Rolle schreibt agent.*, finance_rw schreibt nur finance.*.
 --   Die Isolation haelt damit durch die Grants des Aufrufers selbst (ein finance_rw-Aufruf mit package='core'
 --   scheiterte an "permission denied for schema agent" — kein Eskalations-Fenster). EXECUTE wird in
 --   core.fn_provision_package_roles an <pkg>_rw gegrantet. search_path gepinnt; Suffix '.onboarding_state'
---   ist literal (nie 2. %I) + Name-Regex + to_regclass-Guard. package ist build-time-konstant (nie $fromAI).
+--   ist literal (nie 2. %I) + Name-Regex + to_regclass-Guard. package ist fest im Code (nie vom Modell).
 --   Kein HITL: setzt nur den Fortschritts-Marker (kein Finanz-Write); die eigentlichen Onboarding-Writes
 --   laufen ueber die gebundenen HITL-Tools (tool_set_household_facts, tool_create_* etc.).
 --
 --   Per-User-Scope (Paritaet agent.fn_set_context_facts): traegt das Paket in core.context_scopes einen
 --   per_user-Context (career), ist das Onboarding pro Person. Die person_id kommt deterministisch aus der nicht-
---   spoofbaren chat_id (p->>'chat_id') via agent.fn_resolve_sender (nie LLM/$fromAI; Numerik-Guard wie fetch_context).
+--   spoofbaren chat_id (p->>'chat_id') via agent.fn_resolve_sender (nie vom Modell; Numerik-Guard wie fetch_context).
 --   Unaufgeloester Sender auf per_user -> {ok:false, reason:'unresolved_sender'} ohne Write (fail-closed; das echte Gate).
 --   Vor dem UPDATE materialisiert core.fn_ensure_onboarding_person die Sektionszeilen der Person aus dem Katalog
 --   (Lazy-Onboarding einer weiteren Person). UPDATE + Completeness-Read tragen dann das person_id-Praedikat.
 --   household-Pakete (finance/guide/estate, scope-frei in context_scopes): kein person_id; schreiben darf nur der
 --   Owner — ein positiv aufgeloestes Mitglied (p->>'chat_id') -> {ok:false, code:'owner_only', reason (EN-Satz mit naechstem Schritt)} ohne Write, ueber
 --   das publizierte Fenster core.fn_check_write_permission('owner_only') (Pass-Through ohne chat_id = CLI/Test).
---   Die Paket-Tools reichen dafuer die build-fixe chat_id (nie LLM) im Payload durch.
+--   Die Paket-Tools reichen dafuer die chat_id des Laufs (nie vom Modell) im Payload durch.
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_set_onboarding_section(p jsonb)
 RETURNS jsonb

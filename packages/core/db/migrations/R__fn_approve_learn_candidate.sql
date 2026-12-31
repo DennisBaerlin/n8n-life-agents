@@ -1,11 +1,11 @@
 -- ============================================================
 -- agent.fn_approve_learn_candidate(p jsonb) -> jsonb
---   Der owner-gegatete einzige core_contexts-Schreibpfad des Lern-Loops (Orchestrator-Callback learn:ok:<id>).
+--   Der owner-gegatete einzige core_contexts-Schreibpfad des Lern-Loops (Knopf learn:ok:<id>).
 --   Dispatcht nach target_kind: 'fact' -> agent.fn_set_context_facts (metadata.facts-Merge, validierte
 --   Route); 'note' -> core.fn_append_context_note (Prosa unter "## Gelernt"). Markiert den
 --   Kandidaten 'approved' nur bei erfolgreichem Write; ein {ok:false} des Ziel-Writes (z. B. Person fehlt
 --   im Haushalt, nicht-Knowledge-Kontext) wird durchgereicht, der Kandidat bleibt pending. owner_only-
---   Backstop (agent.fn_sender_is_member) zusaetzlich zum Orchestrator-'Callback owner?'-Gate.
+--   Backstop (agent.fn_sender_is_member) zusaetzlich zur Owner-Pruefung des Dienstes vor dem Knopf.
 --   Eingabe p: { candidate_id, chat_id }, candidate_id Pflicht.
 --   Rueckgabe: {ok:true, target_kind, context_name, write} | {ok:false, reason}; reason = owner_only,
 --   "candidate_id required" (fehlt oder keine Zahl), "candidate not found", "candidate already <status>" (approved|rejected), "candidate expired"

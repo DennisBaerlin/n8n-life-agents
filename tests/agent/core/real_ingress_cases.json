@@ -905,7 +905,7 @@
       { "same_as": 0 }
     ],
     "expect_processed": 1,
-    "notes": "Telegram wiederholt ein Update nach einer langsamen bzw. Nicht-2XX-Antwort (Bot API setWebhook); update_id ist der dokumentierte Dedupe-Schluessel (PK von agent.ingress_buffer)."
+    "notes": "Telegram wiederholt ein Update nach einer langsamen bzw. Nicht-2XX-Antwort (Bot API setWebhook); update_id ist der dokumentierte Dedupe-Schluessel (PK von agent.tg_updates)."
   },
   {
     "id": "ri51",
@@ -930,7 +930,7 @@
       { "type": "text", "text": "Burst-Kommentar zweiundfuenfzig" }
     ],
     "expect_processed": 2,
-    "notes": "Der Treiber entzieht EXECUTE auf agent.fn_claim_ingress_burst (wie ein echter DB-Fehler) und gibt es danach zurueck. Ingress claim (onError continue) liefert kein r -> Ingress action extra -> verarbeiten: lieber doppelt als verloren (Muster telega idempotency)."
+    "notes": "Knoten-Fehler aus der Zeit mit n8n, im Dienst kern gibt es ihn nicht: Der Fall laeuft nicht (REPLACED in provisioning/kern/test/ingress_cases.test.ts nennt den Ersatz)."
   },
   {
     "id": "ri53",
@@ -1119,7 +1119,7 @@
     "expect_texts": ["Dein Tagesgeld steht bei 700,00 EUR."],
     "forbid_texts": ["Der Buchhalter meint"],
     "expect_router_memory": "NOFRAME",
-    "notes": "Haiku schrieb nach dem Spezialisten eine Umformulierung (Mock final_router), die der Nutzer nie sah, die aber im Gedaechtnis stand und nachgeahmt wurde. Relay compose sendet woertlich; agent.fn_set_router_memory_signal ersetzt die Router-Zeile durch NOFRAME."
+    "notes": "Haiku schrieb nach dem Spezialisten eine Umformulierung (Mock final_router), die der Nutzer nie sah, die aber im Gedaechtnis stand und nachgeahmt wurde. Der Dienst sendet den Spezialisten-Text woertlich und schreibt nur NOFRAME ins Router-Gedaechtnis."
   },
   {
     "id": "ri67",

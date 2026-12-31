@@ -1,6 +1,6 @@
 -- ============================================================
 -- core.fn_next_chat_prompt(p) — welche offene Frage der Orchestrator jetzt senden soll (WRITE: Status, Sweep)
---   Der Orchestrator ruft sie am Ende jedes Laufs eines Privatchats und im Knopf-Arm nach then:'next' (im eigenen Gespraech
+--   Der Orchestrator ruft sie am Ende jedes Laufs eines Privatchats und beim Tipp auf einen Knopf nach then:'next' (im eigenen Gespraech
 --   steht die offene Frage unten im Chat; Senden haengt am Orchestrator). Unter Advisory-Lock je Chat:
 --     1. Sweep: erledigte Zeilen (answered/superseded) des Chats, die aelter als 30 Tage sind, werden geloescht.
 --     2. Offene Zeile, die vor run_started_at gesendet wurde, und replied=true (der Lauf hat geantwortet):
@@ -61,7 +61,7 @@
 --       Bildunterschrift statt Text) der offenen oder waehrend des Sendens zurueckgetretenen Zeile. Ohne message_id hat Telegram
 --       abgelehnt: ok false, nur payload.recalled_at faellt weg (ein neuer Tipp auf die wartende Sache darf gleich wieder senden).
 --     core.fn_open_chat_prompt(chat_id) -> {id, kind, agent, label} | NULL (Kontext-Kopf des Agenten: open_prompt).
---   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
+--   VOLATILE, INVOKER (Host-Rolle), search_path gepinnt.
 --   Tests: tests/db/core/test_chat_prompts.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_chat_prompt_talk(p_id bigint)
@@ -321,8 +321,8 @@ BEGIN
     END IF;
     PERFORM core.fn_chat_prompt_resume(v_id);
 
-    -- Knoepfe entfernt der Telegram-Knoten nur mit Text (editMessageText): darum je Nachricht auch die Karte ohne Knoepfe; ein
-    -- Foto verliert sie ueber seine Bildunterschrift (Relay editMessageCaption).
+    -- Knoepfe entfernt der Dienst nur mit Text (editMessageText): darum je Nachricht auch die Karte ohne Knoepfe; ein
+    -- Foto verliert sie ueber seine Bildunterschrift (editMessageCaption).
     SELECT COALESCE(jsonb_agg(DISTINCT s.m), '[]'::jsonb),
            COALESCE(jsonb_agg(jsonb_build_object('message_id', s.m, 'card', s.r->'card',
                                                  'photo', s.photo, 'caption', s.r->'picture'->>'caption')

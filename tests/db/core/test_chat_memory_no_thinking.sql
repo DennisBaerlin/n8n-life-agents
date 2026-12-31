@@ -1,6 +1,6 @@
 -- tests/db/core/test_chat_memory_no_thinking.sql
 -- Gesetz: agent.*_chat_memory traegt keine thinking-/redacted_thinking-Bloecke. Gilt fuer zur Laufzeit angelegte Tabellen,
--- auch unter der nicht-superuser Rolle, die der n8n-Memory-Knoten nutzt; Text und Tool-Bloecke bleiben unveraendert.
+-- auch unter einer nicht-superuser Rolle wie der des Dienstes; Text und Tool-Bloecke bleiben unveraendert.
 BEGIN;
 CREATE ROLE zz_memory_writer NOLOGIN;
 GRANT USAGE, CREATE ON SCHEMA agent TO zz_memory_writer;
@@ -31,7 +31,7 @@ BEGIN
   IF (SELECT message->'content' FROM agent.zz_nt_chat_memory WHERE session_id = 'b') <> '[{"type":"text","text":"neu"}]'::jsonb THEN RAISE EXCEPTION 'FAIL UPDATE-Weg'; END IF;
 END $$;
 
--- Altbestand: eine Tabelle von vor der Sperre (ohne Trigger, mit Denkblock); die Reinigung der Migration nutzt dieselbe Funktion.
+-- Die Regel selbst, ohne Trigger: ein zweiter Durchlauf aendert nichts mehr.
 ALTER TABLE agent.zz_nt_chat_memory DISABLE TRIGGER USER;
 INSERT INTO agent.zz_nt_chat_memory (session_id, message) VALUES ('old', '{"type":"ai","content":[{"type":"thinking","thinking":"x","signature":"s"},{"type":"tool_use","id":"t9","name":"n","input":{}}]}');
 ALTER TABLE agent.zz_nt_chat_memory ENABLE TRIGGER USER;
@@ -45,22 +45,10 @@ BEGIN
   END IF;
 END $$;
 
--- Bestand + handgesetzter Vorgaenger: Trigger strip_thinking samt Event-Trigger fuer neue Tabellen muss V036 konfliktfrei abraeumen.
-CREATE FUNCTION agent.zz_bridge_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;
-CREATE FUNCTION agent.zz_bridge_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM 'strip_thinking'; END $$;
-DO $$ BEGIN CREATE EVENT TRIGGER zz_bridge ON ddl_command_end WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION agent.zz_bridge_ddl(); END $$;
-CREATE TRIGGER strip_thinking BEFORE INSERT ON agent.zz_nt_chat_memory FOR EACH ROW EXECUTE FUNCTION agent.zz_bridge_row();
 DO $$
 BEGIN
-  IF agent.fn_chat_memory_cleanup() <> 1 THEN RAISE EXCEPTION 'FAIL Bestand nicht genau eine Zeile'; END IF;
-  IF (SELECT message->'content' FROM agent.zz_nt_chat_memory WHERE session_id = 'old') <> '[{"type":"tool_use","id":"t9","name":"n","input":{}}]'::jsonb THEN
-    RAISE EXCEPTION 'FAIL Bestand nicht bereinigt';
-  END IF;
-  IF EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'agent.zz_nt_chat_memory'::regclass AND tgname = 'strip_thinking') THEN RAISE EXCEPTION 'FAIL Vorgaenger-Trigger steht noch'; END IF;
-  IF EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'zz_bridge') THEN RAISE EXCEPTION 'FAIL Vorgaenger-Event-Trigger steht noch'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'agent.zz_nt_chat_memory'::regclass AND tgname = 'trg_chat_memory_strip_thinking') THEN RAISE EXCEPTION 'FAIL Sperre weg'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'chat_memory_guard_ddl') THEN RAISE EXCEPTION 'FAIL eigener Event-Trigger weg'; END IF;
-  IF agent.fn_chat_memory_cleanup() <> 0 THEN RAISE EXCEPTION 'FAIL nicht idempotent'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'agent.zz_nt_chat_memory'::regclass AND tgname = 'trg_chat_memory_strip_thinking') THEN RAISE EXCEPTION 'FAIL Sperre fehlt'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname = 'chat_memory_guard_ddl') THEN RAISE EXCEPTION 'FAIL Event-Trigger fehlt'; END IF;
 END $$;
 
 -- Fremdkoerper: Tabelle mit passendem Namen, aber ohne message-Spalte, muss anlegbar und beschreibbar bleiben.

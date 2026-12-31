@@ -30,9 +30,12 @@ DB_SUPERUSER="postgres"
 # das Release, das alle diese Dateien noch enthielt.
 LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
 LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
-# Weitere Pflicht-Zwischenstaende, der aelteste zuerst, je <version>:<ab hier erfuellt> (ihre Vorab-Fassung kann es auch). v0.66.0 holt offene
-# Karten, Zeitplaene und Kosten aus n8n. v0.67.0 nimmt n8n ausser Betrieb; nur auf sie fuehrt der Rueckweg, das Abbild von n8n laedt niemand mehr.
-LA_STEP_RELEASES='v0.66.0:v0.66.0-rc.1 v0.67.0:v0.67.0-rc.1'
+# Weitere Pflicht-Zwischenversionen, aelteste zuerst: <zwischenversion>:<ab hier erfuellt>, die Vorab-Fassung kann es auch. v0.66.1 holt offene Karten,
+# Zeitplaene und Kosten aus n8n. v0.67.0 nimmt n8n ausser Betrieb; nur auf sie fuehrt der Rueckweg, das Abbild von n8n laedt niemand mehr.
+LA_STEP_RELEASES='v0.66.1:v0.66.0-rc.1 v0.67.0:v0.67.0-rc.1'
+
+# shellcheck source=update_step.sh
+. "$(dirname "${BASH_SOURCE[0]}")/update_step.sh"
 
 # schema_baseline_missing -> installierte Pakete (Leerzeichen-Liste) mit einem Ledger-Eintrag UNTER ihrer Baseline, aber ohne
 #   den Baseline-Eintrag selbst; leer = alles gut, '?' = Stand nicht bestimmbar. Nur unter der Baseline zaehlt: eine frische
@@ -74,11 +77,16 @@ step_release_missing() {
 #   db, denn ein neuer Versuch kann helfen, und der Satz raet dazu. Nach einem master-Wechsel laeuft schon das neue Abbild; dieser
 #   Lauf hat trotzdem nichts geaendert (ein offenes frueheres Update schon: result_untouched), und VERSION nennt den alten Stand,
 #   darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
+#   Meist geht der Zwischenschritt von selbst (update_step.sh step_park): Dann endet der Lauf hier mit 0. Hat er aufgegeben oder kam der Auftrag mit einem
+#   Rueckweg zurueck, ist der Grund unknown: Ein neuer Auftrag beginnt von vorn, der Knopf dafuer muss in der Meldung stehen.
 #   Test: tests/mock_runtime/cases.sh (BL.*).
 schema_baseline_guard() {
-  local miss cli step="$LA_SCHEMA_BASELINE_RELEASE" run='Dein Assistent läuft weiter. '
+  local miss cli step="$LA_SCHEMA_BASELINE_RELEASE" run='Dein Assistent läuft weiter. ' why=master_image
   miss="$(schema_baseline_missing)"
-  [ -n "$miss" ] || step="$(step_release_missing)" || return 0
+  [ -n "$miss" ] || step="$(step_release_missing)" || { step_done; return 0; }
+  if [ "$miss" != '?' ]; then
+    if step_park "$step"; then exit 0; elif [ "$?" -eq 2 ]; then why=unknown; fi
+  fi
   ! upgrade_open_backup >/dev/null || run=''   # halb umgebaut: ob er noch ganz laeuft, ist offen
   result_untouched; cli="$(rt_master_cli_hint tty)"
   if [ "$miss" = '?' ]; then
@@ -87,7 +95,7 @@ schema_baseline_guard() {
   fi
   log "Zwischenschritt noetig: ${step} (Datenbank-Grundstand fehlt fuer: ${miss:-nichts}, Baseline ${LA_SCHEMA_BASELINE})."
   result_set step "$step"   # fuer _tell_unchanged
-  die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
+  die_because "$why" "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
 }
 
 # _schema_psql … — psql als postgres-Superuser gegen die App-DB. Peer-Auth am Socket,

@@ -416,7 +416,7 @@ BEGIN
     PERFORM pg_temp.ok('Sparplan', finance.fn_create_savings_plan(jsonb_build_object('name', '__bc_u8_Plan__', 'depot_name', '__bc_u8_Depot__', 'isin', 'XS00TESTAAA1', 'security_name', 'Muster AG',
         'amount', 50, 'schedule_interval', 1, 'schedule_unit', 'month', 'schedule_day_of_month', 2, 'first_payment_date', '2026-11-02')));
     PERFORM pg_temp.uhr('2026-11-02');
-    PERFORM pg_temp.ok('Ausfuehrung', finance.fn_book_savings_plan_execution(jsonb_build_object('savings_plan_name', '__bc_u8_Plan__', 'shares', 0.5, 'price_per_share', 100)));
+    PERFORM pg_temp.ok('Ausfuehrung', finance.fn_book_savings_plan_execution(jsonb_build_object('savings_plan_name', '__bc_u8_Plan__', 'transaction_date', '2026-11-02', 'shares', 0.5, 'price_per_share', 100)));
     PERFORM pg_temp.z('u8', '2026-10-30', 'BUY', '0.498753', '-50');
     PERFORM pg_temp.gleich('7f Datum und Stueckzahl', pg_temp.monat('u8', '2026-11-02'), 'AAA1 100.498753 zu 10.4479 | Rest 0 | - | booked_over_split | - | 0');
     PERFORM pg_temp.zurueck('7f', 'u8', 'AAA1 100.5 zu 10.4478');

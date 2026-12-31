@@ -71,10 +71,15 @@ done
 # Im Terminal gestartet und angehalten, bevor etwas geaendert war: Die eine Nachricht sagt das und nennt den Befehl, der weiterhilft. Der Runner ist
 # dabei noch der der alten Version und meldet jeden Exit ungleich 0 als halb fertig, darum endet der Lauf mit 0.
 RU_KOPF="❌ Das Update auf $R2 hat nicht geklappt:" RU_HILFE="Anleitung zum Update: $(lifeagents_help_url)#unchanged"
-rw_neu u_schritt; rk_an; echo v0.65.0 > "$RW/VERSION"; ra_update schritt; ra_minute
-eq RU.sperre-sagt-zwischenschritt "⏸️ Das Update auf $R2 geht nicht direkt: Deine Version v0.65.0 ist dafür zu alt. An deinen Daten wurde nichts verändert, dein Assistent läuft weiter wie bisher.  Installiere erst v0.66.0. Gib dazu auf dem Rechner, auf dem dein Assistent läuft, im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein: $RWC update --version v0.66.0  Ist das fertig, starte das Update auf $R2 so wie eben noch einmal. So geht es Schritt für Schritt: $(lifeagents_help_url)#zwischenschritt" "$(cat "$RW/tg")"
+# Der Zwischenschritt geht von selbst, wenn das Ziel stabil ist (Faelle US.*): eine Ankuendigung ohne Befehl, und der alte Runner meldet nichts dazu.
+# hand-injected: die Sperre erbt sonst jeder Lauf aus `lifeagents update`; hier ist update_lock_acquire ersetzt
+rw_neu u_schritt; rk_an; echo v0.65.0 > "$RW/VERSION"; LIFEAGENTS_UPDATE_LOCK_HELD=1 ra_update schritt; ra_minute
+eq RU.sperre-geht-den-zwischenschritt "1 1 0 v0.65.0 v0.66.1 $R2 waiting" "$(wc -l < "$RW/tg" | tr -d ' ') $(grep -c "$R2.*erst v0\.66\.1 und danach von selbst $R2" "$RW/tg") $(grep -cE 'update --version|\{' "$RW/tg") $(for f in FROM STEP TARGET STATE; do read_env_value "$RW/state/update-step.state" "$f"; echo; done 2>/dev/null | paste -sd' ')"
+eq RU.sperre-geparkt-laesst-alles-laufen 'Dienst an, kern.env da 0' "$(rk_lage) $(grep -c "Update auf $R2 gescheitert" "$RW/log")"
+rw_neu u_vorab; rk_an; echo v0.65.0 > "$RW/VERSION"; R2=$R2-rc.1 LIFEAGENTS_UPDATE_LOCK_HELD=1 ra_update schritt; ra_minute
+eq RU.sperre-sagt-zwischenschritt "⏸️ Das Update auf $R2-rc.1 geht nicht direkt von deiner Version v0.65.0 aus. Dieser Versuch hat an deinen Daten nichts geändert, dein Assistent läuft weiter wie bisher.  Installiere erst v0.66.1. Gib dazu auf dem Rechner, auf dem dein Assistent läuft, im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein: $RWC update --version v0.66.1  Ist das fertig, starte das Update auf $R2-rc.1 so wie eben noch einmal. So geht es Schritt für Schritt: $(lifeagents_help_url)#zwischenschritt" "$(cat "$RW/tg")"
 eq RU.sperre-laesst-alles-laufen 'Dienst an, kern.env da' "$(rk_lage)"
-rw_sagt RU.sperre-im-protokoll-gescheitert "Update auf $R2 gescheitert"
+rw_sagt RU.sperre-im-protokoll-gescheitert "Update auf $R2-rc.1 gescheitert"
 rw_neu u_sich; rk_an; ra_update sicherung; ra_minute
 eq RU.sicherung-sagt-nichts-geaendert "$RU_KOPF Die Sicherung vor dem Update ist fehlgeschlagen. An deinen Daten wurde nichts verändert, dein Assistent läuft weiter wie bisher (Version $R1).  Versuche es später noch einmal. Das geht auch ohne mich, gib dazu im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein: ${RWC/-it/-i} update  Technische Details: Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht, dein Assistent läuft weiter wie bisher. Platz prüfen: df -h $RW/bk $RU_HILFE" "$(cat "$RW/tg")"
 eq RU.sicherung-laesst-alles-laufen 'Dienst an, kern.env da' "$(rk_lage)"

@@ -30,7 +30,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 ## Install-UX (Regeln)
 
-- **Eingabe nur über die sanktionierten Primitive** `ui_input`/`ui_choose`/`ui_wait_key` (`contract_lint` 12d); `ui_choose`-Vertrag: leer + `return 0` = Abbruch/kein TTY, Strg-C = `ui_abort`; ein leerer Wert heißt „nichts gewählt". gum ist optional und nie fatal; unattended/kein TTY = immer plain (deterministische Substrat-Ausgabe). `ui_wait_key` nie per `$(...)`.
+- **Eingabe nur über die sanktionierten Primitive** `ui_input`/`ui_choose`/`ui_wait_key` (`contract_lint` 12d); `ui_choose`-Vertrag: leer + `return 0` = Abbruch/kein TTY, Strg-C = `ui_abort`; ein leerer Wert heißt „nichts gewählt". gum ist optional und nie fatal; unattended/kein TTY = immer plain. `ui_wait_key` nie per `$(...)`.
 - **Quiet-Modus:** `ui_box` und Recap gehen nur auf fd3, nie ins Log (Pairing-Code, Passwörter); `--verbose`/non-TTY = volle Ausgabe.
 - **Fragen vorab** (`collect_release_inputs` → `collect_package_inputs`), Seen-Gate (`KEY=`-Zeile = schon gefragt); Pflicht-Host-Keys (`_REQUIRED_HOST_KEYS`: Name, Geburtsdatum, Telegram-Token, Anthropic) haben interaktiv kein Seen-Gate. Fehlt ein Pflicht-Key nicht-interaktiv: Erstinstallation `die`, Bestand hält das Update an (`exit 0` + Telegram). Live-Checks nur für Neu-Eingaben; 3× ungültig wird nie still übernommen.
 - **Weg nach außen:** den Weg (`REACH_MODE` tunnel|fritzbox) wählt der Wizard; `proxy` (eigener Reverse Proxy) ist eine nicht beworbene Hintertür, nur per Antwort-Datei, ohne Firewall und ohne Befehl zum Ändern (`lifeagents proxy show` liest nur). Mechanik im Kopf von `lib/reach.sh`.
@@ -41,9 +41,9 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 ## Update im Chat + Release-Signatur
 
-- **Brücke Chat → root = Daten-Zeile, nie Datei/sudo:** der Tap endet über die Callback-Registry in `core.update_requests`, die Tick-Schleife des master (`lifeagents update --tick`, minütlich) übernimmt sie (`flock` + `core.fn_update_request_claim`). Bei uns anders als ein Spool-Ordner. Der Runner traut der Zeile nicht (installiert nur `releases/latest` > `VERSION`). Gründe → Referenz *Update im Chat*.
-- **Ein Tick, mehrere Auftragsarten:** ohne Update-Auftrag setzt der Runner die Übersicht-Knöpfe neu (`core.menu_refresh`); Release-Check und tägliche Sicherung laufen im selben Tick. Jede neue DB→root-Brücke oder Zeitplan-Aufgabe = weiterer Schritt im Tick, kein eigener Prozess (Sperr-Regel: `installer_shell_lint`).
-- **Der Tick hängt nicht am Dienst kern** (ein Update startet ihn neu) und läuft je Minute als frischer Prozess, damit nach einem Update sofort der neue Code greift.
+- **Brücke Chat → root = Daten-Zeile, nie Datei/sudo:** der Tap endet über die Callback-Registry in `core.update_requests`, die Tick-Schleife des master (`lifeagents update --tick`, minütlich) übernimmt sie. Der Runner traut der Zeile nicht (installiert nur `releases/latest` > `VERSION`). Gründe → Referenz *Update im Chat*.
+- **Ein Tick, mehrere Auftragsarten:** ohne Update-Auftrag setzt der Runner die Übersicht-Knöpfe neu (`core.menu_refresh`); Release-Check und tägliche Sicherung laufen im selben Tick. Jede neue DB→root-Brücke oder Zeitplan-Aufgabe = weiterer Schritt im Tick, kein eigener Prozess (Sperr-Regel: `installer_shell_lint`). Ausnahme: `lib/update_step.sh` startet vor dem Tick, der nach dem master-Wechsel noch alter Code ist.
+- **Der Tick hängt nicht am Dienst kern** (ein Update startet ihn neu) und läuft je Minute als frischer Prozess: Nach einem Update greift sofort der neue Code.
 - **Ergebnis statt Exit-Code:** neue Abbruchstellen mit festem Grund → `die_because <code>`; neuer Schritt in `provision.sh main` → `ui_step <text> <stage>` (+ Key `core.update.stage.<code>` und Prozent in `v_stages`, `core.fn_update_report`). `die` zählt nur in der Haupt-Shell als gescheitertes Update.
 - **Fortschritt nie im Update-Pfad** (`lib/update_progress.sh`): erst das Ergebnis in die DB, dann Telegram.
 - **Release-Schlüsselbund** `/etc/lifeagents/release-signing.gpg`: einmal anlegen, nie durch ein Update überschreiben; die Prüfung lebt in `fetch_release.sh` (`_release_fetch_verify`). Schlüssel nur über `scripts/new_release_key.ps1`.

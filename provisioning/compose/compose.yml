@@ -39,7 +39,7 @@ x-images:
   # Das eigene Image. Zwei erlaubte Formen (scripts/lib/release_images.ps1, contract_lint 33): neutral im Bau-Kontext und auf
   # Branches, `${LA_MASTER_IMAGE:-<register>/master@sha256:…}` als Release-Pin (.github/workflows/version.yml traegt ihn ein).
   # Das Image selbst enthaelt immer die neutrale Form, sonst aenderte das Eintragen seinen eigenen Digest.
-  master: &img_master ${LA_MASTER_IMAGE:-ghcr.io/dennisbaerlin/n8n-life-agents/master@sha256:d372bd34e25d9513566906de15901af1ed3bcc51f91995385786fd729a614c22}
+  master: &img_master ${LA_MASTER_IMAGE:-ghcr.io/dennisbaerlin/n8n-life-agents/master@sha256:205700f3dfbeb73f4e58d0f25974ec47a673f309fa72497f8a3636e366439db8}
 
 x-labels: &labels
   io.lifeagents.install: ${LA_PROJECT:-lifeagents}
@@ -178,6 +178,7 @@ services:
     # "Fertig" (CLI, stack.sh, App geschlossen) still. Jede Minute ein FRISCHER Prozess (nach einem Update laeuft sofort
     # der neue Code); vor der ersten Installation fehlt die CLI bzw. der VERSION-Merker und der Tick tut nichts, ein
     # Wizard-Lauf und ein Update laufen also nie zugleich. SIGTERM geht an Wizard und laufenden Kindprozess.
+    # Davor eine Pflicht-Zwischenversion (update_step.sh): Direkt nach dem Wechsel des master ist der Tick noch der Code der alten Version.
     command:
       - sh
       - -c
@@ -187,6 +188,7 @@ services:
         trap 'kill -TERM $$wpid $$pid 2>/dev/null; exit 0' TERM INT
         if [ -f "$$w" ]; then node "$$w" & wpid=$$!; fi
         while :; do
+          if grep -qs '^STATE=waiting' /var/lib/lifeagents/update-step.state; then bash /opt/lifeagents/provisioning/lib/update_step.sh & pid=$$!; wait "$$pid" || true; fi
           if [ -x /usr/local/bin/lifeagents ]; then lifeagents update --tick & pid=$$!; wait "$$pid" || true; fi
           sleep 60 & pid=$$!; wait "$$pid"
         done

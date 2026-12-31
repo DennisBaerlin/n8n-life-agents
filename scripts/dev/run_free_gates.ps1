@@ -80,10 +80,11 @@ $Gates = [ordered]@{
     # Nur fuer den Schnitt der CI-Stuecke unten; die echte Dauer misst der Schluss-Job job-budget (scripts/ci_job_budget.ps1).
     release_fetch = @{ Min = 0.1; Script = 'scripts\dev\release_fetch_test.ps1' }   # Release-Download gegen Mock-GitHub (nur Container)
     reachability  = @{ Min = 0.4; Script = 'scripts\dev\reachability_test.ps1' }   # Geraete-Erreichbarkeit IPv4/IPv6 gegen Mock (nur Container)
-    # runtime: Docker-Naht des Installers, Antwort-Datei, Telegram-Pruefung (nur Container); Teil 2 = Rueckweg-Faelle. Min aus dem Lauf 51962458767
-    # (ungeteilt rund 9 Min) nach der lokal gemessenen Zeit verteilt, nach dem ersten geteilten Lauf messen.
-    runtime_1     = @{ Min = 4.0; Script = 'scripts\dev\runtime_test.ps1'; Params = @{ Part = '1' } }
+    # runtime: Docker-Naht des Installers, Antwort-Datei, Telegram-Pruefung, Rueckweg und Dienst kern (nur Container); Schnitt der Teile im Kopf von
+    # runtime_test.ps1. Min geschaetzt aus dem Lauf 52998283445 (zwei Teile, zusammen 18,6 Min samt Ruestzeit), nach dem ersten Lauf messen.
+    runtime_1     = @{ Min = 5.0; Script = 'scripts\dev\runtime_test.ps1'; Params = @{ Part = '1' } }
     runtime_2     = @{ Min = 5.0; Script = 'scripts\dev\runtime_test.ps1'; Params = @{ Part = '2' } }
+    runtime_3     = @{ Min = 5.0; Script = 'scripts\dev\runtime_test.ps1'; Params = @{ Part = '3' } }
     # Suiten mit Endung _<n> sind Teile einer Suite (je ein CI-Job auf eigenem Substrat, lokal nacheinander); zusammen jeder Fall
     # eines Laufs ohne Teil (Faelle, die die Ausgaben pruefen, je Teil). -Suites <name> faehrt alle Teile.
     # backup: Abschnitte von tests/backup/cases.sh (1 E, 2 R, 3 P, 4 + 9 V, 5 S B, 6 N, 7 K U, 8 F, 10 M; Abhaengigkeiten dort).
@@ -111,7 +112,7 @@ $Gates = [ordered]@{
 # freier Buendel, weil jedes Stueck dann ein Ausschnitt einer Reihenfolge ist, die lokal schon auf einem Substrat laeuft. Ein Stueck
 # bleibt klein (Summe der Richtwerte Min <= $ChunkBudgetMin, Pruefung unten): die Ruestzeit je Job ist mit dem eingespielten Verbund
 # (free-gates.yml stack-seed) kurz, und ein langes Stueck bestimmt allein die Wanduhr des Laufs.
-$GroupA = @('runtime_1', '|', 'runtime_2', '|', 'backup_5', '|', 'bot_menu', 'update_chat', 'app_endpoint', '|', 'conversation_1', '|', 'conversation_2', '|', 'conversation_3')
+$GroupA = @('runtime_1', '|', 'runtime_2', '|', 'runtime_3', '|', 'backup_5', '|', 'bot_menu', 'update_chat', 'app_endpoint', '|', 'conversation_1', '|', 'conversation_2', '|', 'conversation_3')
 $GroupB = @('release_fetch', 'reachability', 'backup_1', '|', 'backup_2', '|', 'backup_3', '|', 'backup_4', '|', 'backup_9', '|',
             'backup_6', '|', 'backup_7', 'backup_8', '|', 'backup_10', 'bot_profile_photo')
 # Obergrenze je Stueck in Minuten reiner Pruefzeit (Summe Min): mit der gemessenen Ruestzeit (1,3 bis 2,2 Min je Job) bleibt jeder Job unter der Sperr-Grenze von

@@ -13,10 +13,11 @@
 # docker ist dort eine Attrappe (PATH): nichts wird wirklich gestartet. Braucht kein Netz.
 # Der Wegwerf-Container stammt aus dem master-Abbild des Arbeitsstands (baut das Abbild;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
-# Usage:  .\scripts\dev\runtime_test.ps1 [-Part 1|2] [-Verbose]
-#   -Part: nur dieser Teil (1 = alles ausser den Rueckweg-Faellen, 2 = nur sie, siehe cases.sh); ohne -Part alles.
+# Usage:  .\scripts\dev\runtime_test.ps1 [-Part 1|2|3] [-Verbose]
+#   -Part: nur dieser Teil (1 = alles ausser Rueckweg und Dienst kern, 2 und 3 = die Rueckweg-Faelle, siehe cases.sh, 3 dazu
+#          kern_cases.sh); ohne -Part alles.
 # Exit-Code = Anzahl Fehler.
-param([ValidateSet('', '1', '2')][string]$Part = '', [switch]$Verbose)
+param([ValidateSet('', '1', '2', '3')][string]$Part = '', [switch]$Verbose)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -51,7 +52,12 @@ foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales
 }
 
 # cases.sh = die Betriebsart-Naht; seed_pipe_cases.sh = der Daten-Seed bricht an keiner Pipe mit fruehem Leser ab (141).
-$caseFiles = if ($Part -eq '2') { @('cases.sh') } else { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh', 'kern_cases.sh') }
+$caseFiles = switch ($Part) {
+    '1' { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh') }
+    '2' { @('cases.sh') }
+    '3' { @('cases.sh', 'kern_cases.sh') }
+    default { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh', 'kern_cases.sh') }
+}
 foreach ($caseFile in $caseFiles) {
     $caseArgs = @('exec', $Container, 'bash', "$root/mock_runtime/$caseFile", $root)
     if ($Part -and $caseFile -eq 'cases.sh') { $caseArgs += $Part }

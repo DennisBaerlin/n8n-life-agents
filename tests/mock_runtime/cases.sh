@@ -25,12 +25,12 @@
 #      eigene Datei shell_trap_cases.sh.
 # Braucht kein n8n, kein Docker und kein Netz.
 #
-# Usage: bash cases.sh <root> [1|2]   Teil 1 = alles ausser RW und RA, Teil 2 = nur RW und RA (sie dauern am laengsten), leer = alles.
+# Usage: bash cases.sh <root> [1|2|3]   Teil 1 = alles ausser RW, RA und RK, Teil 2 = RW und die erste Haelfte von RA, Teil 3 = der Rest von RA und RK, leer = alles.
 #        Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>"; Exit = Anzahl FAIL.
 # shellcheck disable=SC2016,SC2329,SC1003,SC2034,SC2015,SC2030,SC2031  # Windows-Pfade mit Backslash am Ende; Env-Prefixe fuer Funktionen; Pruef-Ausdruecke stehen bewusst in einfachen Quotes (eval im Fall); Attrappen-Funktionen ruft der Lib-Code
 set -uo pipefail
 ROOT="$1"; PART="${2:-}"
-case "$PART" in ''|1|2) ;; *) printf 'FAIL setup: unbekannter Teil %s\n' "$PART"; exit 1 ;; esac
+case "$PART" in ''|1|2|3) ;; *) printf 'FAIL setup: unbekannter Teil %s\n' "$PART"; exit 1 ;; esac
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 GUM_DISABLE=1
 fails=0
 pass() { printf 'PASS %s\n' "$1"; }
@@ -180,8 +180,8 @@ export PATH="$W/bin:$PATH" STUB_LOG="$W/log"
 . "$ROOT/provisioning/lib/release_inputs.sh"
 # Abbruch statt exit: die laeuft in den Faellen in einer Subshell.
 die() { printf 'DIE: %s\n' "$*" >&2; exit 1; }
-rollback_cases() { . "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"; . "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"; . "$(dirname "${BASH_SOURCE[0]}")/kern_rollback_cases.sh"; }
-if [ "$PART" = 2 ]; then   # was die Abschnitte davor sonst schon geladen und gesetzt haben
+rollback_cases() { . "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"; . "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"; [ "$PART" = 2 ] || . "$(dirname "${BASH_SOURCE[0]}")/kern_rollback_cases.sh"; }
+if [ "$PART" = 2 ] || [ "$PART" = 3 ]; then   # was die Abschnitte davor sonst schon geladen und gesetzt haben
   # shellcheck source=/dev/null
   for f in master_swap upgrade_guard backup_cli update_runner fetch_release; do . "$ROOT/provisioning/lib/$f.sh"; done
   # hand-injected: Abbilder wie in Abschnitt S; im Verbund setzt sie compose.yml, das echte laufende gibt rw_bash je Fall vor

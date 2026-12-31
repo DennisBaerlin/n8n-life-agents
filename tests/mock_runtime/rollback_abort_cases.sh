@@ -39,6 +39,11 @@ ra_ankommen() {   # nach der Erholung noch einmal, ungestoert -> leer = am Ziel,
   [ "$(ra_lage)" = "$RA_FERTIG" ] || printf ' Ziel-verfehlt: %s' "$(ra_lage)"
 }
 ra_punkte() { wc -l < "$RW/punkte" 2>/dev/null || echo 0; }   # Zahl der Aktionen des gezaehlten Laufs
+ra_pin() { local RA_FERTIG="$R1|$R1|Daten $R1|2 | n8n=Daten $R1 | Dienst an | Vermerk nein"; rw_pg_pin "$@"; }
+ra_doctor() ( PATH="$W/rwbin:$PATH"; . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; UPDATE_TICK_STATE="$RW/state/tick"; UPGRADE_MARKER="$RW/state/upgrade.pending"; RB_NOTE="$RW/state/rollback.pending"; UPGRADE_BACKUP_DIR="$RW/bk"; _fail=0
+  lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }; if [ "$#" -gt 0 ]; then "$@"; else _doctor_open_update; fi )
+ra_rat() { ra_doctor | grep -oE 'lifeagents (update|rollback)' | sort -u | tr '\n' ' '; }   # der Rat von doctor in dieser Lage
+ra_tg() { printf '%s %s' "$(wc -l < "$RW/tg" | tr -d ' ')" "$(grep -oE 'lifeagents (update|rollback|reconfigure core)' "$RW/tg" | sort -u | tr '\n' ' ')"; }
 ra_reihe() {   # ra_reihe <name> <zahl> <funktion> — fuehrt <funktion> <n> fuer 1..zahl aus (mehrere zugleich), ein Fall fuer alle
   local name="$1" z="$2" f="$3" n; rm -f "$W/ra_erg/$name".[0-9]*
   if [ "$z" -lt 1 ]; then fail "RA.$name" "kein Abbruchpunkt gezählt"; return; fi
@@ -52,6 +57,8 @@ ra_reihe() {   # ra_reihe <name> <zahl> <funktion> — fuehrt <funktion> <n> fue
 rw_neu x; rw_update "$R2" r2; rm -rf "$W/ra_basis"; RW_ALT="$RW"; cp -a "$RW" "$W/ra_basis"
 ra_pfade "$RW_ALT/" "$W/ra_basis/" "$W/ra_basis/bk"
 
+# Teil 2 faehrt die Faelle bis zur Marke unten, Teil 3 die danach samt kern_rollback_cases.sh.
+if [ "$PART" != 3 ]; then
 # Der ungestoerte Weg, einmal gezaehlt: Diese Liste gibt die Abbruchpunkte vor.
 ra_neu glatt; RW_ABBRUCH=0 ra_zurueck; cp "$RW/punkte" "$W/ra_erg/erster.punkte"; RA_N="$(ra_punkte)"
 rm "$RW/punkte"; RW_ABBRUCH=0 ra_minute; cp "$RW/punkte" "$W/ra_erg/einspielen.punkte"; RA_M="$(ra_punkte)"
@@ -68,10 +75,6 @@ ra_reihe strgc "$RA_N" ra_strgc
 ra_einspielen() { ra_neu "m$1"; ra_zurueck; RW_ABBRUCH="$1" ra_minute; ra_minute; ra_heil "halb $R1"; ra_ankommen; }
 ra_reihe einspielen "$RA_M" ra_einspielen
 # Bringt das alte Release ein anderes Postgres-Abbild mit, sichert es davor selbst: Sein Merkzettel nennt eine Sicherung, die es bei einem Abbruch noch nicht gibt.
-ra_pin() { local RA_FERTIG="$R1|$R1|Daten $R1|2 | n8n=Daten $R1 | Dienst an | Vermerk nein"; rw_pg_pin "$@"; }
-ra_doctor() ( PATH="$W/rwbin:$PATH"; . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; UPDATE_TICK_STATE="$RW/state/tick"; UPGRADE_MARKER="$RW/state/upgrade.pending"; RB_NOTE="$RW/state/rollback.pending"; UPGRADE_BACKUP_DIR="$RW/bk"; _fail=0
-  lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }; if [ "$#" -gt 0 ]; then "$@"; else _doctor_open_update; fi )
-ra_rat() { ra_doctor | grep -oE 'lifeagents (update|rollback)' | sort -u | tr '\n' ' '; }   # der Rat von doctor in dieser Lage
 ra_neu nz; ra_zurueck; RW_ABBRUCH=0 ra_pin ra_minute; cp "$RW/punkte" "$W/ra_erg/einspielen-anderes-abbild.punkte"; RA_A="$(ra_punkte)"
 eq RA.anderes-abbild-glatt "$R1|$R1|Daten $R1|2 | n8n=Daten $R1 | Dienst an | Vermerk nein" "$(ra_lage)"
 ra_pinlauf() { RW_ABBRUCH="$1" ra_minute; ra_minute; ra_heil "halb $R1"; ra_ankommen; }
@@ -80,7 +83,6 @@ ra_reihe einspielen-anderes-abbild "$RA_A" ra_pinreihe
 ra_neu nr; ra_zurueck; RW_ABBRUCH="$(grep -nm1 '^mv .*pre-upgrade-2.dump.gpg$' "$W/ra_erg/einspielen-anderes-abbild.punkte" | cut -d: -f1)" ra_pin ra_minute; ra_minute
 eq RA.sicherung-fehlt-doctor-raet-rueckweg "ja lifeagents rollback " "$(rw_merkzettel) $(ra_rat)"
 # Stirbt es erst nach dieser Sicherung, gilt dasselbe: `update` spielte die neueste Version ein. Chat, doctor und reconfigure nennen einen Weg.
-ra_tg() { printf '%s %s' "$(wc -l < "$RW/tg" | tr -d ' ')" "$(grep -oE 'lifeagents (update|rollback|reconfigure core)' "$RW/tg" | sort -u | tr '\n' ' ')"; }
 ra_wege() { printf '%s| %s| %s %s' "$(ra_tg)" "$(ra_rat)" "$(rw_reconf reconfigure)" "$(rw_reconf anwenden)"; }
 RA_RUECK='1 lifeagents rollback | lifeagents rollback | lifeagents rollback“ lifeagents rollback“'
 ra_neu ns; ra_zurueck; ra_pin ra_minute spaet; ra_minute
@@ -157,6 +159,8 @@ ra_neueres() {
   [ "$(ra_lage)" = "$RA_NEU" ] || printf ' Ziel-verfehlt: %s' "$(ra_lage)"
 }
 ra_reihe neueres-update-raeumt "$RA_U" ra_neueres
+fi
+[ "$PART" != 2 ] || { unset RW_WECHSEL UPDATE_BOT_WAIT_TRIES; return 0; }
 
 # Das alte Release laeuft durch, aber ein Paket oder der Dienst kern fehlt: nicht fertig, die Daten von davor bleiben, eine Meldung nennt den Befehl.
 RA_TEIL="$R1|$R1|Daten $R1|1 | n8n=Daten $R1 n8n_before_rollback=Daten $R2 | Dienst an | Vermerk ja"

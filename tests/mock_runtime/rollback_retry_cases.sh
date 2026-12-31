@@ -10,7 +10,7 @@ export RWT="$W/rwtree"; mkdir -p "$RWT/provisioning" "$W/rwbin"
 for f in lib templates compose keys; do [ -e "$ROOT/provisioning/$f" ] && ln -s "$ROOT/provisioning/$f" "$RWT/provisioning/$f"; done
 ln -s "$ROOT/packages" "$RWT/packages"
 printf 'exit 0\n' > "$RWT/provisioning/doctor.sh"
-eq RW.aufbau-main-ist-letzte-zeile 'main "$@"' "$(tail -n1 "$ROOT/provisioning/provision.sh")"
+[ "$PART" = 3 ] || eq RW.aufbau-main-ist-letzte-zeile 'main "$@"' "$(tail -n1 "$ROOT/provisioning/provision.sh")"
 sed '$d' "$ROOT/provisioning/provision.sh" > "$RWT/provisioning/provision.main.sh"
 mkdir -p "$RWT/img/provisioning"; printf '%s\n' '. "$RWT/provisioning/provision.main.sh"; . "$RWT/stubs.sh"' \
   '[ -z "${RW_ALTES_R1:-}" ] || { rollback_guard() { :; }; rollback_finish() { :; }; }' 'main "$@"' > "$RWT/img/provisioning/provision.sh"
@@ -231,6 +231,19 @@ rw_sagt() { if grep -qF -- "$2" "$RW/log"; then pass "$1"; else fail "$1" "fehlt
 # hand-injected: Das angelegte Postgres hat ein anderes Abbild als LA_PG_IMAGE (cases.sh), also gibt es etwas zu tauschen.
 rw_pg_pin() { RW_PG_IMG=pg:alt "$@"; }
 rw_merkzettel() { if [ -f "$RW/state/upgrade.pending" ]; then echo ja; else echo nein; fi; }
+# hand-injected: ui_interactive (ein Terminal liegt vor), die Fragen selbst sind Attrappen, sie duerfen gar nicht erst kommen
+rw_reconf() {   # rw_reconf <reconfigure|anwenden> -> gefragt | angewendet | <befehl aus der Meldung>
+  local was=_host_reconfigure; [ "$1" = reconfigure ] || was=run_installed_release
+  : > "$RW/frage"
+  rw_bash "$(cat "$RW/VERSION")" - ". \"\$LIB_DIR/fetch_release.sh\"; . \"\$LIB_DIR/reconfigure_cli.sh\"
+    ui_interactive() { return 0; }; _pkg_resolve_env() { echo gefragt > \"\$RW/frage\"; exit 1; }
+    lifeagents_runtime_dir() { printf '%s' \"\$RWT/img\"; }; _release_workdir_new() { mktemp -d; }; _exec_applier() { echo angewendet > \"\$RW/frage\"; exit 0; }
+    $was"
+  if [ -s "$RW/frage" ]; then cat "$RW/frage"; else grep -oE 'lifeagents (update|rollback)“' "$RW/log" | tail -n1; fi
+}
+RWC='docker exec -it lifeagents-master lifeagents'
+# Teil 3 braucht nur den Aufbau bis hier (rollback_abort_cases.sh und kern_rollback_cases.sh nutzen ihn).
+[ "$PART" != 3 ] || return 0
 
 rw_neu erfolg; rw_update $R2 r2
 eq RW.erfolg "$R2|$R2|Daten $R2|1 ok nein" "$(rw_stand) $(rw_erg status) $(rw_merkzettel)"
@@ -289,7 +302,6 @@ if rw_zurueck; then fail RW.zwei-abbilder-eine-nummer-haelt-an "Rueckweg lief"; 
 
 # Das alte Release noch einmal ueber halb umgebaute Daten (das neue wurde zurueckgezogen): Das Programm passt nicht zu den Daten,
 # also bleibt der Merkzettel, und auch das uebernaechste Update behaelt die Sicherung von vor dem ersten Versuch.
-RWC='docker exec -it lifeagents-master lifeagents'
 RWV=' Dabei geht alles verloren, was seit der Sicherung vor dem früheren Update gespeichert wurde; der Befehl fragt vorher nach.'
 rw_text2() {   # rw_text2 <fall> <installiert> <daten> <satz zum rueckweg> — Text im Protokoll und open_to fuer die Meldung im Chat
   local t="Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt $2, deine Daten sind aber schon zum Teil auf $3 umgebaut. Gibt es $3 oder eine neuere Version schon, gib gleich ein: „$RWC update“. Sonst warte, bis eine erscheint. $4"
@@ -603,16 +615,6 @@ rw_keinziel() ( LA_PROJECT=la-x; UPGRADE_MARKER="$W/rwl.ziel"; printf 'FROM_RELE
 case "$(rw_keinziel)" in *"aber '$RWDC rollback' kann danach nicht auf v9.1.0 zurückgehen."*) pass RW.kein-ziel-befehl ;; *) fail RW.kein-ziel-befehl "$(rw_keinziel)" ;; esac
 
 # `reconfigure core` spielt den alten Baum ein: bei offenem Update oder Rueckweg haelt es vor der ersten Frage an.
-# hand-injected: ui_interactive (ein Terminal liegt vor), die Fragen selbst sind Attrappen, sie duerfen gar nicht erst kommen
-rw_reconf() {   # rw_reconf <reconfigure|anwenden> -> gefragt | angewendet | <befehl aus der Meldung>
-  local was=_host_reconfigure; [ "$1" = reconfigure ] || was=run_installed_release
-  : > "$RW/frage"
-  rw_bash "$(cat "$RW/VERSION")" - ". \"\$LIB_DIR/fetch_release.sh\"; . \"\$LIB_DIR/reconfigure_cli.sh\"
-    ui_interactive() { return 0; }; _pkg_resolve_env() { echo gefragt > \"\$RW/frage\"; exit 1; }
-    lifeagents_runtime_dir() { printf '%s' \"\$RWT/img\"; }; _release_workdir_new() { mktemp -d; }; _exec_applier() { echo angewendet > \"\$RW/frage\"; exit 0; }
-    $was"
-  if [ -s "$RW/frage" ]; then cat "$RW/frage"; else grep -oE 'lifeagents (update|rollback)“' "$RW/log" | tail -n1; fi
-}
 rw_neu rc_frei; eq RW.reconfigure-frei 'gefragt angewendet' "$(rw_reconf reconfigure) $(rw_reconf anwenden)"
 rw_neu rc_held; rw_update $R2 r2 held; eq RW.held-reconfigure-update 'lifeagents update“ lifeagents update“' "$(rw_reconf reconfigure) $(rw_reconf anwenden)"
 rw_neu rc_offen; rw_update $R2 r2 spaet; eq RW.reconfigure-fragt-nicht 'lifeagents update“ lifeagents update“' "$(rw_reconf reconfigure) $(rw_reconf anwenden)"

@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_learn_list(p_pid, p_day, p_from) (READ) — die Merk-Vorschlaege eines Tages als eine Nachricht mit Knoepfen je Nummer
 --   Drei je Nachricht, Nummern je Nachricht ab 1, ab der ersten Seite mit einem offenen Vorschlag.
---   RUECKGABE {text, buttons} (Form ReadyMessage, provisioning/kern/src/ready.ts) | NULL (nichts mehr offen).
+--   RUECKGABE {text, buttons} (Form ReadyMessage, provisioning/kern/src/types.ts) | NULL (nichts mehr offen).
 --   Familie:
 --     fn_learn_due(p_pid) (WRITE): reserviert fuer die Morgen-Nachricht alle noch nicht gezeigten offenen Vorschlaege (Merker 'learn', id) ->
 --       [{key: learn:<JJJJMMTT>, latches}]; nur der Owner, nur bei eingeschaltetem learn_context.

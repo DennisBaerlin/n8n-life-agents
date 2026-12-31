@@ -188,6 +188,7 @@ BEGIN
 END $$;
 
 -- 8) Entfernte Teile stehen nach dem Einspielen nicht mehr in der Datenbank, unter keiner Signatur.
+--    Einstellung: Der Test sieht nur, ob ein Manifest sie noch liefert. Das DELETE in V051 trifft erst eine Datenbank von frueher.
 DO $$
 DECLARE v_left text;
 BEGIN

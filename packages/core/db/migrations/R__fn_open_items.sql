@@ -14,7 +14,7 @@
 --     run? {service '<pkg>:<alias>', args} (nur aus p_news: der Tipp startet diesen Dienst, reply sagt es an, provisioning/kern/src/tapped.ts),
 --     prompt_id (die Frage kommt per Tipp neu) oder keine (dann liefert der Tipp eine Nachricht)}.
 --     Texte sind immer Verweise (core.fn_ui_tpl), nie fertig gerendert.
---   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form ReadyMessage, provisioning/kern/src/ready.ts; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
+--   p_key: genau dieser Eintrag traegt zusaetzlich reply {text, buttons, picture?, note?} (Form ReadyMessage, provisioning/kern/src/types.ts; oder ein Array davon), fertig in der Sprache der Person (core.fn_handle_open_cb);
 --     ohne p_key baut keine Quelle ihn (die Liste laeuft bei jedem Oeffnen der App).
 --   p_news: Schluessel von Sachen, die nur die Morgen-Nachricht nennt (core.fn_morning_claim), weil sie nicht warten: Neuigkeiten der Pakete,
 --     note:<gruppe>:<tag> (gemerkte Ereignisse, core.fn_morning_note), learn:<tag> (Merk-Vorschlaege, core.fn_learn_list), setup:<paket>:<abschnitt> (weiter einrichten) , plan:<domain> (angefangener Plan),

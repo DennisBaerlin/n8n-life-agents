@@ -8,7 +8,7 @@
 --   Nur der Toast des Handlers geht zurueck; owner_notice/choice_card/message verwirft der App-Weg.
 --   Ausnahme Prefix open (core.fn_handle_open_cb): Der Tipp holt eine wartende Sache in den eigenen Chat. Senden kann nur der Dienst,
 --   darum steht in send, was er (src/app.ts) verschickt, bevor er antwortet: {kind:'prompt', chat_id} (die eben zurueckgeholte
---   Frage) oder {kind:'message', messages:[…]} (Form ReadyMessage, src/ready.ts), dazu failed_toast fuer einen gescheiterten Versand. send geht
+--   Frage) oder {kind:'message', messages:[…]} (Form ReadyMessage, provisioning/kern/src/types.ts), dazu failed_toast fuer einen gescheiterten Versand. send geht
 --   nie an die Seite. close:true = die Seite schliesst sich, der Chat dahinter zeigt die Sache.
 --   Nie RAISE (Notnetz -> core.fn_app_refusal('error')).
 --   RUECKGABE: {ok, toast, close?, send?} (toast = Text in der Sprache des Tippenden; ok:false = Handler-Ablehnung) |

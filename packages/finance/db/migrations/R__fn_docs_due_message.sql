@@ -19,7 +19,7 @@
 --   STABLE, INVOKER (laeuft unter finance_ro im Cron und unter der Host-Verbindung im Handler). plpgsql: ruft alphabetisch
 --   spaetere R__-fns (late-bound).
 --   Familie: fn_docs_due_picture({kind, lang}) = dieselben Zeilen als Bild einer fertigen Nachricht {template, lang, data, caption, buttons}
---   (Form ReadyMessage, provisioning/kern/src/ready.ts): ein Eintrag Vorlage progress, bis cards.list_max_rows Eintraege Vorlage list; nichts faellig, mehr Eintraege
+--   (Form ReadyMessage, provisioning/kern/src/types.ts): ein Eintrag Vorlage progress, bis cards.list_max_rows Eintraege Vorlage list; nichts faellig, mehr Eintraege
 --   oder unbekannte Art -> NULL (die Nachricht kommt als Text).
 --   Tests: tests/db/finance/test_fn_docs_due_message.sql
 -- ============================================================

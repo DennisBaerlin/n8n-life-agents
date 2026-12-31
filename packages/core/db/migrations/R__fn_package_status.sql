@@ -1,17 +1,17 @@
 -- ============================================================
--- fn_package_status (READ-ONLY) — Laufzeit-Weiche des Core-Vermittlers
+-- fn_package_status (READ-ONLY) — ist ein Paket gerade nutzbar?
 --   p jsonb {package (Pflicht; leer -> {ok:false, reason:'package_required'}), chat_id?} -> {ok, status, reason, is_owner}
 --     keine Registry-Zeile        -> {ok:false, reason:'not_installed'}
 --     installing / installed      -> {ok:false, reason:'incomplete'}   (Install abgebrochen -> erneut installieren)
 --     inactive                    -> {ok:false, reason:'inactive'}     (Owner hat ausgeschaltet -> activate)
 --     active                      -> {ok:true}
---   is_owner = der Absender (chat_id) ist der Owner (agent.fn_resolve_sender role='owner') — der Vermittler
---   zeigt nur dem Owner den CLI-Hinweis (`lifeagents package install|activate <pkg>`), Mitgliedern ein neutrales
+--   is_owner = der Absender (chat_id) ist der Owner (agent.fn_resolve_sender role='owner'). Nur er erfaehrt,
+--   wie es weitergeht (agent.ts: Link zur Anleitung, services.ts: CLI-Befehl fuers Modell); Mitglieder lesen ein neutrales
 --   "gerade nicht verfuegbar". Nicht-numerische/fehlende chat_id -> false (Harness-IDs 'test_…'; nie Exception).
 --
---   Zweck: Der Verteiler fragt sie vor dem Aufruf eines Paket-Agenten, ob das Paket nutzbar ist — so laeuft der
+--   Zweck: Der Dienst fragt sie zu Beginn jedes Laufs eines Paket-Agenten, auch nach Knopf oder Befehl. So laeuft der
 --   Core ohne jedes Paket und eine Deinstallation bricht den Bot nicht.
---   Aufrufer: der Vermittler ueber die Host-Rolle -> SECURITY INVOKER, kein Grant an Lese-Rollen.
+--   Aufrufer: provisioning/kern/src/agent.ts (Host-Rolle) und core.fn_resolve_service -> SECURITY INVOKER, kein Grant an Lese-Rollen.
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_package_status(p jsonb)
 RETURNS jsonb

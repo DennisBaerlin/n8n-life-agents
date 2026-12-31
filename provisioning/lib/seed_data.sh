@@ -718,7 +718,7 @@ _seed_ui_personas() {
 # Datei-Inhalte gehen per Dollar-Quote ($uitexts$) als ein jsonb-Literal hinein (kein Zeilen-Escaping noetig);
 # '_'-Keys (_comment) bleiben draussen. Eine Datei, deren Sprache nicht in core.ui_languages steht, scheitert am
 # FK (locale_lint faengt das vorher). Pakete ohne locales/ werden uebersprungen. Code-Seed (auch --no-seed).
-# Abbild aller gebuendelten Pakete, unabhaengig vom Installationsstand: Onboarding-Menue und Vermittler nennen auch
+# Abbild aller gebuendelten Pakete, unabhaengig vom Installationsstand: Onboarding-Menue und Absagen des Dienstes nennen auch
 # nicht installierte Pakete beim Namen (<pkg>.package.name, <pkg>.onboarding.*) -> der Core-Lauf (SEED_PKG leer
 # oder core) seedet jedes Paket im Baum und raeumt Pakete, die das Release verlassen haben; ein Paket-Lauf nur sich
 # selbst. Die Purge (core.fn_pkg_purge_data) fasst die Tabelle deshalb nicht an.

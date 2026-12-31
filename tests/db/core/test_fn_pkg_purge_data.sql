@@ -45,7 +45,7 @@ BEGIN
   INSERT INTO core.rate_providers (package, rate_fn) VALUES ('zz', 'zz.fn_rate_zz');
   INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES ('zz_kind', 'zz.fn_prompt_answer_zz', 'zz', 'supersede');
   INSERT INTO agent.chat_prompts (chat_id, agent, kind, status) VALUES ('test_zz_purge', 'agent.zz', 'zz_kind', 'open');
-  -- Textkatalog: Abbild der gebuendelten Dateien, unabhaengig vom Installationsstand (Menue/Vermittler nennen auch
+  -- Textkatalog: Abbild der gebuendelten Dateien, unabhaengig vom Installationsstand (Menue und Absagen des Dienstes nennen auch
   -- nicht installierte Pakete beim Namen) -> muss die Purge ueberleben (der Seed raeumt Pakete, die das Release verlassen).
   INSERT INTO core.ui_texts (key, lang, text, package)
   VALUES ('zz.hitl.x', 'de', 'x', 'zz'), ('zz.hitl.x', 'en', 'x', 'zz');

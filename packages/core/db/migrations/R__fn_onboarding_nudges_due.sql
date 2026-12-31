@@ -24,7 +24,7 @@
 --     * hoechstens eine Karte je Person und Lauf: der erste offene Abschnitt in p.order-Reihenfolge, dann ord.
 --   RUECKGABE: {ok:true, nudges:[{person_id, chat_id, stage, package, section_key, latch}]} (latch = reservierter Merker) (section_key = key der Sektion in
 --     core.fn_onboarding_overview; immer genau eine Zeile). VOLATILE (schreibt Latches)
---     -> im Cron einmal in einer MATERIALIZED CTE aufrufen.
+--     -> Aufrufer core.fn_morning_claim, einmal je Person.
 --   INVOKER: laeuft unter der Host-Rolle des Crons (liest agent.* + ueber die DEFINER-Fenster alle Bereiche).
 --   search_path gepinnt, alle Refs voll-qualifiziert, kein dynamisches SQL.
 --   Tests: tests/db/core/test_fn_onboarding_nudges_due.sql

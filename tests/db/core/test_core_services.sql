@@ -8,7 +8,7 @@
 --       Geschwister-Registries, deren Touch-fn alphabetisch spaeter definiert wird -> bewusst kein Trigger);
 --   (4) Paket-Tool-Services: permission NOT NULL DEFAULT 'owner_only' (fail-closed) + CHECK
 --       auf die drei Stufen; Namens-Praefix-CHECK — Core-Zeilen unqualifiziert, Nicht-Core-Zeilen muessen
---       '<package>:<alias>' heissen (der Vermittler trifft nie ein fremdes Paket-Ziel unter falschem Praefix).
+--       '<package>:<alias>' heissen (core.fn_resolve_service trifft nie ein fremdes Paket-Ziel unter falschem Praefix).
 -- db_test hat kein seed_data -> self-contained: BEGIN ... ROLLBACK.
 BEGIN;
 

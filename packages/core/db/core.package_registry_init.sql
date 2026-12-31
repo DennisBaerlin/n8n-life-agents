@@ -120,7 +120,7 @@ DO $$ BEGIN
         ALTER TABLE core.services ADD CONSTRAINT services_permission_check
             CHECK (permission IN ('all_members', 'adults_only', 'owner_only'));
     END IF;
-    -- Namens-Praefix = besitzendes Paket (DB-Backstop: der Vermittler loest '<pkg>:<alias>' auf und darf nie
+    -- Namens-Praefix = besitzendes Paket (DB-Backstop: core.fn_resolve_service loest '<pkg>:<alias>' auf und darf nie
     -- eine Zeile eines anderen Pakets unter diesem Praefix treffen).
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'services_name_package_check') THEN
         ALTER TABLE core.services ADD CONSTRAINT services_name_package_check

@@ -1,9 +1,11 @@
 -- ============================================================
--- fn_release_handoff_tasks (ATOMIC WRITE) — gibt beanspruchte Plan-Aufgaben nach einem gescheiterten Buchhalter-Start frei
+-- fn_release_handoff_tasks (ATOMIC WRITE) — gibt beanspruchte Plan-Aufgaben wieder frei
 --   p: { task_ids: [int, ...] } (die task_ids aus core.fn_handle_handoff_cb; fehlend/ungueltig -> released 0). working -> open; claimed_at
 --   bleibt als Provenienz der Runde (core.fn_handoff_position zaehlt "k von n" stabil weiter, auch nach "ueberspringen"); andere
 --   Zustaende bleiben (eine schon erledigte Aufgabe wird nie wieder offen). Rueckgabe {ok:true, released}.
---   Aufgerufen vom Dienst (Host-Rolle), wenn der Lauf hinter [Jetzt eintragen] nicht startet oder scheitert.
+--   Aufgerufen vom Dienst (Host-Rolle): wenn der Lauf hinter [Jetzt eintragen] nicht startet (ingress/callbacks/handoff.ts), und wenn ein Lauf
+--   endet, ohne dass ein Folge-Lauf den naechsten Eintrag uebernimmt (ingress/deliver.ts). Frei wird dann alles, was noch in Arbeit steht;
+--   fragt der Agent zurueck, bleibt der gefragte Eintrag belegt.
 --   Tests: tests/db/core/test_fn_handoff_tasks.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_release_handoff_tasks(p jsonb)

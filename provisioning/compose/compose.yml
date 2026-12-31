@@ -41,7 +41,7 @@ x-images:
   # Das eigene Image. Zwei erlaubte Formen (scripts/lib/release_images.ps1, contract_lint 33): neutral im Bau-Kontext und auf
   # Branches, `${LA_MASTER_IMAGE:-<register>/master@sha256:…}` als Release-Pin (.github/workflows/version.yml traegt ihn ein).
   # Das Image selbst enthaelt immer die neutrale Form, sonst aenderte das Eintragen seinen eigenen Digest.
-  master: &img_master ${LA_MASTER_IMAGE:-ghcr.io/dennisbaerlin/n8n-life-agents/master@sha256:93159e51dac90f9cec73d9cd81a24a0b9dce53122205a83cf2011d25764ec435}
+  master: &img_master ${LA_MASTER_IMAGE:-ghcr.io/dennisbaerlin/n8n-life-agents/master@sha256:205700f3dfbeb73f4e58d0f25974ec47a673f309fa72497f8a3636e366439db8}
 
 x-labels: &labels
   io.lifeagents.install: ${LA_PROJECT:-lifeagents}

@@ -2,7 +2,7 @@
 // Zeichen gegen die n8n-Abläufe mit denselben Werten (fixtures/shipped/plan_core.json). Die Köpfe der Job-Suche (fester Text hier) und der
 // Finanzen (fixtures/shipped/core_plan_tools.json) stammen aus den letzten n8n-Beratern, nicht aus dem Kern.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { conversationHead } from '../../../packages/core/kern/lib/conversation_head.ts';
@@ -17,36 +17,12 @@ import { makeToolRunner } from '../src/write_tool.ts';
 import { KernError } from '../src/types.ts';
 import type { AfterContext, CardSummary, Db, Json, JsonObject, PendingWrite, Queryable, ReadContext, Registry, Sender } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, REPO, seedRegistries, STRANGER, text } from './helpers.ts';
-import { coreValues, manifestOf, once, shippedValues } from './tool_bench.ts';
+import { coreValues, shippedValues } from './tool_bench.ts';
 
 const LANGS = ['de', 'en', 'ko'];
 const PLAN_PACKAGES = ['finance', 'career', 'estate'];
 
 // ---- Gebaute n8n-Abläufe ------------------------------------------------------------------------------------------
-interface Node { name: string; parameters: JsonObject & { query?: string; assignments?: { assignments: { name: string; value: string }[] } } }
-function workflow(pkg: string, name: string): { nodes: Node[]; text: string } {
-  const dir = join(REPO, 'packages', pkg, 'workflows');
-  const file = readdirSync(dir).filter((f) => f.endsWith(`-${name}.json`));
-  assert.equal(file.length, 1, `gebauter Ablauf ${name}`);
-  const { nodes } = JSON.parse(readFileSync(join(dir, file[0]!), 'utf8')) as { nodes: Node[] };
-  const strings: string[] = [];
-  const walk = (v: unknown): void => { if (typeof v === 'string') strings.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
-  walk(nodes.map((n) => n.parameters));
-  // In $fromAI stehen die Anführungszeichen maskiert.
-  return { nodes, text: strings.join('\n').replace(/\\(['"])/g, '$1') };
-}
-const node = (w: { nodes: Node[] }, name: string): Node => { const n = w.nodes.find((x) => x.name === name); assert.ok(n, `Knoten ${name}`); return n; };
-const query = (w: { nodes: Node[] }, name: string): string => node(w, name).parameters.query!.replace(/^=/, '');
-function evaluate(w: { nodes: Node[] }, name: string, field: string, items: Record<string, JsonObject>): unknown {
-  const expression = node(w, name).parameters.assignments!.assignments.find((a) => a.name === field)!.value;
-  const $ = (from: string) => { assert.ok(items[from], `Ausdruck liest ${from}`); return { item: { json: items[from] }, first: () => ({ json: items[from] }) }; };
-  return new Function('$', `return (${expression.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)($);
-}
-// Feld eines Knotens, dessen Ausdruck nur die Antwort der fn davor liest.
-function answerOf(w: { nodes: Node[] }, name: string, field: string, r: JsonObject): unknown {
-  const value = node(w, name).parameters.assignments!.assignments.find((a) => a.name === field)!.value;
-  return value.startsWith('={{') ? new Function('$json', `return (${value.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)({ r }) : value;
-}
 const plain = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 // ---- Aufbau -------------------------------------------------------------------------------------------------------
@@ -155,16 +131,15 @@ describe('propose_plan_topics', () => {
     assert.deepEqual([await prompts(), await plans()], [[], []]);
   });
 
-  const w = once(() => workflow('core', 'agent.tool_propose_plan_topics'));
   test('Der Satz der Ablehnung ist der des gebauten Ablaufs', async () => {
     for (const r of [{ code: 'too_long', reason: 'x' }, { reason: 'y', topic_index: 3 }, { code: 'a', topic_index: 1 }, {}] as JsonObject[]) {
-      assert.equal(proposePlanTopics.rejected!(r, {} as never).error, await core.recorded(`propose_plan_topics, abgelehnt ${JSON.stringify(r)}`, () => answerOf(w(), 'Topics rejected', 'error', r)));
+      assert.equal(proposePlanTopics.rejected!(r, {} as never).error, await core.recorded(`propose_plan_topics, abgelehnt ${JSON.stringify(r)}`));
     }
   });
 
   test('Kleine Änderung am gültigen Plan: Die Karte ist gleich die eine Frage; ohne Unterschied keine. Was danach kommt, sagt next wie im gebauten Ablauf', async () => {
     for (const r of [{ cards: 1 }, { cards: 1, deferred_entries: [] }, { cards: 1, deferred_entries: [{ id: 1 }] }, { cards: 0, next: 'Say so.' }, { cards: 0 }] as JsonObject[]) {
-      assert.equal((proposePlanTopics.result!(r, {} as never) as JsonObject).next, await core.recorded(`propose_plan_topics, danach ${JSON.stringify(r)}`, () => answerOf(w(), 'Return', 'next', r)), JSON.stringify(r));
+      assert.equal((proposePlanTopics.result!(r, {} as never) as JsonObject).next, await core.recorded(`propose_plan_topics, danach ${JSON.stringify(r)}`), JSON.stringify(r));
     }
     await save('targets', 'Rolle', 'Teamleitung im Gartenbau.');
     await publishNow();
@@ -241,21 +216,12 @@ describe('record_check_findings', () => {
 });
 
 describe('publish_plan', () => {
-  const n8n = once(() => workflow('core', 'agent.tool_publish_plan'));
   // Der Nutzer wollte den ganzen Plan durchgehen: Erst dann bestätigt auch bei einem gültigen Plan die Karte.
   const wholePlan = () => admin.many("UPDATE agent.advisor_plans SET full_review = true WHERE status = 'draft'");
-  // Karte des gebauten Ablaufs: seine eigene Abfrage und derselbe Probelauf, eingesetzt in seinen Ausdruck.
   const shippedSummary = async (input: JsonObject, chat: number): Promise<CardSummary> => {
     // Der Schlüssel des Entwurfs enthält die Uhrzeit des Speicherns, darum steht er nicht im Sollwert.
     const { content_key } = (await admin.one<{ content_key: string }>("SELECT md5(interview_state::text) AS content_key FROM agent.advisor_plans WHERE domain = $1 AND status = 'draft'", [String(input.domain)]))!;
-    const card = await core.recorded(`publish_plan ${JSON.stringify(input)} von ${chat}`, async () => {
-      const start = { ...input, chat_id: String(chat) };
-      const state = await admin.one<JsonObject>(query(n8n(), 'Read plan state'), [JSON.stringify(start)]);
-      const dry = await admin.one<{ r: JsonObject }>("SELECT core.fn_dry_run('agent.fn_advisor_publish_plan(jsonb)'::regprocedure, $1::jsonb) AS r", [JSON.stringify(start)]);
-      const built = evaluate(n8n(), 'Build Approval Summary', 'summary', { Start: start, 'Read plan state': state!, 'Dry run': dry! }) as CardSummary;
-      assert.equal(built.content_key, content_key);
-      return { ...built, content_key: '' };
-    });
+    const card = await core.recorded<CardSummary>(`publish_plan ${JSON.stringify(input)} von ${chat}`);
     return { ...card, content_key };
   };
 
@@ -375,13 +341,13 @@ describe('publish_plan', () => {
 
   test('Kleine Änderung am gültigen Plan: Statt der Karte steht die eine Frage im Chat, eine Absage kommt vorher; beides wie im gebauten Ablauf', async () => {
     await replacing();
-    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: true, published: false, note: await core.recorded('publish_plan, nur gefragt', () => answerOf(n8n(), 'Return asked', 'note', {})), final_reply: '' });
+    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: true, published: false, note: await core.recorded('publish_plan, nur gefragt'), final_reply: '' });
     const [asked] = await admin.many('SELECT kind, status FROM agent.chat_prompts');
     assert.deepEqual([asked, (await plans()).map((p) => p.status)], [{ kind: 'plan_change', status: 'queued' }, ['active', 'draft']]);
     await enter();
     const raw = await admin.fn('agent.fn_advisor_propose_change', { domain: D, chat_id: String(OWNER) });
     assert.equal(raw.code, 'replaced_entry_done');
-    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: false, error: await core.recorded('publish_plan, Änderung abgelehnt', () => answerOf(n8n(), 'Change rejected', 'error', raw)) });
+    assert.deepEqual(await result('publish_plan', { domain: D }), { ok: false, error: await core.recorded('publish_plan, Änderung abgelehnt') });
   });
 
   test('replaced_entry_done vor der Karte: keine Karte, der Code kommt an', async () => {
@@ -407,9 +373,7 @@ describe('publish_plan', () => {
 });
 
 describe('set_own_context_facts', () => {
-  const n8n = once(() => workflow('core', 'agent.tool_set_own_context_facts'));
-  const shipped = (context_name: string, facts: Json | undefined, content = ''): Promise<CardSummary> => core.recorded(`Fakten-Karte ${context_name} ${JSON.stringify(facts)} ${JSON.stringify(content)}`, () => evaluate(n8n(), 'Build Approval Summary', 'summary',
-    { Start: { context_name, content }, 'Resolve dates': { facts_resolved: facts === undefined ? null : JSON.stringify(facts) } }) as CardSummary);
+  const shipped = (context_name: string, facts: Json | undefined, content = ''): Promise<CardSummary> => core.recorded(`Fakten-Karte ${context_name} ${JSON.stringify(facts)} ${JSON.stringify(content)}`);
   const stored = async (context_name: string, person: string) => (await admin.one<{ facts: JsonObject }>("SELECT metadata->'facts' AS facts FROM agent.core_contexts WHERE name = $1", [`${context_name}__${person}`]))?.facts;
 
   test('Karte je Zeilenart, mit Personen und Haushalt: dieselbe wie im gebauten Ablauf', async () => {
@@ -500,13 +464,10 @@ describe('set_own_context_facts', () => {
 
 describe('conversationHead', () => {
   let values: ReturnType<typeof shippedValues>;
-  before(async () => { values = shippedValues('core_plan_tools', manifestOf('finance').runtime === 'kern', (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d); });
+  before(async () => { values = shippedValues('core_plan_tools', (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d); });
   // Ein Sollwert, den kein Vergleich abfragt, prüft still nichts. Ein Lauf mit -Name fragt nie alle ab.
   after(() => { if (!process.execArgv.some((a) => a.startsWith('--test-name-pattern'))) assert.deepEqual(values.unasked(), []); });
   type Row = Record<string, Json>;
-  // Prompt des letzten n8n-Finanz-Beraters hinter dem festen Teil, ohne Einrichtungs-Zusatz und ohne Hinweis auf Mindestdaten.
-  const financeTail = (row: Row): string => String(evaluate(workflow('finance', 'agent.finance_advisor'), 'Build Agent Input', 'system_prompt',
-    { 'Load Agent Context': { system_prompt: 'BASE' }, 'Advisor conversation read': row, 'Onboarding gate read': { viewer_is_member: false, plan_state: 'active', readiness: null } })).slice('BASE'.length);
   const LEAD = 'viewer: owner\nplan: active';
   const fake = (one: () => Promise<Row | null>, log: ReadContext['log'] = () => {}): ReadContext => ({ chatId: String(OWNER), runId: 'r1', log, db: { as: () => ({ one }) } }) as unknown as ReadContext;
   const career = (ctx: ReadContext) => conversationHead(ctx, { domain: D, agent: 'agent.career_advisor', reviewBlock: false, lead: '' });
@@ -539,7 +500,7 @@ describe('conversationHead', () => {
         'progress: small change to the published plan | mode existing | phase change', 'open_prompt: topic "targets: \\"Rolle\\"\\nund \\\\ mehr" (12)', 'waiting_card: check "" (8)', 'open_points: [2] x'],
       [{ progress: null, open_prompt: null, open_points: null, other_plans: null }],
     ];
-    const tails = await values.recorded('Kopf je Zeile', () => rows.map(([row]) => financeTail(row)));
+    const tails = await values.recorded('Kopf je Zeile');
     assert.equal(tails.length, rows.length);
     for (const [i, [row, ...lines]] of rows.entries()) {
       assert.equal(await career(fake(async () => row)), lines.length ? ['## Conversation context', ...lines].join('\n') : '', JSON.stringify(row));
@@ -560,8 +521,7 @@ describe('conversationHead', () => {
     const both = async (chat: number): Promise<{ career: string; finance: string }> => {
       const ctx = await context(chat);
       const out = { career: await career(ctx), finance: await finance(ctx) };
-      assert.equal(joined(out.finance), await values.recorded(`Kopf aus der Datenbank für ${chat}`, async () =>
-        financeTail(plain((await admin.one<Row>(query(workflow('finance', 'agent.finance_advisor'), 'Advisor conversation read'), [JSON.stringify({ chat_id: String(chat), domain: 'finance' })]))!))));
+      assert.equal(joined(out.finance), await values.recorded(`Kopf aus der Datenbank für ${chat}`));
       return out;
     };
     await save('situation', 'Heute', 'Gärtnerin in Teilzeit.');
@@ -590,8 +550,7 @@ describe('packageKnowledge', () => {
   const list = (raw: string): string[] => [...raw.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
   // Ein Stück aus dem Text eines Ablaufs, je nach Muster mit mehreren Teilen.
   const [guide, monitor, morning, factsTool] = ['agent.guide', 'agent.monitor', 'core.cron_morning', 'agent.tool_set_context_facts'].map((name) => {
-    const w = once(() => workflow('core', name));
-    return (what: string, re: RegExp): Promise<string[]> => core.recorded(`${name}: ${what}`, () => (re.exec(w().text) ?? assert.fail(`${name}: ${what}`)).slice(1));
+    return (what: string, re: RegExp): Promise<string[]> => core.recorded(`${name}: ${what}`);
   }) as [Piece, Piece, Piece, Piece];
 
   test('wird einmal je Prozess gelesen', () => { assert.equal(packageKnowledge(), k); });

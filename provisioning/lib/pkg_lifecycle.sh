@@ -689,7 +689,7 @@ _pkg_apply_settings() {
 #   installieren). Ruft je Paket den bestehenden _pkg_secrets_wizard — kein eigener Prompt-Code; Stage 4 von
 #   pkg_install_one findet danach jeden Key ueber das Seen-Gate vor und laeuft still. Nur interaktiv
 #   (unattended/kein TTY: unveraendert). umask 077:
-#   die <pkg>.env entstehen vor dem n8n-User — Stage 4 setzt danach 640 root:n8n.
+#   Bis Stage 4 (640 root:n8n) liest die <pkg>.env nur root.
 collect_package_inputs() {
   ui_interactive || return 0
   local pkgs pkg old_umask

@@ -454,9 +454,6 @@ main() {
   upgrade_finish         # erst mit der neuen VERSION: ein Abbruch vorher behaelt Merkzettel + Sicherung fuer den Rueckweg
   install_release_keyring  # einmalig: ab jetzt nur noch unterschriebene Updates (nie ueberschrieben)
   ui_step_done
-  # Ein altes GH_TOKEN (aus core.env + Alt-Bootstrap-Env) braucht die neue CLI nicht mehr. Erst nach install_cli:
-  # scheitert der Lauf vorher, bleibt die alte CLI installiert, die es noch braucht.
-  drop_legacy_repo_token "$INSTALL_ENV_FILE" /etc/n8n/install.env
   # Erst jetzt die oeffentlichen Pfade am Rand freigeben; beim FritzBox-Weg wan (80/443, Zertifikat) starten, nachdem
   # 80/443 als frei geprueft sind (lib/reach.sh).
   reach_converge

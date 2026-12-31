@@ -35,7 +35,7 @@
 #      -- gitleaks/squawk gegen .github/workflows/ci.yml, Hugo gegen scripts/build_site.ps1
 #      ($PinnedHugoVersion), plus die Copy-paste-Versions-Literale in CONTRIBUTING.md *Setup*.
 #      dotenv-linter ist local-only (CI: SKIP), keine Zweitquelle, nicht geprueft.
-#  11b) Laufzeit-Pins (n8n / PostgreSQL / Node.js) in Doku, Skripten, Provisioning und CI == Defaults in
+#  11b) Laufzeit-Pins (PostgreSQL / Node.js) in Doku, Skripten, Provisioning und CI == Defaults in
 #       provisioning/provision.sh (scripts/lib/version_pins.ps1).
 #
 # Aufruf: .\scripts\doc_lint.ps1
@@ -695,7 +695,7 @@ if ((Test-Path $devenvLib) -and (Test-Path $ciYml) -and (Test-Path $siteDrv)) {
 }
 
 # ---------------------------------------------------------------
-# 11b) Laufzeit-Pins (n8n / PostgreSQL / Node.js): Quelle = die Defaults in provisioning/provision.sh; Umfang, Muster
+# 11b) Laufzeit-Pins (PostgreSQL / Node.js): Quelle = die Defaults in provisioning/provision.sh; Umfang, Muster
 #      und Ausnahmen stehen im Kopf von scripts/lib/version_pins.ps1.
 # ---------------------------------------------------------------
 . (Join-Path $RepoRoot 'scripts\lib\version_pins.ps1')

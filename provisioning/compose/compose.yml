@@ -113,7 +113,7 @@ services:
       - cards_code:/cards:ro
 
   # Dienst kern (provisioning/kern, lib/install_kern.sh): Agenten, Karten, Zeitplaene und Uebersicht (:5678 fuer den Rand, :8095 nur innen).
-  # KERN_AGENTS, KERN_CRONS, KERN_INGRESS und KERN_APP gehoeren zur Version, darum hier und nicht in kern.env: Der Rueckweg holt mit der vorigen
+  # KERN_CRONS, KERN_INGRESS und KERN_APP gehoeren zur Version, darum hier und nicht in kern.env: Der Rueckweg holt mit der vorigen
   # compose.yml auch ihren Stand zurueck. Was auf diesem Geraet laufen darf, schreibt der Installer (KERN_CRONS_READY).
   kern:
     <<: *pod
@@ -144,7 +144,6 @@ services:
         exec node /kern/provisioning/kern/src/main.ts
     environment:
       NODE_OPTIONS: "--dns-result-order=ipv4first"
-      KERN_AGENTS: "career_advisor,estate_advisor,finance,finance_advisor,guide,monitor,paperless_assistant"
       KERN_CRONS: "career.score_jobs,career.refresh_market_signals,estate.remind_case_tasks,finance.refresh_fx_rates,finance.refresh_market_prices,finance.remind_interest,finance.remind_tax_objection,finance.remind_account_short,finance.networth_snapshot,finance.refresh_catchup,core.check_triggers,core.heartbeat_watch,core.learn_context,core.llm_probe,core.morning,core.review"
       KERN_INGRESS: "on"
       # Der Dienst liefert auch die Uebersicht (Port 5678). Woertlich so gesucht (runtime.sh compose_needs_n8n).

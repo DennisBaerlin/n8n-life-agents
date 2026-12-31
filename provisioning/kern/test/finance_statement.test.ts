@@ -4,12 +4,11 @@ import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { CallContext, CardLine, FileReply, JsonObject, ModelReply, ModelRequest } from '../src/types.ts';
-import { runCode } from './cron_bench.ts';
 import { OWNER, ownModel, PARTNER } from './helpers.ts';
 import { namedValues } from './shipped_names.ts';
 import type { NamedValues } from './shipped_names.ts';
-import { builtNodes, evaluate, nodeOf, renderCard, toolBench } from './tool_bench.ts';
-import type { Items, Parked, ToolBench } from './tool_bench.ts';
+import { renderCard, toolBench } from './tool_bench.ts';
+import type { Parked, ToolBench } from './tool_bench.ts';
 
 // Der Monat des Auszugs, zwei Monate zurück. Seine Tage stehen in den Sollwerten als Name.
 const month = (() => { const d = new Date(Date.now() - 60 * 86_400_000); const at = (m: number, day: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + m, day)).toISOString().slice(0, 10); return { at, start: at(0, 1), end: at(1, 0) }; })();
@@ -31,19 +30,19 @@ const saved = async (fn: `finance.fn_${string}`, params: JsonObject): Promise<Js
 };
 const accountId = async (name: string): Promise<number> => (await b.admin.one<{ id: number }>('SELECT id FROM finance.accounts WHERE name = $1', [name]))!.id;
 const balance = async (name: string): Promise<number> => (await b.admin.one<{ b: number }>('SELECT finance.fn_get_balance(id)::float8 AS b FROM finance.accounts WHERE name = $1', [name]))!.b;
+type Items = Record<string, unknown>;
 // Rückgabe eines Knotens im gebauten Ablauf zu denselben Antworten der Datenbank. Ausblick, fällige Auszüge und der fertige Satz hängen am
 // Kalender: Sie kommen aus der Datenbank von heute, der Sollwert sagt nur, wo sie stehen.
 const returned = (tool: string, node: string, items: Items, $json: JsonObject = {}): Promise<JsonObject> => {
   const { r } = (items['Apply statement'] ?? {}) as { r?: JsonObject };
   const { say } = (items['Say result'] ?? {}) as { say?: string };
-  return v.recorded(`${tool}: ${node}`, () => plain(Object.fromEntries(nodeOf(builtNodes('finance', `tool_${tool}`), node).parameters.assignments!.assignments
-    .map((a) => [a.name, /^(true|false)$/.test(a.value) ? a.value === 'true' : evaluate(a.value, items, { $json })]))), { Satz: say, Ausblick: r?.outlook, 'fällige Auszüge': r?.statements_due });
+  return v.recorded(`${tool}: ${node}`, { Satz: say, Ausblick: r?.outlook, 'fällige Auszüge': r?.statements_due });
 };
 // Pflichtfelder der fertigen Antwort: Der Satz kommt so nur, wenn der Nutzer sonst nichts wollte.
 const REPLY = { user_also_asked: false, user_language: 'en' };
 // Was der Knoten vor der Rückgabe des gebauten Ablaufs aus dieser Buchung macht, dazu seine Eingaben. Seine Abfrage läuft in beiden Fällen.
 const saidItems = async (tool: string, booked: JsonObject, reply: JsonObject = REPLY): Promise<Items> => ({ Start: reply,
-  'Say result': (await b.admin.one<JsonObject>(await v.recorded(`${tool}: Abfrage „Say result“`, () => nodeOf(builtNodes('finance', `tool_${tool}`), 'Say result').parameters.query!.replace(/^=/, '')),
+  'Say result': (await b.admin.one<JsonObject>(await v.recorded(`${tool}: Abfrage „Say result“`),
     [JSON.stringify({ chat_id: String(OWNER), report: booked.report ?? [], lang: reply.user_language })]))! });
 const resultOf = (o: { card: Parked } | { result: JsonObject }): JsonObject => ('result' in o ? plain(o.result) : assert.fail('unerwartete Karte'));
 const cardOf = (o: { card: Parked } | { result: JsonObject }): Parked => ('card' in o ? o.card : assert.fail(`keine Karte: ${JSON.stringify(o.result)}`));
@@ -98,7 +97,6 @@ test('reconcile_account, reconcile_accounts_batch, void_bank_statement: Karte un
 const PDF = Buffer.from('%PDF-1.4\n');
 const IBAN = 'DE25000000000000000004';
 const TOOL = 'reconcile_bank_statement';
-const nodes = () => builtNodes('finance', `tool_${TOOL}`);
 const SECRET_PURPOSE = 'Zweck nur im Auszug';
 const line = (day: number, amount: number, counterparty: string, more: JsonObject = {}): JsonObject => ({ date: month.at(0, day), amount, counterparty, counterparty_iban: '', creditor_id: '', mandate_ref: '', purpose: SECRET_PURPOSE, recurring_kind: 'other', series: '', rhythm_hint: 'unknown', ...more });
 const RENT = line(3, -850, 'Hausverwaltung Muster', { recurring_kind: 'rent', series: 'Miete', rhythm_hint: 'monthly' });
@@ -116,15 +114,12 @@ async function reader(answer: string | JsonObject | Error, more: { reply?: FileR
   });
   return { ctx, asked };
 }
-const shaped = (answer: string | JsonObject, file_ids: string[], stop = 'end_turn'): Promise<JsonObject> => v.recorded(`Shape statement: ${JSON.stringify(answer).slice(0, 60)}`, () =>
-  plain(runCode(nodes(), 'Shape statement', [{ content: [{ type: 'text', text: typeof answer === 'string' ? answer : JSON.stringify(answer) }], stop_reason: stop }], { 'Collect files': { file_ids } })[0]));
+const shaped = (answer: string | JsonObject, file_ids: string[], stop = 'end_turn'): Promise<JsonObject> => v.recorded(`Shape statement: ${JSON.stringify(answer).slice(0, 60)}`);
 
 test('reconcile_bank_statement: dieselbe Anfrage ans Modell und dieselbe Absage wie der gebaute Ablauf', async () => {
   const model = await ownModel(b.admin, 'vision_extract');
-  const pdf = { mime: 'application/pdf', b64: PDF.toString('base64') };
   const inputOf = (doc_hint: string): JsonObject => ({ file_id: 'a1', more_file_ids: 'a2', doc_hint, ...REPLY });
-  const wanted = (doc_hint: string): Promise<JsonObject> => v.recorded(`Read statement: Anfrage ans Modell, Hinweis „${doc_hint}“`, () => JSON.parse(String(evaluate((nodeOf(nodes(), 'Read statement').parameters as { jsonBody?: string }).jsonBody!,
-    { Start: inputOf(doc_hint), 'Load model config': { model: { vision_extract: 'claude-sonnet-latest' } }, 'Fetch telegram file': [pdf, pdf], 'Load open suggestions': { names: '' } }))) as JsonObject);
+  const wanted = (doc_hint: string): Promise<JsonObject> => v.recorded(`Read statement: Anfrage ans Modell, Hinweis „${doc_hint}“`);
   const wants: Record<string, JsonObject> = { '': await wanted(''), 'Auszug Oktober': await wanted('Auszug Oktober') };
   const answers: [string | JsonObject, ModelReply['stop']?][] = [['kein JSON'], ['null'], ['[]'], [{ ...STATEMENT, groups: [[1, 2]] }, 'max_tokens'], [' '], [{ ...STATEMENT, groups: [[1, 2]], is_statement: false }],
     [{ ...STATEMENT, groups: [[2]], lines: [] }], [{ groups: [[1, 1, 7], 'x', [2]] }], [{ groups: 'x' }]];
@@ -164,11 +159,8 @@ test('reconcile_bank_statement: Karte, Anpassen und Buchung wie in n8n; ein scho
   await saved('finance.fn_create_recurring_payment', { name: 'Miete Muster', account_id: await accountId('Auszugskonto'), direction: 'expense', amount: 850, schedule_unit: 'month', schedule_day_of_month: 1, first_payment_date: month.start });
   const shape = await shaped(STATEMENT, ['a1']);
   const card = async (more: JsonObject = {}): Promise<Parked> => {
-    const parked = await v.sameCard(JSON.stringify(more), TOOL, { ...input, ...more }, (await reader(STATEMENT)).ctx, { 'Shape statement': shape });
-    const { adjust_key } = await v.recorded(`${TOOL}: Knopf „Anpassen“`, async () => {
-      const { adjust_key } = await b.shipped(TOOL, input, OWNER, { 'Shape statement': shape })('Build Approval Summary', 'summary') as JsonObject;
-      return { adjust_key };
-    });
+    const parked = await v.sameCard(JSON.stringify(more), TOOL, { ...input, ...more }, (await reader(STATEMENT)).ctx);
+    const { adjust_key } = await v.recorded(`${TOOL}: Knopf „Anpassen“`);
     assert.equal(parked.request.summary.adjust_key, adjust_key);
     return parked;
   };
@@ -250,7 +242,7 @@ test('import_bank_export: erst die einzelnen Käufe, dann der Abgleich, im selbe
     const lots = await b.card(EXPORT, input, await b.context(OWNER, { task, files: { fetch: async () => file } }));
     const read = { 'Read table': { rows: (lots.request.params.table as { rows: string[][] }).rows } };
     const { r: preview } = (await b.admin.one<{ r: JsonObject }>("SELECT core.fn_dry_run('finance.fn_replace_takeover_with_lots(jsonb)'::regprocedure, $1::jsonb) AS r", [JSON.stringify({ account_name: name, table: read['Read table'] })]))!;
-    sameSummary(lots, await v.recorded(`${name}: Karte der einzelnen Käufe`, () => b.shipped(EXPORT, input, OWNER, { ...read, 'Preview lots': { r: preview } })('Lots summary', 'summary')));
+    sameSummary(lots, await v.recorded(`${name}: Karte der einzelnen Käufe`));
     if (second === 'none') await b.admin.many("UPDATE finance.depot_holdings SET name = 'Anders' WHERE symbol = 'ALT' AND account_id = $1", [await accountId(`${name} Depot`)]);   // zwischen Karte und Ja
     const next = await b.decide(await restarted(lots), first);
     if (second === 'none') {
@@ -262,7 +254,7 @@ test('import_bank_export: erst die einzelnen Käufe, dann der Abgleich, im selbe
     const check = cardOf(next);
     const saved1 = first === 'approved' ? b.written(lots.ctx.runId)[0]! : null;
     const items: Items = { 'Replace lots': saved1 && { r: saved1 }, 'Preview lots': { r: preview }, 'Prepare statement': { r: await b.admin.fn('finance.fn_statement_prepare', check.request.params) } };
-    sameSummary(check, await v.recorded(`${name}: Karte des Abgleichs`, () => b.shipped(EXPORT, { ...input, user_message: task }, OWNER, read)('Build Approval Summary', 'summary')));
+    sameSummary(check, await v.recorded(`${name}: Karte des Abgleichs`));
     const { ok, ...got } = resultOf(await b.decide(await restarted(check), second));
     if (second === 'approved') {
       const booked = b.written(lots.ctx.runId).at(-1)!;
@@ -339,7 +331,7 @@ test('import_bank_export: kurze Karte wie in n8n, höchstens eine Frage darauf; 
     const rows = [N26_HEAD, ...c.rows];
     const file: FileReply = { ok: true, mime: 'text/csv', bytes: Buffer.from(rows.map((r) => r.map((x) => `"${x}"`).join(',')).join('\n')) };
     const input = { file_id: 'f3', account_name: c.name, closing_balance: c.app, ...REPLY };
-    const parked = await b.sameCard(EXPORT, input, await b.context(OWNER, { task: `Die App zeigt ${c.app} Euro`, files: { fetch: async () => file } }), { 'Read table': { rows } });
+    const parked = await b.sameCard(EXPORT, input, await b.context(OWNER, { task: `Die App zeigt ${c.app} Euro`, files: { fetch: async () => file } }));
     await noCardYet(parked.ctx);
     const { summary, params } = parked.request;
     assert.ok(!('user_also_asked' in params) && !('user_language' in params), 'nicht in der Buchung');

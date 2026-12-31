@@ -10,7 +10,7 @@
 # dann den verifizierten Baum starten.
 #
 # Der Download ist immer anonym (oeffentliches Repo) — kein Token, keine Token-Frage, kein Auth-Header. Ein
-# alter GH_TOKEN wird nie gelesen; provision.sh entfernt ihn aus den Env-Dateien (drop_legacy_repo_token).
+# GH_TOKEN in der Umgebung oder in core.env wird nie gelesen.
 #
 # provision.sh bekommt die Passthrough-Args ohne Filter (es kennt kein --version).
 # Zweiter Einstieg: run_installed_release = derselbe exec-Schwanz (_exec_applier) auf einer Kopie des

@@ -1,6 +1,6 @@
 # Kern
 
-Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund (`provisioning/lib/install_kern.sh`). Was er übernimmt, steht in `compose.yml`: `KERN_AGENTS` und `KERN_CRONS` nennen die Agenten und Zeitpläne der umgezogenen Pakete (Manifest `"runtime": "kern"`). `KERN_INGRESS` ist `on`: Der Dienst holt die Telegram-Nachrichten selbst ab und verteilt sie.
+Eigener Dienst (Node 24, TypeScript ohne Übersetzungsschritt) für Agenten, Schreib-Werkzeuge mit Bestätigungs-Karte und Zeitpläne. Er läuft als Dienst `kern` im Verbund (`provisioning/lib/install_kern.sh`). Er lädt jedes installierte Paket mit `"runtime": "kern"` im Manifest; welche Zeitpläne er ausführt, steht als `KERN_CRONS` in `compose.yml`. `KERN_INGRESS` ist `on`: Der Dienst holt die Telegram-Nachrichten selbst ab und verteilt sie. Von innen antwortet nur `GET /health`.
 
 ## Aufbau
 
@@ -53,8 +53,8 @@ $env:DBTEST_CONTAINER = '<name>'
 
 - `test/helpers.ts`: `freshDb()` klont die Test-Datenbank, `household()` legt den erfundenen Haushalt an, `mocks()` startet die Attrappen für Claude und Telegram, `kern()` startet den Dienst.
 - `test/tool_bench.ts`: `toolBench('<pkg>', '<agent>')` führt ein Werkzeug bis zur Karte und nach dem Ja aus. `sameCard`, `sameRefusal` und `sameAgent` vergleichen Karte, Ablehnung und Agent mit den Werten aus dem letzten Ablauf der Zeit mit n8n (`{ shipped: '<name>' }`, `test/fixtures/shipped/`). Ohne Werkbank liefert `coreValues('<name>')` diese Werte für die Abläufe des Kerns; `group('<was>')` fasst viele Vergleiche zu einem Sollwert zusammen, `end()` schließt ihn ab.
-- `test/cron_bench.ts`: `cronBench({ db, admin }, mocks)` führt mit `run('<pkg>.<Datei>')` einen fälligen Zeitplan aus; `shipped`, `runCode` und `shippedSend` rechnen die Nachricht mit den Knoten des gebauten Ablaufs, `evaluate` aus `tool_bench.ts` einen einzelnen Ausdruck.
+- `test/cron_bench.ts`: `cronBench({ db, admin }, mocks)` führt mit `run('<pkg>.<Datei>')` einen fälligen Zeitplan aus; `readable` macht aus den gesendeten Nachrichten vergleichbare Werte.
 - `test/case_runner.ts` spielt die Fall-Dateien aus `tests/agent/` für jeden Agenten, den der Kern schon lädt. Ein Fall ohne Szenario zählt nie als grün.
-- `test/e2e_runner.ts` spielt die Schreib-Fälle (`*_e2e_cases*.json`): Ja auf jeder Karte (bei `adjust` zuerst „Anpassen“ mit dem Text des Falls), `verify_sql` gegen `expect`, danach muss die Datenbank wieder wie vorher sein. Fehlende Szenarien stehen in `test/fixtures/cases/e2e_scenarios.json`. Ein Fall kann mit `outcome` auch Nein oder Ablauf der Karte spielen; `result` nennt das Ergebnis je Aufruf, `sent` alle Nachrichten im Wortlaut (Pflicht bei Paketen mit `runtime: kern`).
+- `test/e2e_runner.ts` spielt die Schreib-Fälle (`*_e2e_cases*.json`): Ja auf jeder Karte (bei `adjust` zuerst „Anpassen“ mit dem Text des Falls), `verify_sql` gegen `expect`, danach muss die Datenbank wieder wie vorher sein. Fehlende Szenarien stehen in `test/fixtures/cases/e2e_scenarios.json`. Ein Fall kann mit `outcome` auch Nein oder Ablauf der Karte spielen; `result` nennt das Ergebnis je Aufruf, `sent` alle Nachrichten im Wortlaut (Pflicht).
 - `test/recorder.ts`: `startRecorder()` schreibt jede Anfrage ganz mit, vor dem Modell oder als Bild-Maler; `startJobBoards()` lenkt die drei Job-Börsen auf `tests/mock_jobs/server.js`.
-- `test/twin_coverage.test.ts` berichtet je Paket, welche Werkzeuge, Karten-Ausgänge, Zeitpläne und Knöpfe kein Fall prüft; rot wird es erst bei `"runtime": "kern"` im Manifest.
+- `test/twin_coverage.test.ts` berichtet je Paket, welche Werkzeuge, Karten-Ausgänge, Zeitpläne und Knöpfe kein Fall prüft; eine Lücke ist rot.

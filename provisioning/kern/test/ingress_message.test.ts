@@ -9,9 +9,8 @@ import type { Claimed, IngressDeps, Transcript, TgMessage } from '../src/ingress
 import { escapeHtml } from '../src/telegram.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, InlineButton, JsonObject, Queryable, RunOutcome, RunRequest } from '../src/types.ts';
-import { runCode } from './cron_bench.ts';
 import { CHILD, collectLog, faultyDb, freshDb, household, OWNER, PARTNER, STRANGER, text, writeFamily } from './helpers.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
@@ -237,17 +236,13 @@ test('Befehle: fester Weg ohne Lauf und ohne Anzeige; Groß- und Kleinschreibung
 
 test('„Was ist offen?“: Befehl und feste Sätze jeder Sprache bringen die Liste ohne Lauf, wie der gebaute Knoten „Command router“; alles andere ist Text', async () => {
   const { m } = (await db.as('host').one<{ m: { text: string } }>('SELECT core.fn_open_items_message($1) AS m', [String(PARTNER)]))!;
-  const rule = once(() => {
-    const { rules } = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Command router').parameters as unknown as { rules: { values: { outputKey: string; conditions: { conditions: { leftValue: string }[] } }[] } };
-    return rules.values.find((r) => r.outputKey === 'open')!.conditions.conditions[0]!.leftValue;
-  });
   for (const [said, opens] of [
     ['/open', true], ['/Offen bitte', true], ['Was ist offen?', true], ['  was   IST noch offen ?!', true], ['What’s open?', true], ["what's still open", true], ['남은 일이 뭐야?', true],
     ['/offene', false], ['Was ist offen im Plan?', false], ['offen', false], ['?', false],
   ] as const) {
     const b = bench();
     await b.send(PARTNER, { text: said });
-    const built = await values.recorded(`Offene Liste: ${said}`, () => String(evaluate(rule(), { 'Trigger normalize': { message: { text: said } } })));
+    const built = await values.recorded(`Offene Liste: ${said}`);
     assert.deepEqual([built, steps(b)[0], b.runs.length], [String(opens), opens ? 'open_list' : 'kind_text', opens ? 0 : 1], said);
     if (opens) assert.deepEqual(b.events.map((e) => e.slice(0, 2)), [['text', PARTNER]], said);
   }
@@ -302,7 +297,7 @@ test('/help: Übersicht in der Sprache der Person, sonst englisch, sonst ein Sat
   const own = { unavailable: 'Keine Hilfe da.', index: 'Mehr dazu:' };
   for (const c of [content, '', '  ', '# Nur Einleitung', block(1, 2), full(1995), full(1996)]) {
     const compared = values.group(`Hilfe: ${c.length} Zeichen, ${JSON.stringify(c.slice(0, 20))}`);
-    await compared.same(splitHelp(c, own), () => runCode(builtNodes('core', 'main_route'), 'Split help', [{ content: c, t: { 'core.help.unavailable': own.unavailable, 'core.help.index': own.index } }]).map((r) => r.chunk), c.slice(0, 20));
+    await compared.same(splitHelp(c, own));
     compared.end();
   }
   await admin.many('DELETE FROM core.help_catalog');

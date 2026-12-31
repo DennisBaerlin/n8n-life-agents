@@ -17,7 +17,7 @@
 #     und schliesst ihn; Zweitlauf ruft Telegram nicht; scheitert Telegram, bleibt er offen mit Wartezeit; ein
 #     normaler Menue-Lauf (Install/Update) schliesst einen offenen Auftrag mit. Der echte Timer pausiert dafuer kurz.
 #   - Menü einmal je Install-/Update-Lauf, ein Wiederholversuch je Telegram-Aufruf, Fehlergrund im Protokoll (menu_once_cases.sh);
-#     `lifeagents telegram release-webhook` (Schnittstelle der Start-App beim Abbau) in allen Zustaenden (release_webhook_cases.sh).
+#     `lifeagents telegram release-webhook` (der Abbau ruft es) in allen Zustaenden (release_webhook_cases.sh).
 #     `lifeagents telegram relink` (Bot wieder verbinden) gegen Mock-Telegram, Dienst kern als Attrappe (relink_cases.sh, Port 8096).
 #     Benachrichtigung bei gescheiterter Sicherung (backup_notify_cases.sh, Port 8095).
 # Voraussetzung: laufender Verbund (bootstrap_test_stack.ps1) + enable_mock_telegram.ps1; laeuft im master, dessen Tick-Schleife

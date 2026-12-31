@@ -10,7 +10,7 @@
 # Test: scripts/dev/test_capacity_test.ps1.
 
 # Ein Substrat belegt gemessen 1,1-1,5 GB (klassisch; Verbund mehr) -> 2 GB je Platz; 2 GB bleiben fuer Docker selbst und die
-# Test-DB. Hoechstens ein Platz je drei Kerne (n8n-Start und Suiten sind CPU-lastig). Nie unter 2: so lief es bisher mit 8 GB.
+# Test-DB. Hoechstens ein Platz je drei Kerne (Start und Suiten sind CPU-lastig). Nie unter 2: so lief es bisher mit 8 GB.
 function Get-SubstrateSlotsFromDocker {
     param([int]$Cpu = 0, [long]$MemBytes = 0, [int]$PerSlotMb = 2048, [int]$ReserveMb = 2048, [int]$Floor = 2)
     if ($MemBytes -le 0) { return $Floor }

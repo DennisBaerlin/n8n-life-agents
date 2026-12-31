@@ -306,8 +306,6 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
             }
           }
         } else if (run && run.state !== 'waiting' && run.state !== 'running') {
-          // Abgeholt wie von n8n: Sonst schickt der Dienst die Antwort nach 90 Sekunden selbst, mitten in einen späteren Fall.
-          await admin.fn('agent.fn_run_collect', { run_id: first.run_id });
           const calls = await admin.many<{ tool: string; ref: string | null; code: string | null; content: { input?: Json; result?: Json } | null }>(
             "SELECT name AS tool, ref, code, content FROM agent.run_steps WHERE run_id = $1 AND kind = 'tool' ORDER BY seq", [first.run_id]);
           const results = (o.asked?.().slice(askedBefore) ?? []).flatMap(({ body }) => (body.messages ?? []) as unknown as Message[])

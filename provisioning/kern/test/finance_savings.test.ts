@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { CardSummary, FnName, JsonObject } from '../src/types.ts';
 import { OWNER, PARTNER } from './helpers.ts';
-import { builtNodes, nodeOf, renderCard, toolBench } from './tool_bench.ts';
+import { renderCard, toolBench } from './tool_bench.ts';
 import type { Parked, ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -43,14 +43,12 @@ async function sameCard(title: string, tool: string, input: JsonObject, who = OW
   const parked = await b.card(tool, input, who);
   const far = await farDays();
   const swap = (card: unknown, from: 0 | 1, to: 0 | 1) => JSON.parse(far.reduce((text, pair) => text.replaceAll(`"${pair[from]}"`, `"${pair[to]}"`), JSON.stringify(card))) as CardSummary;
-  const want = swap(await b.recorded(`${tool}, ${title}`, async () =>
-    swap(await b.shipped(tool, { ...input, user_message: parked.ctx.task }, who)('Build Approval Summary', 'summary'), 1, 0)), 0, 1);
+  const want = swap(await b.recorded(`${tool}, ${title}`), 0, 1);
   const plain = (summary: CardSummary, lang: string): unknown => JSON.parse(JSON.stringify(renderCard(summary, 'finance', lang)));
   for (const lang of ['de', 'en', 'ko']) assert.deepEqual(plain(parked.request.summary, lang), plain(want, lang), `${tool} (${lang})`);
   assert.equal(parked.request.tier, await b.shippedTier(tool), `${tool}: Stufe`);
   const { def } = b.tool(tool);
-  const action = await b.recorded(`${tool}: Aktion`, () => /The same confirmation card for (.+?) was already/.exec(
-    nodeOf(builtNodes('finance', b.tool(tool).workflow), 'Return cancelled').parameters.assignments!.assignments.find((a) => a.name === 'message')!.value)![1]);
+  const action = await b.recorded(`${tool}: Aktion`);
   assert.equal('action' in def && def.action, action, `${tool}: Satz der Aktion`);
   return parked;
 }
@@ -199,10 +197,7 @@ test('book_savings_plan_execution: zwei Karten für denselben Termin buchen ihn 
   assert.match(String(reason), /already booked/);
   // Auch schon vor der Karte, mit demselben Code.
   const again = { ...input, execution_date: '1 week ago' };
-  const want = await b.recorded('book_savings_plan_execution, schon gebucht: No open execution', async () => {
-    const node = b.shipped('book_savings_plan_execution', again);
-    return { error: await node('No open execution', 'error'), code: await node('No open execution', 'code') };
-  });
+  const want = await b.recorded('book_savings_plan_execution, schon gebucht: No open execution');
   assert.deepEqual(await b.result('book_savings_plan_execution', again), { ok: false, ...want });
   assert.equal(want.code, 'occurrence_booked');
 });

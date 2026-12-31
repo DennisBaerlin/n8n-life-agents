@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { loadE2eCases, specProblem } from './e2e_runner.ts';
+import { loadE2eCases } from './e2e_runner.ts';
 import { checkNodes, checkRoute, checkTexts, loadIngressCases, pickRouteCases, routeCase, startIngress } from './ingress_runner.ts';
 import type { IngressCase } from './ingress_runner.ts';
 import { nodesOf, probeOf } from './ingress_steps.ts';
@@ -49,7 +49,7 @@ const RESCUED = ['draft-fail', 'memory-all-rounds', 'gt01', 'gt03', 'gt04', 'gt0
   'me01', 'me02', 'me03', 'me04', 'me05', 'se01', 'se02', 'se03'];
 test('jeder gerettete Fall läuft im Kern: als Eingangs-Fall, als Schreib-Fall mit seinen Nachrichten oder als Test mit seiner Kennung', () => {
   const titles = [...readFileSync(join(import.meta.dirname, 'restart.test.ts'), 'utf8').matchAll(/^test\('(\w+): /gm)].map((m) => m[1]!);
-  const played = [...CASES.map((c) => c.id), ...loadE2eCases().filter((c) => !specProblem(c.spec, 'kern')).map((c) => c.spec.id), ...titles];
+  const played = [...CASES.map((c) => c.id), ...loadE2eCases().map((c) => c.spec.id), ...titles];
   assert.deepEqual(RESCUED.filter((id) => !played.includes(id)), []);
 });
 

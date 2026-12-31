@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # provisioning/kern/test/try.ps1: Testsystem mit ganz umgeschaltetem Bot. Der Dienst kern holt die Nachrichten des echten Test-Bots selbst ab und
-# antwortet mit echtem Modell, allen Agenten und allen Zeitplänen. n8n läuft im selben Verbund ohne Aufgabe, sein Telegram bleibt die Attrappe.
+# antwortet mit echtem Modell, allen Agenten und allen Zeitplänen.
 # Usage (Verbund wie in scripts/dev/bootstrap_test_stack.ps1, bei offenem Owner-Fenster):
 #   $env:N8NTEST_CONTAINER='kern1'; $env:N8NTEST_PORT='57500'; $env:N8NTEST_STACK_PORTS='57510-57519'
 #   .\scripts\dev\bootstrap_test_stack.ps1 -RealLlm
@@ -125,7 +125,7 @@ try {
     # docker-lokal: Abbild des ausgelieferten Dienstes, der Verbund hat es schon
     Invoke-Docker 'Start des Dienstes' (@('run', '-d', '--pull', 'never') + (Get-TestStackUnitCommon $project 'n8ntest-gwt-kern' $RepoRoot) + @(
         '--user', $shipped.Config.User, '--init', '--read-only', '--tmpfs', '/tmp:size=16m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', "${volume}:/kern:ro",
-        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first', '-e', 'TRY_TOKEN', '-e', 'TRY_CHAT', '-e', 'KERN_AGENTS=*', '-e', "KERN_CRONS=$($crons -join ',')", '-e', 'KERN_INGRESS=on',
+        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first', '-e', 'TRY_TOKEN', '-e', 'TRY_CHAT', '-e', "KERN_CRONS=$($crons -join ',')", '-e', 'KERN_INGRESS=on',
         '--entrypoint', 'sh', $shipped.Config.Image, '-c', $own)) | Out-Null
 } finally { Remove-Item Env:TRY_KEY, Env:TRY_TOKEN, Env:TRY_CHAT -ErrorAction SilentlyContinue }
 

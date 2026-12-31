@@ -331,6 +331,12 @@ eq T.json-polling '{"ok":true,"state":"foreign","webhook_host":"","pending":0,"p
 TG_WH_CODE=401; eq T.json-token-abgelehnt '{"ok":false,"reason":"unauthorized"}' "$(telegram_webhook_json)"; unset TG_WH_CODE
 eq T.json-ohne-token '{"ok":false,"reason":"no_token"}' "$(TELEGRAM_BOT_TOKEN='' telegram_webhook_json)"
 
+# Bot-Wechsel auf einer Bestandsinstanz: der /start-Hinweis, ohne Aufruf bei Telegram. "<Hinweise> <Telegram-Aufrufe>"
+_bot_wechsel() { : > "$W/tg_calls"; printf '%s ' "$(_new_bot_hint "$1" "$2" | grep -c 'einmal /start')"; wc -l < "$W/tg_calls" | tr -d ' '; }
+: > "$W/VERSION"; eq T.neuer-bot-hinweis '1 0' "$(_bot_wechsel alt neu)"
+eq T.gleicher-bot-kein-hinweis '0 0' "$(_bot_wechsel alt alt)"; eq T.erster-bot-kein-hinweis '0 0' "$(_bot_wechsel '' neu)"
+rm -f "$W/VERSION"; eq T.erstinstallation-kein-hinweis '0 0' "$(_bot_wechsel alt neu)"
+
 # ---------------------------------------------------------------------------- TE: Datenbank-Zugang und Internet-Adresse ohne n8n.env
 # Fährt die Schritte von main in seiner Reihenfolge mit dem echten Lib-Code, je Lauf in einem eigenen bash.
 export TE="$W/te"; mkdir -p "$TE/provisioning" "$TE/ne"
@@ -363,7 +369,7 @@ te_neu; te_lauf >/dev/null; te_pw="$(sed -n 's/^DB_POSTGRESDB_PASSWORD=//p' "$TE
 eq TE.zugang-erstinstallation "n8n n8n 48 zeichen|" "$(te_db "$TE/la/core.env" | cut -d' ' -f1,2) ${#te_pw} zeichen|$(ls "$TE/ne")"
 te_neu; te_lauf N8N_DB_PASSWORD=test-fake-vorgabe >/dev/null; eq TE.zugang-vorgabe-erstinstallation 'n8n n8n test-fake-vorgabe' "$(te_db "$TE/la/core.env")"
 
-# Owner-Bootstrap ohne n8n: keine Anfrage an n8n, kein Konto, kein Schlüssel. Ein gespeicherter N8N_API_KEY bleibt für den Rückweg stehen.
+# Owner-Bootstrap ohne n8n: keine Anfrage an n8n, kein Konto, kein Schlüssel. Fremdes in core.env, etwa ein alter N8N_API_KEY, bleibt stehen.
 # real-path-test: die kalte Installation bei GitHub (genericity); hier fehlen nur Datenbank und Telegram.
 te_boot() { te 'curl() { echo "curl $*" >> "$TE/netz"; return 1; }; provision_role_password() { [ -n "$(read_env_value "$2" "$3")" ] || env_upsert "$2" "$3" test-fake-rolle; }; _ensure_backup_secret() { :; }
   _wire_telegram() { echo telegram; }; _seed_owner_skeleton() { echo skelett; }; load_install_env; bootstrap_owner >"$TE/boot" 2>&1; echo "rc $?"; grep -xE "telegram|skelett" "$TE/boot"' "$@" | paste -sd' '; }
@@ -2841,36 +2847,6 @@ hl_has HL.offenes-update "$HLO" 'Ein früheres Update ist noch nicht fertig, dar
 hl_not HL.offenes-update-nicht-wie-bisher "$HLO" 'wie bisher'
 hl_not HL.kein-platzhalter "$HLD$HLE$HLO" '{'
 hl_not HL.verbund-englisch-kein-deutsch "$HLE" 'wartet'
-
-# ---------------------------------------------------------------------------- RH: Rueckweg-Hinweis im Verbund
-# Scheitert der Lauf nach einem Versionswechsel, druckt upgrade_rollback_hint den Rueckweg. Im Verbund gibt es kein systemctl,
-# runuser, dropdb oder install.sh: nur der Befehl, der hier laeuft (rollback mit -it, fragt nach), und wo das Protokoll
-# steht. Geht `lifeagents rollback` nicht (kein vorheriges Programm-Paket im Merkzettel), wird er nicht versprochen.
-rh_case() (   # rh_case <from_release> <master-image|-> -> Ausgabe des Hinweises
-  local d="$W/rh"; rm -rf "$d"; mkdir -p "$d"
-  LA_PROJECT=la-x
-  UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"
-  { printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\n' "$1" "$d/b.dump.gpg"
-    [ "$2" = - ] || printf 'FROM_MASTER_IMAGE=%s\nFROM_COMPOSE=%s\n' "$2" "$d/b.compose.yml"; } > "$UPGRADE_MARKER"
-  ui_fd() { echo 2; }; RELEASE_TAG=v9.9.9; N8N_DB_NAME=n8n
-  upgrade_rollback_hint 2>&1
-)
-rh_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
-rh_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$1" ;; esac; }
-RHV="$(rh_case v0.40.0 reg.example/master@sha256:dddd)"
-rh_has RH.verbund-befehl "$RHV" 'docker exec -it la-x-master lifeagents rollback'
-rh_has RH.verbund-ort "$RHV" 'PowerShell'
-rh_has RH.verbund-protokoll "$RHV" 'docker logs'
-for w in systemctl runuser dropdb install.sh journalctl; do rh_not "RH.verbund-ohne-$w" "$RHV" "$w"; done
-RHD="$(rh_case dev reg.example/master@sha256:dddd)"
-rh_has RH.verbund-dev-befehl "$RHD" 'lifeagents rollback'
-RHN="$(rh_case v0.40.0 -)"
-rh_not RH.verbund-ohne-merkzettel-kein-befehl "$RHN" 'lifeagents rollback'
-rh_has RH.verbund-ohne-merkzettel-sicherung "$RHN" "$W/rh/b.dump.gpg"
-for w in systemctl dropdb install.sh; do rh_not "RH.verbund-ohne-merkzettel-ohne-$w" "$RHN" "$w"; done
-RHG="$(rh_case v0.9.0 reg.example/master@sha256:dddd)"
-rh_not RH.verbund-alt-ohne-journalctl "$RHG" 'journalctl'
-rh_has RH.verbund-alt-kein-rueckweg "$RHG" 'KEIN RÜCKWEG'
 
 # ---------------------------------------------------------------------------- SU: Linux-Einrichter (setup.sh)
 . "$(dirname "${BASH_SOURCE[0]}")/setup_cases.sh"

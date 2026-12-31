@@ -6,8 +6,8 @@ import { after, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { FnName, HttpClient, Json, JsonObject } from '../src/types.ts';
 import { OWNER, PARTNER } from './helpers.ts';
-import { builtNodes, evaluate, manifestOf, nodeOf, toolBench } from './tool_bench.ts';
-import type { Node, ToolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
+import type { ToolBench } from './tool_bench.ts';
 
 // Kurs-Dienst als Attrappe: Die Suche findet jede Notierung, null = er ist nicht erreichbar.
 let listings: Record<string, JsonObject> | null = {};
@@ -36,31 +36,7 @@ before(async () => {
 });
 after(async () => { await b?.drop(); });
 
-// Was der gebaute Ablauf von der Kurs-Suche bekommt: seine eigenen Angaben, gerechnet mit dem gebauten Code derselben Attrappe.
-async function shippedQuote(tool: string, input: JsonObject, chat: number): Promise<Record<string, JsonObject>> {
-  const nodes = builtNodes('finance', `tool_${tool}`);
-  const search = nodes.find((n) => n.name === 'Resolve Yahoo symbol');
-  if (!search) return {};
-  const run = async (p: Node['parameters']) => (await b.admin.one<JsonObject>(p.query!.replace(/^=/, ''), [evaluate(p.options!.queryReplacement!, rows)]))!;
-  const rows: Record<string, JsonObject> = { Start: { ...Object.fromEntries(Object.keys(b.tool(tool).def.fields).map((f) => [f, ''])), ...input, chat_id: String(chat) } };
-  for (const name of ['Resolve Depot', 'Get Settlement Account', 'Find Holding', 'Load price reference']) {
-    const p = nodes.find((n) => n.name === name)?.parameters;
-    if (p) rows[name] = await run(p);
-  }
-  const Start = Object.fromEntries(Object.entries(search.parameters.workflowInputs!.value!).map(([k, v]) => [k, evaluate(v, rows)])) as JsonObject;
-  const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<{ json: JsonObject }[]>;
-  const helpers = { httpRequest: async (o: { url: string; timeout: number }) => (await http.request({ url: o.url, timeoutMs: o.timeout })).json() };
-  const $ = () => ({ item: { json: Start }, first: () => ({ json: Start }) });
-  const [found] = await new AsyncFunction('$', nodeOf(builtNodes('finance', 'sub_resolve_yahoo_symbol'), 'Resolve').parameters.jsCode!).call({ helpers }, $);
-  rows['Resolve Yahoo symbol'] = found!.json;
-  const dry = nodeOf(nodes, 'Dry run').parameters;
-  const { r } = await run(dry) as { r: JsonObject };
-  // Gewollt anders: Die Karte des gebauten Kaufs nennt nur ein genanntes Kurs-Symbol, der Kern das, das er speichert.
-  if (tool === 'book_stock_buy') r.effective = { ...(r.effective as JsonObject), provider_symbol: (JSON.parse(String(evaluate(dry.options!.queryReplacement!, rows))) as JsonObject).provider_symbol! };
-  return { 'Resolve Yahoo symbol': found!.json, 'Dry run': { r } };
-}
-// Ein aufgezeichneter Sollwert enthält die Kurs-Suche schon.
-const card = async (tool: string, input: JsonObject, who = OWNER) => b.sameCard(tool, input, who, manifestOf('finance').runtime === 'kern' ? {} : await shippedQuote(tool, input, who));
+const card = (tool: string, input: JsonObject, who = OWNER) => b.sameCard(tool, input, who);
 
 // Positionen, Buchungen, Kapitalmaßnahmen und Zielgeld, je Zeile unter eigenem Namen.
 const STORED = `SELECT 'a ' || h.id AS key, to_jsonb(x) AS r FROM finance.depot_holdings h
@@ -189,12 +165,7 @@ test('Ablehnungen vor der Karte: wörtlich, mit Kennung und Kandidaten, in der R
   const swapHeld = (r: JsonObject, from: 'id' | 'symbol', to: 'id' | 'symbol') => JSON.parse(JSON.stringify(r, (k, v: Json) =>
     (k === 'holding_id' ? (held.find((h) => h[from] === v) ?? assert.fail(`Position ${String(v)}`))[to] : v))) as JsonObject;
   for (const [tool, node, code, input] of REFUSALS) {
-    const said = swapHeld(await b.recorded(`${tool} ${JSON.stringify(input)}: ${node}`, async () => {
-      const built = b.shipped(tool, input, OWNER, node === 'Dry run rejected' ? await shippedQuote(tool, input, OWNER) : {});
-      // Der Satz zu „tomorrow“ nennt auch den Tag ein Jahr davor: zu weit weg für einen Abstand zu heute.
-      const error = String(await built(node, 'error')).replaceAll(day.last_year, '{{Vorjahr}}');
-      return swapHeld({ error, ...(code && { code: await built(node, 'code'), candidates: await built(node, 'candidates') }) } as JsonObject, 'id', 'symbol');
-    }), 'symbol', 'id');
+    const said = swapHeld(await b.recorded(`${tool} ${JSON.stringify(input)}: ${node}`), 'symbol', 'id');
     const want: JsonObject = { ok: false, ...(node === 'Dry run rejected' && { card_sent: false }), ...said, error: String(said.error).replaceAll('{{Vorjahr}}', day.last_year) };
     assert.deepEqual(await b.result(tool, input), want, `${tool}, ${node}`);
     assert.equal(want.code, code);

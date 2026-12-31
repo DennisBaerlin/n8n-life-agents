@@ -205,7 +205,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `failed_window_s` | `86400` | integer >= 3600 | So viele Sekunden zurück zählt der Zustandsbericht gescheiterte Läufe des neuen Dienstes. | packages/core/db/migrations/R__fn_kern_status.sql |
 | `run_content_days` | `14` | integer >= 1 | Nach so vielen Tagen werden Inhalte beendeter Läufe geleert und fertige Zeitplan-Läufe gelöscht. | packages/core/db/migrations/R__fn_run_prune.sql |
 | `schedule_valid_s` | `120` | integer >= 1 | So viele Sekunden nach der geplanten Zeit startet eine Aufgabe noch; danach fällt sie aus. | packages/core/db/migrations/R__fn_schedule_claim.sql |
-| `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der Dienst, bevor er eine liegen gebliebene Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql<br>provisioning/kern/src/main.ts |
+| `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der Dienst, bevor er eine liegen gebliebene Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql |
 | `uncollected_until_s` | `3600` | integer 900..86400 | Bis so viele Sekunden nach dem Ende schickt der neue Dienst eine liegen gebliebene Antwort noch. | packages/core/db/migrations/R__fn_run_collect.sql |
 | `update_attempts` | `3` | integer >= 1 | So oft beginnt der neue Dienst eine Nachricht, bevor er sie nach Abstürzen aufgibt. | packages/core/db/migrations/R__fn_recover_updates.sql |
 | `update_keep_days` | `2` | integer 1..6 | Nach so vielen Tagen wird der Vermerk über eine erledigte Nachricht gelöscht. | packages/core/db/migrations/R__fn_chat_quiet.sql<br>packages/core/db/migrations/R__fn_prune_updates.sql |

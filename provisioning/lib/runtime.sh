@@ -613,7 +613,7 @@ rt_edge_restart() { local c; c="$(_rt_edge_container "$1")" || return 2; docker 
 #   an Profilen); der Container bleibt angelegt, `restart: unless-stopped` startet ihn nach einem Docker-Neustart nicht
 #   wieder, rt_stack_up beim Zurueckwechseln schon.
 rt_edge_stop() {
-  case "$1" in tailscale|wan|lan) : ;; *) return 2 ;; esac   # nie edge: ohne ihn waeren Editor, Wizard und alle Pfade weg
+  case "$1" in tailscale|wan|lan) : ;; *) return 2 ;; esac   # nie edge: ohne ihn waeren Uebersicht, Wizard und der Weg nach aussen weg
   local profiles
   profiles="$(_rt_all_profiles)" || return 1
   COMPOSE_PROFILES="$profiles" _rt_compose stop "$1" >/dev/null

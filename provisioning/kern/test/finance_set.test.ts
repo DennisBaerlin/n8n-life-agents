@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import type { CardLine, FnName, JsonObject } from '../src/types.ts';
 import { CHILD, OWNER, PARTNER } from './helpers.ts';
-import { builtNodes, nodeOf, toolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -114,7 +114,7 @@ const CASES: Case[] = [
   { title: 'wieder aufgenommen', tool: 'set_pension', input: () => ({ pension_name: 'Muster-Rente', status: 'active' }), saved: { status: 'active', runs: 'active' }, card: { 'finance.label.next_payment': {} } },
 ];
 // Das Modell erfährt dieselben Angaben wie aus dem letzten n8n-Ablauf.
-const answered = (tool: string) => b.recorded(`${tool}: Felder der Antwort`, () => nodeOf(builtNodes('finance', b.tool(tool).workflow), 'Return').parameters.assignments!.assignments.map((a) => a.name).sort());
+const answered = (tool: string) => b.recorded(`${tool}: Felder der Antwort`);
 
 test('Nein speichert nichts und gibt den Plan-Eintrag frei, Ja erledigt ihn und nennt die Abweichung; eine Ablehnung nach dem Ja kommt mit Grund zurück', async () => {
   const status = async () => (await b.admin.one<{ status: string }>('SELECT status FROM agent.handoff_tasks WHERE id = $1', [task]))!.status;
@@ -183,7 +183,7 @@ test('send_account_emoji_picker: Der Owner bekommt Knöpfe, zwei je Reihe und �
   const ctx = await b.context(OWNER);
   b.sent.length = 0;
   const picked = await b.result('send_account_emoji_picker', input, ctx);
-  assert.deepEqual(picked, { ok: true, sent: true, note: await b.recorded('send_account_emoji_picker: Hinweis', () => b.shipped('send_account_emoji_picker', input)('Return', 'note')) });
+  assert.deepEqual(picked, { ok: true, sent: true, note: await b.recorded('send_account_emoji_picker: Hinweis') });
   const { r: { card } } = (await b.admin.one<{ r: { card: { text: string; options: JsonObject[]; more: JsonObject } } }>(
     "SELECT finance.fn_account_emoji_picker($1, id) AS r FROM finance.accounts WHERE name = 'Hauskonto'", [String(OWNER)]))!;
   const [o1, o2, o3, o4, o5, o6] = card.options;

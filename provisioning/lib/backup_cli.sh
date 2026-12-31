@@ -492,7 +492,7 @@ _bkp_has_part() { jq -e --arg p "$2" '(.parts // ["data","shared"]) | index($p) 
 # --- Zugaenge (access.json) ---------------------------------------------------------------------------------------------
 # Vom Nutzer eingegebene Dienst-Zugaenge reisen mit (Owner-Entscheid): die env-Schluessel der Manifest-`credentials` jedes aktiven
 # Pakets (/etc/lifeagents/<pkg>.env) und die optionalen Host-Zugaenge BACKUP_HOST_ACCESS_KEYS (core.env). Nie: Instanz-Geheimnisse
-# (N8N_ENCRYPTION_KEY, DB-Passwoerter, N8N_API_KEY, INGRESS_ID_KEY, app_secret, backup_key), auch nicht TELEGRAM_BOT_TOKEN und
+# (DB-Passwoerter, INGRESS_ID_KEY, app_secret, backup_key, ein alter N8N_API_KEY), auch nicht TELEGRAM_BOT_TOKEN und
 # ANTHROPIC_API_KEY: die fragt jede Neuinstallation ohnehin ab, im Archiv vergroesserten sie nur den Schaden bei einem Leck. Form {"<pkg>": {"<ENV>": "<wert>"}, "host": {...}}; Klartext nur im
 # gpg-Chiffrat und im 0700-tmpfs, nie im argv oder Log. Ein leerer Wert reist nicht.
 # Tests: tests/backup/cases.sh (Z.*)

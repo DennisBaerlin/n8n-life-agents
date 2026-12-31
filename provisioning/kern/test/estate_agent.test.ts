@@ -5,10 +5,12 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { EnumGroup } from '../../../packages/estate/kern/lib/card.ts';
 import { CASE_FLAGS, STATES } from '../../../packages/estate/kern/lib/register.ts';
+import { sendOnboardingProgress } from '../src/ingress/onboarding_progress.ts';
+import type { DeliverDeps } from '../src/ingress/types.ts';
 import { KernError } from '../src/types.ts';
 import type { JsonObject } from '../src/types.ts';
-import { CHILD, collectLog, kern, lastCard, mocks, OWNER, PARTNER, REPO, STRANGER, tap, text, until } from './helpers.ts';
-import { builtAgent, toolBench } from './tool_bench.ts';
+import { CHILD, collectLog, kern, lastCard, mocks, OWNER, PARTNER, REPO, seedRegistries, STRANGER, tap, text, until } from './helpers.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -17,7 +19,7 @@ after(async () => { await b?.drop(); });
 
 // ---- Der Berater --------------------------------------------------------------------------------------------------
 test('Der Berater gleicht dem letzten aus n8n: 31 Werkzeuge, Texte, Felder, Kontext und Grenzen; die Anweisung nennt nur Werkzeuge, die er hat', async () => {
-  b.sameAgent(undefined, await b.recorded('Berater', () => builtAgent('estate', 'estate_advisor')));
+  b.sameAgent(undefined, await b.recorded('Berater'));
   const names = b.registry.agents.get('estate_advisor')!.tools.map((t) => ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.agent));
   assert.equal(names.length, 31);
   const prompt = readFileSync(join(REPO, 'packages', 'estate', 'contexts', 'estate_advisor_instructions.md'), 'utf8');
@@ -87,7 +89,7 @@ test('Partnerin im echten Lauf: Anlegen und Mappe mit einem Tipp und Hinweis an 
   const m = await mocks([say('tool_create_contact', { name: 'Nora Notarin', role: 'notary' }), say('tool_set_contact', { name: 'Nora Notarin', organization: 'Kanzlei Muster' }), say('tool_export_emergency_binder', {})]);
   // Die Werkbank beendet ihre Läufe nicht; der Dienst meldete sie sonst beim Start als unterbrochen.
   await b.admin.many('DELETE FROM agent.runs');
-  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), agents: ['estate_advisor'], mocks: m });
+  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), mocks: m });
   try {
     const start = (tool: string, chat = PARTNER) => k.runner.start({ agent: 'estate_advisor', task: `kern: ${tool}`, chat_id: String(chat), deliver: 'telegram' });
     const yes = async (chat: number, token?: string) => {
@@ -124,6 +126,25 @@ test('Partnerin im echten Lauf: Anlegen und Mappe mit einem Tipp und Hinweis an 
     assert.deepEqual(await k.runner.start({ agent: 'estate_advisor', task: 'kern: tool_export_emergency_binder', chat_id: String(CHILD), deliver: 'poll' }),
       { status: 'refused', error: 'household_only', output: text('core.dispatch.household_only') });
     assert.equal(m.modelCalls().length, asked);
+  } finally { await k.stop({ waitMs: 5_000 }); await m.stop(); }
+});
+
+test('Letzter Abschnitt der Einrichtung: genau eine Weiter-Karte und ein Lern-Angebot, auch wenn das Modell ihn zweimal setzt', async () => {
+  await seedRegistries(b.admin, 'estate');
+  await b.admin.many("UPDATE estate.onboarding_state SET status = CASE section_key WHEN 'wishes' THEN 'unknown' ELSE 'completed' END");
+  const mark = { tool: 'tool_set_onboarding_section', args: { section_key: 'wishes', status: 'completed' } };
+  const m = await mocks([{ match: 'kern: Einrichtung', per_run: true, calls: [mark, mark], final: 'Eingerichtet.' }]);
+  await b.admin.many('DELETE FROM agent.runs');
+  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), mocks: m });
+  try {
+    const run = await k.runner.start({ agent: 'estate_advisor', task: 'kern: Einrichtung', chat_id: String(OWNER), deliver: 'poll' });
+    assert.ok(run.status === 'done', JSON.stringify(run));
+    assert.equal((await b.admin.many("SELECT 1 FROM agent.run_steps WHERE run_id = $1 AND kind = 'write_finished' AND ok", [run.run_id])).length, 2);
+    const sent: unknown[] = [];
+    await sendOnboardingProgress(run.run_id, String(OWNER), { db: b.db, log: (event: string, fields: JsonObject) => assert.fail(`${event} ${JSON.stringify(fields)}`),
+      manifests: { nextStepOrder: ['estate'] }, menus: { onboarding: async (_chat: string, _text: string, o: JsonObject) => { sent.push([o.area, o.mode]); } },
+      texts: async () => ({ text: (key: string) => key }), tg: { sendText: async (_chat: string, key: string) => { sent.push(key); return [1]; } } } as unknown as DeliverDeps);
+    assert.deepEqual(sent, [['estate', 'all'], 'core.offer.learning']);
   } finally { await k.stop({ waitMs: 5_000 }); await m.stop(); }
 });
 

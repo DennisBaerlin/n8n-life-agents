@@ -3,15 +3,14 @@
 # Gesourct von provision.sh und templates/lifeagents.tpl nach common.sh; relink braucht dazu install_kern.sh und owner_connect.sh.
 #
 # Verben:
-#   release-webhook   Webhook des Bots loesen (deleteWebhook, ohne drop_pending_updates). Die Start-App ruft das vor dem
-#                     Abbau des Docker-Verbunds, damit der Bot nicht auf eine tote Adresse zeigt
-#                     (provisioning/desktop/core/src/contract.rs, MasterCmd::ReleaseWebhook).
+#   release-webhook   Webhook des Bots loesen (deleteWebhook, ohne drop_pending_updates). Das Deinstallieren ruft das vor dem
+#                     Abbau (stack_core.sh sc_uninstall), damit der Bot nicht auf eine tote Adresse zeigt.
 #   relink            Bot wieder mit DIESER Installation verbinden: Webadresse loesen (Wartendes bleibt), Dienst kern neu starten
 #                     (sonst bemerkt er das Loesen erst bei seiner naechsten Pruefung), warten, bis er Nachrichten abholt.
 #                     Nur auf Zuruf, nie im Hintergrund: zwei Systeme mit demselben Bot nahmen ihn sich sonst gegenseitig weg.
 #                     Schon verbunden = nichts tun.
 # Exit: 0 = Webhook gelost oder nichts zu loesen (kein Bot-Schluessel); 1 = Telegram nicht erreichbar/abgelehnt
-#   (Grund auf stderr, nie der Schluessel); 2 = unbekanntes Verb. Die App wertet nur 0 gegen != 0 aus.
+#   (Grund auf stderr, nie der Schluessel); 2 = unbekanntes Verb. Das Deinstallieren wertet nur 0 gegen != 0 aus.
 #   relink: 0 = verbunden oder schon verbunden; 1 = Voraussetzung fehlt, Telegram lehnt ab oder der Dienst empfaengt danach nicht.
 # Der Schluessel kommt wie bei den anderen Telegram-Aufrufen aus TELEGRAM_BOT_TOKEN bzw. core.env (owner_tg_token);
 # im Docker-Verbund liegt core.env im master an derselben Stelle (LIFEAGENTS_DIR).

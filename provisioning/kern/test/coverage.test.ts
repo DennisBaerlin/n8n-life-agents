@@ -1,5 +1,5 @@
 // Abdeckung und Bau-Regeln: Was ein Paket im Kern hat, steht in seinem Manifest, die Regeln R1, R4, R6 und R8 halten, kein Agent lässt das
-// Modell rechnen, die Werkzeuge eines umgezogenen Agenten bleiben unter ihrer Decke, und der Quelltext liest und sendet nur auf sichere Weise.
+// Modell rechnen, die Werkzeuge jedes Agenten bleiben unter ihrer Decke, und der Quelltext liest und sendet nur auf sichere Weise.
 // Jede Prüfung steht hier neben einem Gegenbeispiel, an dem sie rot wird.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { routerAgent } from '../src/ingress/router.ts';
 import { loadRegistry } from '../src/loader.ts';
 import type { Fields, LoadedAgent, ReadContext, Registry, ToolSchema } from '../src/types.ts';
 import { FIXTURE_PACKAGES, REPO } from './helpers.ts';
-import { once, packagesIn } from './tool_bench.ts';
+import { once, packageNames } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const KERN_SRC = join(REPO, 'provisioning', 'kern', 'src');
@@ -123,7 +123,7 @@ const trustFields = (agent: LoadedAgent): string[] => schemasOf(agent).flatMap((
   Object.keys(input_schema.properties).filter((f) => /^(p_)?package$|(^|_)slug$|._person_id$/.test(f)).map((f) => `${name}.${f}`));
 
 // ---- Werkzeug-Last ------------------------------------------------------------------------------------------------
-// Was das Modell bei jedem Aufruf eines umgezogenen Agenten mitliest, gemessen und begrenzt wie in scripts/size_lint.ps1. Die Decken bleiben
+// Was das Modell bei jedem Aufruf eines Agenten mitliest, gemessen und begrenzt wie in scripts/size_lint.ps1. Die Decken bleiben
 // in scripts/build/size_budget.json unter ihrem Schlüssel aus n8n: Nur dort meldet ratchet_guard eine Anhebung.
 interface Load { tools: number; description_chars: number; longest_description: number }
 const LOAD_SIZES = ['tools', 'description_chars', 'longest_description'] as const;
@@ -446,15 +446,15 @@ for (const [label, root] of [['Repo', PACKAGES], ['Muster-Pakete', FIXTURE_PACKA
   });
 }
 
-test('Repo: Jeder Agent eines umgezogenen Pakets bleibt unter seiner Werkzeug-Decke', async () => {
+test('Repo: Jeder Agent bleibt unter seiner Werkzeug-Decke', async () => {
   const { agents } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
-  const moved = [...agents.values()].filter((a) => packagesIn('kern').includes(a.package));
-  assert.deepEqual(loadProblems(Object.fromEntries(moved.map((a) => [a.def.name, loadOf(schemasOf(a))])), loadLimits(moved.map((a) => a.def.name), BUDGET), BUDGET.headroom_pct), []);
+  const all = [...agents.values()];
+  assert.deepEqual(loadProblems(Object.fromEntries(all.map((a) => [a.def.name, loadOf(schemasOf(a))])), loadLimits(all.map((a) => a.def.name), BUDGET), BUDGET.headroom_pct), []);
 });
 
 // Der Verteiler steht in keiner Datei unter kern/agents: Er entsteht aus den Manifesten, am größten mit allen Paketen.
 test('Repo: Auch der Verteiler bleibt unter seiner Werkzeug-Decke', () => {
-  const { name, tools } = routerAgent(manifestView({ packagesDir: PACKAGES, installed: new Set(packagesIn('kern')) }));
+  const { name, tools } = routerAgent(manifestView({ packagesDir: PACKAGES, installed: new Set(packageNames()) }));
   const now = loadOf(tools.map((t) => ({ description: t.description ?? '' })));
   assert.deepEqual(loadProblems({ [name]: now }, loadLimits([name], BUDGET), BUDGET.headroom_pct), []);
   assert.equal(loadProblems({ [name]: { ...now, description_chars: now.description_chars * 2 } }, loadLimits([name], BUDGET), BUDGET.headroom_pct).length, 1, 'doppelt so lang fällt auf');

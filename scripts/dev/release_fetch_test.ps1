@@ -6,7 +6,7 @@
 #   - latest + Tag, nie ein Auth-Header (auch mit altem GH_TOKEN in der Env), Asset ueber den Redirect, Redirect nur auf https;
 #   - Repo nicht oeffentlich / kein stabiles Release / falsches Tag: Klartext-Meldung, keine Frage;
 #   - Abfragelimit, Netzfehler, nach den Headern abgebrochener Download (nicht "manipuliert"), manipuliertes Asset
-#     (Abbruch vor dem Entpacken); alte Arbeitsverzeichnisse weg; drop_legacy_repo_token (Altbestand-Token);
+#     (Abbruch vor dem Entpacken); alte Arbeitsverzeichnisse weg;
 #   - Release-Signatur: die Fake-Releases sind mit einem kurzlebigen Test-Schluessel signiert (LIFEAGENTS_RELEASE_KEYRING);
 #     ohne Bund Abbruch (nie das SHA256-Sidecar); der echte Projekt-Schluessel lehnt die Test-Unterschrift ab;
 #   - Rueckweg auf nicht mehr ladbare Tags.

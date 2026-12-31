@@ -166,7 +166,7 @@ Assert-That ([bool]$spec.Name) "Fach-Agent aus den Manifesten: $($spec.Name)"
         if ($a -match '^exec \S+ grep \^(\w+)=') { $out = @("$($Matches[1])=$(@{ KERN_MODEL_URL = 'http://127.0.0.1:8088'; TELEGRAM_API_URL = 'http://127.0.0.1:8089' }[$Matches[1]])") }
         elseif ($a -match '^inspect zz-kern') { $out = @('{"Config":{"User":"1000","Image":"bild","Entrypoint":["sh","-c","exec node main.ts"]},"Mounts":[{"Destination":"/kern","Name":"zz_kern"}]}') }
         elseif ($a -match '^ps ') { $out = @('abc') }
-        elseif ($a -match '^run -d ') { $log.Add('start ' + ((@([regex]::Matches($a, 'KERN_(?:AGENTS|CRONS|INGRESS)=\S*').Value)) -join ' ')); if ($bad.Start) { $code = 1 } }
+        elseif ($a -match '^run -d ') { $log.Add('start ' + ((@([regex]::Matches($a, 'KERN_(?:CRONS|INGRESS)=\S*').Value)) -join ' ')); if ($bad.Start) { $code = 1 } }
         elseif ($a -match '^stop .* (\S+)$') { $log.Add("stop=$($Matches[1])") }
         elseif ($a -match 'package activate (\S+)') { $log.Add("activate=$($Matches[1])") }
         elseif ($a -match 'rm -f /kern/kern\.env') { $log.Add('kern.env weg') }
@@ -176,9 +176,9 @@ Assert-That ([bool]$spec.Name) "Fach-Agent aus den Manifesten: $($spec.Name)"
         @{ Code = $code; Output = $out }
     }
     Start-TestKern 'zz-master' $repo; Send-TestKernUpdate ([ordered]@{ update_id = 7; message = @{ text = 'ä' } }); Stop-TestKern; $n = $log.Count; Stop-TestKern
-    $want = "stop=zz-n8ntest-gwt-kern, activate=$($spec.Package), stop=zz-kern, start KERN_AGENTS=* KERN_CRONS= KERN_INGRESS=on, " +
+    $want = "stop=zz-n8ntest-gwt-kern, activate=$($spec.Package), stop=zz-kern, start KERN_CRONS= KERN_INGRESS=on, " +
         'zz-master http://127.0.0.1:8089/__push {"update_id":7,"message":{"text":"ä"}}, stop=zz-n8ntest-gwt-kern, stop=zz-kern, kern.env weg'
-    Assert-That (($log -join ', ') -ceq $want -and $log.Count -eq $n) "der Dienst holt selbst ab, kennt alle Agenten und hat keine Zeitplaene, danach ist alles aus ($($log -join ', '))"
+    Assert-That (($log -join ', ') -ceq $want -and $log.Count -eq $n) "der Dienst holt selbst ab und hat keine Zeitplaene, danach ist alles aus ($($log -join ', '))"
     Assert-That ($polls.Count -eq 3) "gewartet wird bis zum ersten Abruf bei Telegram, nicht nur bis der Dienst antwortet ($($polls.Count) Fragen)"
     $log.Clear(); $bad.Start = $true; $said = ''
     try { Start-TestKern 'zz-master' $repo } catch { $said = "$_" } finally { Stop-TestKern }

@@ -16,12 +16,12 @@ import { attachmentTask } from '../src/ingress/update.ts';
 import { KernError } from '../src/types.ts';
 import type { CronContext, Db, Json, JsonObject, ModelRequest, Queryable, ReadContext } from '../src/types.ts';
 import { readList } from './case_runner.ts';
-import { cronBench, runCode, shippedSend } from './cron_bench.ts';
-import type { CronBench, TextCase } from './cron_bench.ts';
+import { cronBench } from './cron_bench.ts';
+import type { CronBench, TextCase, Message } from './cron_bench.ts';
 import { CHILD, freshDb, household, mocks, OWNER, ownModel, PARTNER, REPO, runSql, seedCronLabels, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
-import { builtNodes, coreValues, evaluate, nodeOf } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
@@ -59,21 +59,17 @@ before(async () => {
 after(async () => { await m?.stop(); await drop?.(); v?.check(); });
 beforeEach(async () => { await c.reset(); await m.tgSwitch('fail', { method: 'sendMessage', off: 1 }); });
 
-const shippedMorning = (what: string) => v.recorded(`morning: ${what}`, () => c.shippedMorning());
+const shippedMorning = (what: string) => v.recorded<Message[]>(`morning: ${what}`);
 
 // ---- Rückblick ----------------------------------------------------------------------------------------------------
 test('review: Bericht wie in n8n, ohne Ton, je Person mit Namen; setzt nie Merker, ohne Modell geht der fertige Text hinaus, Berater mit eigenem Zeitplan fehlen', async () => {
   const flow = 'agent.advisor.cron_review';
   // Ohne neue Abweichung setzte auch der Weg der täglichen Prüfung keinen Merker.
   assert.notDeepEqual((await admin.one<{ r: JsonObject }>("SELECT core.fn_advisor_review_read('career', 'kern_lena') AS r"))!.r.alerts, []);
-  for (const [lang, answer, usable] of [['de', { final: 'Freundlich formuliert.' }, true], ['ko', { final: 'x', http_status: 400 }, false]] as const) {
+  for (const [lang, answer] of [['de', { final: 'Freundlich formuliert.' }], ['ko', { final: 'x', http_status: 400 }]] as const) {
     await c.setLang(0, lang);
     await m.scenarios([{ match: 'periodic advisor check-in', ...answer }]);
-    const want = await v.recorded(`review: ${lang}`, async () => {
-      const built = await c.shipped('core', flow, 'Evaluate advisors', 'Build message');
-      const lead = (nodeOf(builtNodes('core', flow), 'Phrase message').parameters as unknown as { text: string }).text;
-      return { text: String(built.det_text), sent: shippedSend('core', flow, 'Send review', { 'Build message': built }, { message: usable ? answer.final : built.det_text! }), task: evaluate(lead, {}, { $json: built }) };
-    });
+    const want = await v.recorded<{ text: string; sent: Message; task: string }>(`review: ${lang}`);
     assert.ok(want.text.includes('Lena:\n') && want.text.includes('----------'), want.text);
     const { sent, prompts, rows } = await c.run('core.review');
     assert.deepEqual(sent, [{ ...want.sent, silent: true }], lang);
@@ -109,8 +105,6 @@ async function playCase(x: TextCase, bench: CronBench, key: 'core.morning' | 'co
     for (const start of x.expect_data ?? []) assert.ok(buttons.some(([, data]) => data!.startsWith(start)), `${x.id} ${start}: ${JSON.stringify(buttons)}`);
   });
 }
-const memoryOf = async (memory: string, part: string): Promise<number> =>
-  (await admin.many(`SELECT 1 FROM agent.${memory}_chat_memory WHERE session_id = $1 AND strpos(message::text, $2) > 0`, [String(OWNER), part])).length;
 
 // ---- Lernen -------------------------------------------------------------------------------------------------------
 const LEARN = 'agent.guide.cron_learn_context';
@@ -143,11 +137,7 @@ test('learn_context: Auftrag wie in n8n, speichert nur Vorschläge und schickt n
   await say('Kern-Test Nachricht der Partnerin', PARTNER);
   await c.setLang(0, 'ko');
   const [before, source_id] = [await contexts(), await newest()];
-  const want = await v.recorded('learn_context: Auftrag', async () => {
-    const nodes = builtNodes('core', LEARN);
-    const collected = (await admin.one<JsonObject>(nodeOf(nodes, 'Collect chat').parameters.query!.replace(/^=/, '')))!;
-    return String(runCode(nodes, 'Build prompt', [{}], { 'Collect chat': [collected] })[0]!.prompt);
-  });
+  const want = await v.recorded<string>('learn_context: Auftrag');
   const from = { agent_name: 'guide', source_id };
   await m.scenarios([{ match: 'You extract DURABLE', final: `\`\`\`json\n${JSON.stringify([
     { target_kind: 'fact', context_name: 'family', person_slug: 'kern_lena', field: 'last_name', value: 'Musterfrau', ...from, rationale: 'Kern-Test Grund' },
@@ -306,7 +296,7 @@ test('morning: Eine gemerkte Störung steht dort wie in n8n', async () => {
   await alert('cron kern.test', new KernError('http', 'http_timeout'));
   // Die Uhrzeit ist die dieses Laufs.
   const timeless = <T extends { text: string }>(messages: T[]): T[] => messages.map((x) => ({ ...x, text: x.text.replace(/\b\d\d:\d\d\b/, 'hh:mm') }));
-  const want = await v.recorded('morning: gemerkte Störung', async () => timeless(await c.shippedMorning()));
+  const want = await v.recorded<Message[]>('morning: gemerkte Störung');
   assert.deepEqual([want.length, want[0]?.chat, want[0]?.text.includes(text('core.note.error_head'))], [1, String(OWNER), true], JSON.stringify(want));
   assert.deepEqual(timeless((await c.run('core.morning')).sent), want);
 });

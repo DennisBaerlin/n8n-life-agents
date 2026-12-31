@@ -26,24 +26,23 @@ test('Fehler-Code: nur feste Codes, nie der Text einer Ausnahme', () => {
 
 const env = {
   DB_POSTGRESDB_DATABASE: 'd', DB_POSTGRESDB_USER: 'u', DB_POSTGRESDB_PASSWORD: 'test-fake-p', ANTHROPIC_API_KEY: 'test-fake-k',
-  TELEGRAM_BOT_TOKEN: 'test-fake-b', OWNER_CHAT_ID: '900501', KERN_SECRET: 'test-fake-secret-with-32-characters',
+  TELEGRAM_BOT_TOKEN: 'test-fake-b', OWNER_CHAT_ID: '900501',
 };
 
 test('Einstellungen: Standards des Vertrags', () => {
   const c = loadConfig(env);
   assert.deepEqual(
-    { db: [c.db.host, c.db.port, c.db.timeZone, c.db.trust], model: c.modelUrl, tg: c.tgUrl, card: c.cardUrl, keep: c.keepAliveHours, at: [c.host, c.port], agents: c.agents, crons: c.crons },
-    { db: ['127.0.0.1', 5432, 'Europe/Berlin', undefined], model: 'https://api.anthropic.com', tg: 'https://api.telegram.org', card: 'http://127.0.0.1:8085', keep: 24, at: ['127.0.0.1', 8095], agents: [], crons: [] });
+    { db: [c.db.host, c.db.port, c.db.timeZone, c.db.trust], model: c.modelUrl, tg: c.tgUrl, card: c.cardUrl, keep: c.keepAliveHours, port: c.port, crons: c.crons },
+    { db: ['127.0.0.1', 5432, 'Europe/Berlin', undefined], model: 'https://api.anthropic.com', tg: 'https://api.telegram.org', card: 'http://127.0.0.1:8085', keep: 24, port: 8095, crons: [] });
   assert.match(c.packagesDir.replaceAll('\\', '/'), /\/packages$/);
 });
 
 test('Einstellungen: Listen, Rollen-Passwörter, Zahlen', () => {
-  const c = loadConfig({ ...env, KERN_AGENTS: ' a, b ,', KERN_CRONS: 'x.y, z.w', CAREER_RW_PASSWORD: 'test-fake-r', KERN_PORT: '9000', LLM_GATEWAY_KEEPALIVE_HOURS: '0.5' });
-  assert.deepEqual([c.agents, c.crons, c.port, c.keepAliveHours], [['a', 'b'], ['x.y', 'z.w'], 9000, 0.5]);
+  const c = loadConfig({ ...env, KERN_CRONS: ' x.y, z.w ,', CAREER_RW_PASSWORD: 'test-fake-r', KERN_PORT: '9000', LLM_GATEWAY_KEEPALIVE_HOURS: '0.5' });
+  assert.deepEqual([c.crons, c.port, c.keepAliveHours], [['x.y', 'z.w'], 9000, 0.5]);
   assert.equal(c.db.rolePassword('career_rw'), 'test-fake-r');
   assert.equal(c.db.rolePassword('career_ro'), undefined);
-  assert.equal(loadConfig({ ...env, KERN_AGENTS: 'a,*' }).agents, '*');
-  // Ein Stern schlösse jeden später gebauten Zeitplan ein, dessen n8n-Fassung noch läuft.
+  // Ein Stern schlösse jeden später gebauten Zeitplan ein, den die Auslieferung nicht nennt.
   assert.throws(() => loadConfig({ ...env, KERN_CRONS: 'x.y,*' }), (e: KernError) => e.kind === 'config' && e.code === 'invalid_kern_crons');
 });
 
@@ -82,7 +81,7 @@ test('Einstellungen: ein Fehler nennt nur den Namen', () => {
     assert.throws(() => loadConfig({ ...env, [name]: '  ' }), (e: KernError) => e.kind === 'config' && e.code === `missing_${name.toLowerCase()}`);
   }
   for (const [name, value] of Object.entries({
-    KERN_SECRET: 'zu-kurz', OWNER_CHAT_ID: 'erika', KERN_PORT: '99999', DB_POSTGRESDB_PORT: '54x', HOUSEHOLD_TIMEZONE: 'Mond/Krater', TELEGRAM_API_URL: 'ftp://x', LLM_GATEWAY_KEEPALIVE_HOURS: '-1', KERN_INGRESS: 'ja', KERN_APP: 'ja',
+    OWNER_CHAT_ID: 'erika', KERN_PORT: '99999', DB_POSTGRESDB_PORT: '54x', HOUSEHOLD_TIMEZONE: 'Mond/Krater', TELEGRAM_API_URL: 'ftp://x', LLM_GATEWAY_KEEPALIVE_HOURS: '-1', KERN_INGRESS: 'ja', KERN_APP: 'ja',
   })) {
     assert.throws(() => loadConfig({ ...env, [name]: value }), (e: KernError) => e.code === `invalid_${name.toLowerCase()}` && !e.message.includes(value));
   }

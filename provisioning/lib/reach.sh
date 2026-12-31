@@ -159,7 +159,7 @@ _reach_key_up() {
 }
 _reach_ts_up_key() { _reach_key_up "$1" rt_edge_exec_in tailscale; }
 
-# _reach_ts_host -> Rechnername des Knotens: LA_TS_HOSTNAME aus dem Stack (Start-App/setup.sh, ts_name_ensure), sonst bot.
+# _reach_ts_host -> Rechnername des Knotens: LA_TS_HOSTNAME aus dem Stack (stack_core.sh sc_values_complete), sonst bot.
 _reach_ts_host() { if ts_name_valid "${LA_TS_HOSTNAME:-}"; then printf '%s' "$LA_TS_HOSTNAME"; else printf bot; fi; }
 
 # reach_login_start — Anmeldung ohne Schluessel anstossen: der Dienst tailscale startet tailscaled direkt (compose.yml; das
@@ -412,7 +412,7 @@ reach_ipv4_eval() {
 # verraten: zwei freundliche Woerter aus lib/ts_names.json, der einen Liste (die Start-App bettet dieselbe Datei ein).
 # Zieh-Regel, in beiden Umsetzungen gleich und an `vectors` der Datei geprueft: n (0..2^32-1) ->
 # adjectives[n % A] "-" nouns[(n / A) % N]. Einmal je Installation ziehen und speichern; ein neuer Name wuerde das Geraet
-# im Tailnet umbenennen (neue Internet-Adresse, neuer Webhook). Rueckfall ohne Liste: `bot` (compose.yml).
+# im Tailnet umbenennen (neue Internet-Adresse). Rueckfall ohne Liste: `bot` (compose.yml).
 TS_NAMES_FILE="${TS_NAMES_FILE:-$(dirname "${BASH_SOURCE[0]}")/ts_names.json}"
 
 # ts_name_valid <name> -> 0 bei gueltigem Hostname-Label (a-z, 0-9, Bindestrich innen, hoechstens 63 Zeichen).
@@ -431,17 +431,6 @@ ts_name_new() {
   local n
   n="$(od -An -N4 -tu4 /dev/urandom 2>/dev/null | tr -d '[:space:]')"
   ts_name_from_seed "$n"
-}
-
-# ts_name_ensure <env-datei> <KEY> -> der gespeicherte Name; fehlt er, einmal ziehen und speichern. Ein gueltiger Bestand
-#   bleibt (auch `bot`); ein ungueltiger Wert -> rc 1 ohne Aenderung, nie still neu gewuerfelt.
-ts_name_ensure() {
-  local f="$1" key="$2" v
-  v="$(read_env_value "$f" "$key" 2>/dev/null || true)"
-  if [ -n "$v" ]; then ts_name_valid "$v" || return 1; printf '%s\n' "$v"; return 0; fi
-  v="$(ts_name_new)" && ts_name_valid "$v" || return 1
-  env_upsert "$f" "$key" "$v" || return 1
-  printf '%s\n' "$v"
 }
 
 # --- Oeffentliche Pfade fuer den Rand -------------------------------------------------------------------------------
@@ -599,7 +588,7 @@ reach_prepare() {
 
 # reach_stop_other <weg> — die Rand-Dienste der anderen Wege anhalten, falls sie laufen (tailscale: sein Funnel nimmt sonst
 #   weiter oeffentlich an; wan: 80/443; lan: Heimnetz-Port). Aufrufer erst, wenn der neue Weg steht (sonst waere der Bot
-#   dazwischen nicht erreichbar): nach dem Deploy in reach_converge (Tunnel: DOMAIN ist der Tailscale-Name; FritzBox/Proxy: wan
+#   dazwischen nicht erreichbar): am Ende des Laufs in reach_converge (Tunnel: DOMAIN ist der Tailscale-Name; FritzBox/Proxy: wan
 #   bzw. lan laeuft). Nie reset/logout, die Anmeldung bleibt im Volume; wer zurueckwechselt, bekommt den Dienst per rt_stack_up wieder.
 reach_stop_other() {
   local own other
@@ -612,7 +601,7 @@ reach_stop_other() {
   done
 }
 
-# reach_converge — spaet im Lauf (nach dem Deploy): Rand erneuern, FritzBox- bzw. Proxy-Weg anwerfen. Adresse fuer wan schreiben; laeuft wan noch
+# reach_converge — spaet im Lauf (nach install_cli): Rand erneuern, FritzBox- bzw. Proxy-Weg anwerfen. Adresse fuer wan schreiben; laeuft wan noch
 #   nicht, vorher 80/443 pruefen (belegt -> nichts starten, Hinweis auf den Tunnel); geaenderte Adresse -> wan neu starten.
 reach_converge() {
   # Jeder Installer-Lauf (Einrichtung, Update mit und ohne master-Wechsel, reconfigure, Rueckweg) bringt den Rand und
@@ -722,7 +711,7 @@ reach_ingress_help() {
   case "$(reach_mode)" in
     tunnel) ui_box 'Erreichbarkeit: Tunnel (Tailscale Funnel)' <<EOF
 Die Übersicht öffnet sich über ${DOMAIN:-die Tailscale-Adresse} — dafür ist im Router nichts einzustellen.
-Den Stand zeigt die App (Anmeldung, Freigabe im Tailscale-Konto). Öffentlich sind nur die Pfade
+Den Stand zeigt die App (Anmeldung, Freigabe im Tailscale-Konto). Öffentlich ist nur der Pfad
 ${LA_PUBLIC_PATHS}; alles andere weist dieser Rechner ab.
 Läuft die Geräte-Anmeldung bei Tailscale ab, lädt die Übersicht nicht mehr: im Tailscale-Konto unter Machines
 beim Gerät „Disable key expiry“ wählen. Schritt für Schritt: Doku-Seite „Tunnel“.
@@ -731,14 +720,14 @@ EOF
     fritzbox) ui_box 'Erreichbarkeit: FritzBox' <<EOF
 Die Übersicht öffnet sich über https://${DOMAIN:-<MyFRITZ!-Adresse>}/ — die FritzBox gibt dafür die Ports
 80 und 443 an diesen Rechner frei (MyFRITZ!-Freigabe „HTTPS-Server“ plus Port 80). Das Zertifikat holt der Rand
-selbst. Öffentlich sind nur die Pfade ${LA_PUBLIC_PATHS}; alles andere weist dieser Rechner ab.
+selbst. Öffentlich ist nur der Pfad ${LA_PUBLIC_PATHS}; alles andere weist dieser Rechner ab.
 Schritt für Schritt: Doku-Seite „FritzBox einrichten“. Klappt es nicht (z. B. DS-Lite), nimm den Tunnel.
 EOF
       ;;
     proxy) ui_box 'Erreichbarkeit: eigener Reverse Proxy' <<EOF
-Die Übersicht öffnet sich über https://${DOMAIN:-<deine Adresse>}/ — dein Reverse Proxy leitet die Pfade
+Die Übersicht öffnet sich über https://${DOMAIN:-<deine Adresse>}/ — dein Reverse Proxy leitet den Pfad
 ${LA_PUBLIC_PATHS} per HTTP an Port ${REACH_LAN_PORT} dieses Rechners weiter (TLS macht der Proxy).
-Nur diese Pfade antworten dort; alles andere weist dieser Rechner ab.
+Nur dieser Pfad antwortet dort; alles andere weist dieser Rechner ab.
 EOF
       ;;
     *) ui_box 'Erreichbarkeit' <<EOF

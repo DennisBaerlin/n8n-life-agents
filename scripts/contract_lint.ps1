@@ -2078,8 +2078,8 @@ foreach ($sa in @(
 # (34) RAND-PFADE: eine Liste oeffentlicher Pfade fuer beide Installationswege. Quelle ist allein
 #     LA_PUBLIC_PATHS in provisioning/lib/common.sh: das Caddyfile der CLI (templates/Caddyfile.tpl, Platzhalter
 #     @@PUBLIC_PATHS@@), die Hilfetexte (owner_connect.sh) und der Rand des Docker-Verbunds (lib/reach.sh schreibt den
-#     Baustein, edge importiert ihn) lesen sie. Verboten ist eine zweite, von Hand gepflegte Liste: eine Zeile mit
-#     '/webhook/*' und '/webhook-waiting/*' darf in provisioning/ nur die LA_PUBLIC_PATHS-Zeile sein. '/webhook-test/*'
+#     Baustein, edge importiert ihn) lesen sie. Offen ist genau '/webhook/*' (/webhook-waiting bedient niemand mehr). Verboten ist eine
+#     zweite, von Hand gepflegte Liste: '/webhook/*' darf in provisioning/ sonst nur in Kommentaren stehen. '/webhook-test/*'
 #     (Test-Laeufe des Editors) darf nirgends in provisioning/ stehen: der Pfad ist nie oeffentlich. Dazu die Sperren des Rands: Editor-
 #     und Wizard-Eingang brechen Verbindungen aus dem eigenen Namensraum (= Tailnet) ab, :8088 importiert den Baustein,
 #     jede Caddy-Konfiguration hat `admin off`. Selbst-Asserts.
@@ -2091,11 +2091,11 @@ function Get-EdgePathIssues([hashtable]$Files) {
     if ($null -eq $common -or $null -eq $tpl -or $null -eq $cy) { $iss.Add('common.sh, Caddyfile.tpl oder compose.yml fehlt.'); return , $iss }
     $def = @([regex]::Matches($common, "(?m)^LA_PUBLIC_PATHS='([^']+)'\s*$"))
     if ($def.Count -ne 1) { $iss.Add("lib/common.sh: $($def.Count) Zeilen LA_PUBLIC_PATHS='...' (erwartet 1).") }
-    elseif ($def[0].Groups[1].Value -notmatch '(^| )/webhook-waiting/\*( |$)') { $iss.Add("LA_PUBLIC_PATHS ohne /webhook-waiting/* (docs/reference/provisioning.md, Release-Ingress).") }
+    elseif ($def[0].Groups[1].Value -cne '/webhook/*') { $iss.Add("LA_PUBLIC_PATHS ist nicht genau '/webhook/*' -- von aussen offen ist nur die Uebersicht, /webhook-waiting bedient niemand mehr.") }
     if ([regex]::Matches($tpl, '(?m)^\s*@lifeagents\s+path\s+@@PUBLIC_PATHS@@\s*$').Count -ne 1) { $iss.Add("templates/Caddyfile.tpl: Matcher muss genau '@lifeagents path @@PUBLIC_PATHS@@' sein.") }
     foreach ($k in $Files.Keys) {
-        $lines = @($Files[$k] -split "`n" | Where-Object { $_ -like '*/webhook/`**' -and $_ -like '*/webhook-waiting/`**' -and $_ -notmatch "^LA_PUBLIC_PATHS='" })
-        if ($lines.Count) { $iss.Add("${k}: zweite Liste oeffentlicher Pfade ($($lines.Count) Zeile(n) mit '/webhook/*' und '/webhook-waiting/*') -- LA_PUBLIC_PATHS (common.sh) nutzen.") }
+        $lines = @($Files[$k] -split "`n" | Where-Object { $_ -like '*/webhook/`**' -and $_ -notmatch "^LA_PUBLIC_PATHS='" -and $_ -notmatch '^\s*(#|//)' })
+        if ($lines.Count) { $iss.Add("${k}: zweite Liste oeffentlicher Pfade ($($lines.Count) Zeile(n) mit '/webhook/*') -- LA_PUBLIC_PATHS (common.sh) nutzen.") }
         $open = @($Files[$k] -split "`n" | Where-Object { $_ -like '*/webhook-test/`**' })
         if ($open.Count) { $iss.Add("${k}: '/webhook-test/*' ($($open.Count) Zeile(n)) -- der Pfad startet Test-Laeufe des Editors und ist nie oeffentlich.") }
     }
@@ -2114,18 +2114,18 @@ foreach ($fi in (Get-ChildItem -Path $provDir -Recurse -File | Where-Object { $_
 }
 foreach ($m in (Get-EdgePathIssues $edgeFiles)) { $errors.Add("RAND-PFADE: $m") }
 $saValid = @{
-    'provisioning/lib/common.sh'            = "LA_PUBLIC_PATHS='/webhook/* /webhook-waiting/*'`n"
+    'provisioning/lib/common.sh'            = "# Offen ist nur /webhook/*.`nLA_PUBLIC_PATHS='/webhook/*'`n"
     'provisioning/templates/Caddyfile.tpl'  = "x {`n`t@lifeagents path @@PUBLIC_PATHS@@`n}`n"
     'provisioning/compose/compose.yml'      = "    LA_CADDYFILE: |`n        {`n          admin off`n        }`n        :8080 {`n          abort @own_netns`n        }`n        :8081 {`n          abort @own_netns`n        }`n        :8088 {`n          import /tmp/public.caddy`n        }`n"
 }
 function Copy-EdgeSa([hashtable]$Base, [string]$Key, [string]$Val) { $h = @{}; foreach ($k in $Base.Keys) { $h[$k] = $Base[$k] }; $h[$Key] = $Val; return $h }
 foreach ($sa in @(
     @{ n = 'gueltig';            f = $saValid;                                                                                                       want = 0 },
-    @{ n = 'zweite Liste';       f = (Copy-EdgeSa $saValid 'provisioning/lib/owner_connect.sh' "    /webhook/*   /webhook-waiting/*`n");                 want = 1 },
-    @{ n = 'Liste im Rand';      f = (Copy-EdgeSa $saValid 'provisioning/compose/compose.yml' ($saValid['provisioning/compose/compose.yml'] -replace 'import /tmp/public\.caddy', '@lifeagents path /webhook/* /webhook-waiting/*')); want = 2 },
-    @{ n = 'Test-Pfad offen';    f = (Copy-EdgeSa $saValid 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/* /webhook-test/* /webhook-waiting/*'`n"); want = 1 },
-    @{ n = 'Vorlage fest';       f = (Copy-EdgeSa $saValid 'provisioning/templates/Caddyfile.tpl' "x {`n`t@lifeagents path /webhook/*`n}`n");             want = 1 },
-    @{ n = 'ohne waiting';       f = (Copy-EdgeSa $saValid 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/*'`n");                               want = 1 },
+    @{ n = 'zweite Liste';       f = (Copy-EdgeSa $saValid 'provisioning/lib/owner_connect.sh' "    /webhook/*`n");                                       want = 1 },
+    @{ n = 'Liste im Rand';      f = (Copy-EdgeSa $saValid 'provisioning/compose/compose.yml' ($saValid['provisioning/compose/compose.yml'] -replace 'import /tmp/public\.caddy', '@lifeagents path /webhook/*')); want = 2 },
+    @{ n = 'Test-Pfad offen';    f = (Copy-EdgeSa $saValid 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/* /webhook-test/*'`n");          want = 2 },
+    @{ n = 'Vorlage fest';       f = (Copy-EdgeSa $saValid 'provisioning/templates/Caddyfile.tpl' "x {`n`t@lifeagents path /webhook/*`n}`n");             want = 2 },
+    @{ n = 'waiting wieder offen'; f = (Copy-EdgeSa $saValid 'provisioning/lib/common.sh' "LA_PUBLIC_PATHS='/webhook/* /webhook-waiting/*'`n");   want = 1 },
     @{ n = 'Sperre fehlt';       f = (Copy-EdgeSa $saValid 'provisioning/compose/compose.yml' ($saValid['provisioning/compose/compose.yml'] -replace '(?s)(:8081 \{\n)\s+abort @own_netns\n', '$1')); want = 1 },
     @{ n = 'admin fehlt';        f = (Copy-EdgeSa $saValid 'provisioning/compose/compose.yml' ($saValid['provisioning/compose/compose.yml'] -replace '\s+admin off\n', "`n")); want = 1 })) {
     $got = (Get-EdgePathIssues $sa.f).Count

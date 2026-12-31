@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
-# test_n8n_state.ps1 — gemeinsamer Verbindungs-Resolver fuer die n8n-Integrations-Tiers.
+# test_n8n_state.ps1 — gemeinsamer Verbindungs-Resolver fuer die Integrations-Tiers.
 #
-# scripts/dev/bootstrap_test_stack.ps1 schreibt Adresse und API-Schluessel des Verbunds nach .local/n8ntest_state.<container>.json; die
+# scripts/dev/bootstrap_test_stack.ps1 schreibt die Adresse des Verbunds nach .local/n8ntest_state.<container>.json; die
 # Tier-Skripte lesen sie nur hier. Laeuft kein Verbund, brechen sie ab, statt gegen eine fremde Instanz zu feuern:
 #   . "$PSScriptRoot\dev\test_n8n_state.ps1"; $conn = Get-TestN8nConnection   # @{ Url; ApiKey; Container }
 # Bibliothek, nur dot-sourcen. Funktionsgruppen: Verbindung und Ziel (Get-TestN8nConnection [-AllowMissing -> $null statt Throw],

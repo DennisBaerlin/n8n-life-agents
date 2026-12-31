@@ -13,7 +13,7 @@ import { buildSystem, REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { stepContent } from '../src/runlog.ts';
 import { makeServices } from '../src/services.ts';
 import { KernError, type AgentDef, type Db, type FnName, type Json, type JsonObject, type LoadedAgent, type LoopEnd, type ModelRequest, type Queryable, type Registry, type RunFrame, type SendOptions, type Sender, type TelegramOut } from '../src/types.ts';
-import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, STRANGER, text, waitingAlarms, type Mocks } from './helpers.ts';
+import { CHILD, collectLog, FIXTURE_PACKAGES, freshDb, household, mocks, OWNER, PARTNER, REPO, sleep, STRANGER, text, until, waitingAlarms, type Mocks } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof freshDb>>;
 let m: Mocks;
@@ -426,20 +426,50 @@ test('Karten-Sperre: Bei poll bleibt sie, bis die Antwort gesendet ist; bei tele
   }
 });
 
-test('open: antwortet, sobald die Zeile steht, sonst mit dem Code; stop wartet auf den Lauf dahinter', async () => {
+test('Start mit eigener Kennung: ein anderer Auftrag darunter ist ein Konflikt; stop wartet auf den begonnenen Lauf', async () => {
   const s = setup();
   const task = { ...request('langsam', { agent: 'demo_agent', deliver: 'poll' }), run_id: randomUUID() };
-  const opened = await s.runner.open(task);
-  assert.ok(opened.ok && opened.run_id === task.run_id && opened.outcome, JSON.stringify(opened));
-  assert.equal((await run(task.run_id))!.state, 'running');
+  const going = s.runner.start(task);
+  await until(async () => (await run(task.run_id))?.state === 'running', 'Lauf begonnen');
   await s.runner.stop(8000);
-  assert.deepEqual([(await run(task.run_id))!.state, (await opened.outcome).status], ['done', 'done']);
-  assert.deepEqual(await s.runner.open({ ...task, task: 'kern: anders' }), { ok: false, error: 'run_id_conflict' });
-  assert.deepEqual(await s.runner.open({ ...task, agent: 'gibtesnicht' }), { ok: false, error: 'unknown_agent' });
+  assert.deepEqual([(await run(task.run_id))!.state, (await going).status], ['done', 'done']);
+  assert.deepEqual(await s.runner.start({ ...task, task: 'kern: anders' }), { status: 'refused', error: 'run_id_conflict' });
   assert.deepEqual(s.alerts, []);
-  const down = setup({ db: broken((w) => w === 'agent.fn_run_start') });
-  assert.deepEqual(await down.runner.open(request('liste')), { ok: false, error: 'db_unreachable' });
-  assert.equal(down.alerts.length, 1);
+});
+
+// Der Eingang wiederholt einen Start mit derselben Kennung, wenn die Bestätigung der Datenbank ausblieb.
+test('Doppelter Start mit derselben Kennung, zugleich, überholend und danach: ein Lauf rechnet, jeder andere hört run_exists', async () => {
+  const EXISTS = { status: 'refused', error: 'run_exists' };
+  const task = () => ({ ...request('liste', { agent: 'demo_agent', deliver: 'poll' }), run_id: randomUUID() });
+  // Nach dem ersten Anlegen passiert etwas, bevor der Runner die Antwort bekommt.
+  const afterFirst = (what: () => Promise<void>): Db => {
+    let first = true;
+    return { ...t.db, as: (role) => {
+      const q = t.db.as(role);
+      return { ...q, fn: async <T>(name: FnName, p: JsonObject): Promise<T> => {
+        const r = await q.fn<T>(name, p);
+        if (name === 'agent.fn_run_start' && first) { first = false; await what(); }
+        return r;
+      } };
+    } };
+  };
+  const one = setup();
+  const same = task();
+  const all = await Promise.all([1, 2, 3, 4].map(() => one.runner.start(same)));
+  assert.deepEqual([all.filter((r) => r.status === 'done').length, all.filter((r) => r.status !== 'done')], [1, [EXISTS, EXISTS, EXISTS]]);
+  assert.deepEqual([await one.runner.start(same), one.ran], [EXISTS, ['list_notes']]);
+
+  const slow = setup({ db: afterFirst(() => sleep(600)) });
+  const passed = task();
+  const both = await Promise.all([slow.runner.start(passed), sleep(100).then(() => slow.runner.start(passed))]);
+  assert.deepEqual([both.map((r) => r.status).sort(), slow.ran], [['done', 'refused'], ['list_notes']]);
+
+  const lost = setup({ db: afterFirst(() => Promise.reject(new KernError('db', 'db_unreachable'))) });
+  const again = task();
+  assert.deepEqual(await lost.runner.start(again), { status: 'failed', run_id: '', code: 'db_unreachable' });
+  assert.equal((await run(again.run_id))!.state, 'running');
+  assert.equal((await lost.runner.start(again)).status, 'done');
+  assert.deepEqual([await lost.runner.start(again), lost.ran], [EXISTS, ['list_notes']]);
 });
 
 test('Telegram lehnt die Antwort ab: Lauf bleibt done, Alarm', async () => {
@@ -768,7 +798,7 @@ test('Lauf aus dem Eingang: Scheitert die Antwort oder ist das Konto getrennt, e
 
   const n = starts.length;
   const without = setup({ db });
-  assert.deepEqual(await without.runner.open({ ...request('liste'), turn: TURN }), { ok: false, error: 'finish_turn_missing' });
+  assert.deepEqual(await without.runner.start({ ...request('liste'), turn: TURN }), { status: 'failed', run_id: '', code: 'finish_turn_missing' });
   assert.deepEqual([starts.length, without.alerts.map((a) => a[1])], [n, ['finish_turn_missing']]);
 });
 

@@ -40,13 +40,7 @@ const LAST = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures
 for (const [name, fields] of Object.entries(LAST)) add(name, fields);
 const core = coreValues('tool_messages_core');
 after(() => { core.check(); });
-for (const [name, fields] of await core.recorded('Return cancelled', () => {
-  const dir = path.join(ROOT, 'packages', 'core', 'workflows');
-  return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).flatMap((file): [string, Field[]][] => {
-    const wf = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as { nodes?: { name: string; parameters: { assignments?: { assignments: Field[] } } }[] };
-    return (wf.nodes ?? []).filter((n) => n.name.startsWith('Return cancelled')).map((n) => [/-agent\.(.+?)\.json$/.exec(file)?.[1] ?? file, n.parameters.assignments!.assignments]);
-  });
-})) add(name, fields);
+for (const [name, fields] of await core.recorded<[string, Field[]][]>('Return cancelled')) add(name, fields);
 
 test('Vorbilder gefunden: einfache, mit Eintrage-Modus, mit weiteren Karten, mit Rückfrage beim Anpassen', () => {
   assert.ok(tools.length > Object.keys(LAST).length, 'auch die von core');

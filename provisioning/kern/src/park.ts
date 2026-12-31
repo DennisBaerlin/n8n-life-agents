@@ -20,7 +20,7 @@ import type { Turn } from './ingress/turn.ts';
 import type { ToolRunner, ToolRunnerDeps } from './write_tool.ts';
 import type { CallContext, CardChoice, CardOutcome, CardStage, Db, Deliver, HttpClient, Json, JsonObject, Log, PendingWrite, RenderedCard, RunFrame, RunOutcome, Sender, TelegramOut } from './types.ts';
 
-export interface ParkingDeps { db: Db; log: Log; tg: TelegramOut; http: HttpClient; ownerChatId: string; wakeUrl(runId: string): string; painterUrl: string;
+export interface ParkingDeps { db: Db; log: Log; tg: TelegramOut; http: HttpClient; ownerChatId: string; painterUrl: string;
   runner(): Runner; context(frame: RunFrame, sender: Sender): CallContext; tools: Pick<ToolRunner, 'commit' | 'cancelled' | 'follow'>; alert: ToolRunnerDeps['alert'];
   // Nur für Tests, siehe SWEEP_WAIT_MS.
   sweepWaitMs?: number }
@@ -28,7 +28,7 @@ export interface ParkingDeps { db: Db; log: Log; tg: TelegramOut; http: HttpClie
 export interface Parking {
   parkAndSend(frames: RunFrame[], sender: Sender): Promise<{ parked: true; token: string } | { parked: false; result: Json; unlinkAlerted?: true }>;
   resume(runId: string, opts?: { abort?: boolean }): Promise<RunOutcome | null>;
-  wake(ref: { token?: string; run_id?: string }): Promise<void>;
+  wake(ref: { token: string }): Promise<void>;
   sweep(): Promise<number>;
   settleLater(runId: string): void;
 }
@@ -50,8 +50,8 @@ type Claim = { ok: true; frames: RunFrame[]; card: ClosedCard; sender: Sender; d
 // unlinkAlerted = der Owner weiß schon, dass ein Konto getrennt ist.
 type Outcome = { parked: true; token: string } | { parked: false; result: Json; isError?: boolean; unlinkAlerted?: true };
 
-// Getippte Nachricht: ihr Text, darunter der Ausgang. Grenzen von Telegram (Text 4096, Unterschrift 1024 sichtbare Zeichen) wie in
-// core.sub_mark_tapped; gekürzt wird der Text der Karte, nie der Ausgang. html = derselbe Text mit Formatierung; ist er so zu lang, fällt sie weg.
+// Getippte Nachricht: ihr Text, darunter der Ausgang. Grenzen von Telegram: Text 4096, Unterschrift 1024 sichtbare Zeichen;
+// gekürzt wird der Text der Karte, nie der Ausgang. html = derselbe Text mit Formatierung; ist er so zu lang, fällt sie weg.
 export function markedHtml(kind: 'photo' | 'text', text: string, outcome: string, html = escapeHtml(text)): string {
   const line = outcome.trim().slice(0, 1000);
   const tail = line ? `\n\n${escapeHtml(line)}` : '';
@@ -97,8 +97,10 @@ export function makeParking(deps: ParkingDeps): Parking {
   }
 
   // summary bei jeder Karte: Nur darüber findet agent.fn_claim_hitl_unchanged später ihre Vorgängerin.
-  const cardRow = (p: PendingWrite, stage: CardStage, card: RenderedCard, chatId: string, originChatId: string, resumeUrl: string | null): JsonObject => ({
-    execution_id: p.gate_id, stage, approver_uid: chatId, card_chat_id: chatId, origin_chat_id: originChatId, ttl_minutes: CARD_MINUTES, resume_url: resumeUrl,
+  const cardRow = (p: PendingWrite, stage: CardStage, card: RenderedCard, chatId: string, originChatId: string): JsonObject => ({
+    execution_id: p.gate_id, stage, approver_uid: chatId, card_chat_id: chatId, origin_chat_id: originChatId, ttl_minutes: CARD_MINUTES,
+    // Niemand liest den Wert; agent.hitl_cards verlangt ihn bei jeder Karte mit Entscheidung.
+    resume_url: stage === 'info' ? null : 'kern',
     summary: p.summary as unknown as JsonObject,
     choices: card.choices, buttons: card.buttons as unknown as Json, card_parts: card.parts, caption: card.caption, lang: card.lang, picture: card.picture as unknown as Json });
 
@@ -144,7 +146,7 @@ export function makeParking(deps: ParkingDeps): Parking {
     let token: string | undefined;
     try {
       token = await db.tx('host', async (q) => {
-        const opened = await q.fn<{ token: string }>('agent.fn_open_hitl_card', cardRow(p, step.stage, card, chatId, sender.chat_id, deps.wakeUrl(leaf.run_id)));
+        const opened = await q.fn<{ token: string }>('agent.fn_open_hitl_card', cardRow(p, step.stage, card, chatId, sender.chat_id));
         await q.fn('agent.fn_run_park', { token: opened.token, frames: waiting as unknown as Json });
         return opened.token;
       });
@@ -175,7 +177,7 @@ export function makeParking(deps: ParkingDeps): Parking {
   async function informOwner(p: PendingWrite, runId: string, sender: Sender): Promise<void> {
     const settings = await paintSettings(deps, 'confirm');
     const card = await compose(p, sender.chat_id, 'info', settings.maxImages);
-    const { token } = await host.fn<{ token: string }>('agent.fn_open_hitl_card', cardRow(p, 'info', card, deps.ownerChatId, sender.chat_id, null));
+    const { token } = await host.fn<{ token: string }>('agent.fn_open_hitl_card', cardRow(p, 'info', card, deps.ownerChatId, sender.chat_id));
     try { await sendCard(token, deps.ownerChatId, card, settings, sender); } catch (err) {
       await comfort('close_card', runId, () => host.fn('agent.fn_close_hitl_card', { token }));
       throw err;
@@ -284,7 +286,7 @@ export function makeParking(deps: ParkingDeps): Parking {
     }
   }
 
-  async function due(ref: { token?: string; run_id?: string; limit?: number }, waitMs?: number): Promise<number> {
+  async function due(ref: { token?: string; limit?: number }, waitMs?: number): Promise<number> {
     const { runs } = await host.fn<{ runs: { run_id: string }[] }>('agent.fn_run_list_due', { ...ref });
     let resumed = 0;
     const all = Promise.all(runs.map(async (r) => {
@@ -319,10 +321,7 @@ export function makeParking(deps: ParkingDeps): Parking {
       return o.parked ? o : { parked: false, result: o.result, ...(o.unlinkAlerted ? { unlinkAlerted: true } : {}) };
     },
     resume,
-    async wake(ref) {
-      if (!ref.token && !ref.run_id) return;
-      await due({ token: ref.token, run_id: ref.run_id });
-    },
+    async wake({ token }) { await due({ token }); },
     async sweep() {
       for (const [key, p] of [...unsettled]) await settleNow(key, p);
       return due({ limit: DUE_PER_SWEEP }, deps.sweepWaitMs ?? SWEEP_WAIT_MS);

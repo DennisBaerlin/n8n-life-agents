@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { JsonObject, TelegramOut } from '../src/types.ts';
-import { cronBench, runCode, shippedSend } from './cron_bench.ts';
-import type { CronBench } from './cron_bench.ts';
+import { cronBench } from './cron_bench.ts';
+import type { CronBench, Message } from './cron_bench.ts';
 import { CHILD, mocks, OWNER, PARTNER, STRANGER, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, toolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -65,20 +65,6 @@ const REMIND = 'estate.remind_case_tasks';
 
 beforeEach(() => c.reset());
 
-// Die Nachrichten des gebauten Ablaufs, eine je Empfänger; seine Merker fallen danach wieder weg.
-async function shippedReminders() {
-  const workflow = 'agent.estate.cron_remind_case_tasks';
-  const nodes = builtNodes('estate', workflow);
-  const query = async (name: string, $json: JsonObject = {}): Promise<JsonObject> => {
-    const { query: sql, options } = nodeOf(nodes, name).parameters;
-    return (await b.admin.one<JsonObject>(sql!.replace(/^=/, ''), options?.queryReplacement ? [evaluate(options.queryReplacement, {}, { $json })] : []))!;
-  };
-  const texts: JsonObject[] = [];
-  for (const one of runCode(nodes, 'Split recipients', [await query('Claim due tasks')])) texts.push(await query('Load texts', one));
-  await b.admin.many('DELETE FROM core.notification_state');
-  return runCode(nodes, 'Build reminder', texts).map((row) => shippedSend('estate', workflow, 'Send reminder', {}, row));
-}
-
 test('Fristen im Ereignisfall: eine Nachricht wie in n8n, Dringendes zuerst, Knöpfe für die erste Aufgabe; danach still bis zum dritten Tag, auch die Pause hält sie nicht auf', async () => {
   const tasks = await b.admin.many<{ id: string; title: string }>(`WITH c AS (
       INSERT INTO estate.cases (case_type, subject_person_id, event_date, knowledge_date, bundesland) VALUES ('incapacity', 'kern_lena', current_date - 5, current_date - 5, 'berlin') RETURNING id),
@@ -101,7 +87,7 @@ test('Fristen im Ereignisfall: eine Nachricht wie in n8n, Dringendes zuerst, Kn�
       await b.admin.many("UPDATE estate.case_tasks SET status = 'not_applicable' WHERE id <> $1", [first]);
       await b.admin.many("UPDATE agent.persons SET full_name = NULL WHERE person_id = 'kern_lena'");
     }
-    const want = await b.recorded('Fristen', shippedReminders);
+    const want = await b.recorded<Message[]>('Fristen');
     const { sent } = await c.run(REMIND);
     assert.deepEqual(sent, want, lang);
     assert.deepEqual([sent.length, sent[0]!.chat, sent[0]!.buttons], [1, String(OWNER),
@@ -139,7 +125,7 @@ test('Fristen, zwei Empfänger: jeder in seiner Sprache. Einer nicht erreichbar:
       INSERT INTO estate.cases (case_type, subject_person_id, event_date, knowledge_date, bundesland, contact_person_id) VALUES ('incapacity', $1, current_date, current_date, 'berlin', $2) RETURNING id)
     INSERT INTO estate.case_tasks (case_id, phase, title, due_date) SELECT id, 'immediate', 'Kern-Test für ' || $1, current_date FROM c RETURNING id`, [subject, contact]))!.id;
   const [toLena, toMia] = [await add('kern_erika', 'kern_lena'), await add('kern_kim', 'kern_mia')];
-  const want = await b.recorded('Fristen', shippedReminders);
+  const want = await b.recorded<Message[]>('Fristen');
   assert.deepEqual(want.map((s) => [s.chat, s.buttons[0]![0]![0]]), [[String(PARTNER), text('estate.dialog.btn_done', 'en')], [String(STRANGER), text('estate.dialog.btn_done')]]);
   await b.admin.many('CREATE TABLE agent.estate_advisor_chat_memory (id serial PRIMARY KEY, session_id varchar(255) NOT NULL, message jsonb NOT NULL)');
   const told = async () => (await b.admin.many<{ chat: string }>("SELECT session_id AS chat FROM agent.estate_advisor_chat_memory WHERE message::text LIKE '%estate.dialog.case_tasks_title%' ORDER BY id")).map((r) => r.chat);
@@ -162,7 +148,7 @@ test('Fristen, zwei Empfänger: jeder in seiner Sprache. Einer nicht erreichbar:
 
   for (const person of ['kern_lena', 'kern_mia']) await add(person, null);
   await b.admin.many('DELETE FROM core.notification_state');
-  const alone = await b.recorded('Fristen', shippedReminders);
+  const alone = await b.recorded<Message[]>('Fristen');
   assert.deepEqual([alone.length, alone[0]!.chat], [1, String(OWNER)]);
   assert.deepEqual((await c.run(REMIND)).sent, alone);
 });

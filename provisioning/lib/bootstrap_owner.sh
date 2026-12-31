@@ -3,8 +3,7 @@
 #
 # Schritte (jeder idempotent + guarded; ein zweiter Lauf ist ein no-op bzw. reuse):
 #   1. Geheimnisse in core.env (640 root:n8n): Passwoerter der Leserollen, Eingangs-Schluessel, Geheimnis des Dienstes kern; der
-#      Sicherungs-Schluessel liegt in der Datenbank. Fremdes in der Datei bleibt stehen, auch N8N_API_KEY: Der Rueckweg auf eine Version mit
-#      n8n braucht ihn.
+#      Sicherungs-Schluessel liegt in der Datenbank. Fremdes in der Datei bleibt stehen.
 #   2. Telegram-Basis: setMyCommands rollen-skopiert (aus dem core-`commands`-Block: Owner-Befehle via
 #                      {type:chat}, Default-Befehle via {type:default}; je Scope sofort per getMyCommands
 #                      verifiziert) + deleteWebhook (drop_pending_updates nur bei einem neuen Bot); Projekt-Profilbild,
@@ -216,7 +215,7 @@ _seed_owner_skeleton() {
 # _arm_owner_challenge <code> [person_id] — Owner-Pairing-Code in der DB armieren; das jsonb-Ergebnis von
 # fn_arm_pairing_challenge ({ok, expires_at} bzw. {ok:false, reason}) auf stdout. Zeigt nichts an — die
 # Anzeige (Deep-Link + Warten) macht owner_connect_guided am Ende des Laufs, wenn der Bot erreichbar ist
-# (mitten im Lauf waere der Code vor der Webhook-Aktivierung bis zum Ende abgelaufen). fn_arm guardt selbst:
+# (mitten im Lauf waere der Code bis zum Ende abgelaufen). fn_arm guardt selbst:
 # bereits gepairter Owner -> {ok:false}; ein neuer Code ersetzt eine offene Owner-Challenge. Mit person_id
 # gilt der Code nur dieser Hauptperson (die andere darf verbunden sein). Code via \set im 600-Treiber (nie als -v / argv).
 _arm_owner_challenge() {
@@ -255,7 +254,7 @@ _ensure_ingress_id_key() {
   ok "Eingangs-Schlüssel erzeugt (core.env) — die Adresse der Übersicht ist je Installation geheim."
 }
 
-# Geheimnis des Dienstes kern (Kopf x-kern-secret): einmal erzeugen, nie rotieren.
+# Geheimnis des Dienstes kern: Nur v0.67.0 verlangt es noch beim Start, also fuer den Rueckweg. Einmal erzeugen, nie rotieren.
 _ensure_kern_secret() {
   if [ -z "$(read_env_value "$N8N_OWNER_ENV_FILE" KERN_SECRET || true)" ]; then
     env_upsert "$N8N_OWNER_ENV_FILE" KERN_SECRET "$(rand_hex 32)"

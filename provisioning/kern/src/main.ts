@@ -1,5 +1,4 @@
 // Zusammenbau und Start des Kerns. assemble ist die einzige Stelle, die Module verbindet; die Tests benutzen dieselbe.
-import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import pg from 'pg';
 import { sendHandoffPicture } from '../../../packages/core/kern/lib/send_lists.ts';
@@ -32,7 +31,7 @@ import { makeParking } from './park.ts';
 import { sendPictures } from './pictures.ts';
 import type { PictureDeps } from './pictures.ts';
 import { quietByClock } from './cron_expr.ts';
-import { isEnabled, makeScheduler } from './scheduler.ts';
+import { makeScheduler } from './scheduler.ts';
 import { secretsFor } from './secrets.ts';
 import { makeServer } from './server.ts';
 import { makeServices } from './services.ts';
@@ -42,12 +41,13 @@ import { makeTelegram, makeUpdateSource, unaskedOnly } from './telegram.ts';
 import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
 import type { CronContext, Db, DbRole, DefinitionProblem, HttpClient, Log, PackageName, Queryable, Registry, SendPictures, TelegramOut, ToolKey } from './types.ts';
-import { makeUncollected } from './uncollected.ts';
 import { makeToolRunner } from './write_tool.ts';
 
 export interface KernUnderTest {
   url: string; config: KernConfig; registry: Registry; db: Db; runner: Runner;
   parking: ReturnType<typeof makeParking>; scheduler: ReturnType<typeof makeScheduler>;
+  // Tipp auf eine Karte ohne den Eingang; der Stopp wartet auch auf ihn.
+  tap(p: Parameters<typeof handleTap>[0]): ReturnType<typeof handleTap>;
   // Derselbe Weg wie SIGTERM.
   stop(o?: { waitMs?: number }): Promise<void>;
   // Wie ein Absturz: kein Aufräumen, ab sofort geht nichts mehr an Datenbank, Modell oder Telegram.
@@ -153,26 +153,9 @@ function readsWithoutLogin(registry: Registry, db: Db, installed: Installed): De
   return [...registry.tools.values()].flatMap(({ key, package: pkg, def }) => (def.kind === 'read' && def.role && installed.has(pkg) && !db.hasRole(def.role) ? [{ where: key, problem: 'role_login_missing' }] : []));
 }
 
-// Agenten der Pakete, die es im Baum gibt, hier aber nicht installiert sind.
-async function agentsElsewhere(packagesDir: string, installed: Installed): Promise<Set<string>> {
-  const names = new Set<string>();
-  for (const pkg of (await readdir(packagesDir)).filter((name) => !installed.has(name))) {
-    try {
-      const manifest = JSON.parse(await readFile(join(packagesDir, pkg, 'manifest.json'), 'utf8')) as { provides?: { agents?: { name: string }[] } };
-      for (const agent of manifest.provides?.agents ?? []) names.add(agent.name);
-    } catch { /* unlesbar: meldet loadRegistry */ }
-  }
-  return names;
-}
-
-// Ein Tippfehler in KERN_AGENTS oder KERN_CRONS schaltete sonst still nichts ein. KERN_AGENTS ist auf jedem Gerät gleich, KERN_CRONS grenzt
-// schon KERN_CRONS_READY auf die installierten Pakete ein.
-async function unknownNames(config: KernConfig, registry: Registry, installed: Installed): Promise<DefinitionProblem[]> {
-  const check = (where: string, names: '*' | readonly string[], known: { has(name: string): boolean }): DefinitionProblem[] =>
-    (names === '*' ? [] : names.filter((n) => !known.has(n)).map((n) => ({ where, problem: `not_loaded: ${n}` })));
-  const agents = new Set([...registry.agents.keys(), ...await agentsElsewhere(config.packagesDir, installed)]);
-  return [...check('KERN_AGENTS', config.agents, agents), ...check('KERN_CRONS', config.crons, registry.crons)];
-}
+// Ein Tippfehler in KERN_CRONS schaltete sonst still nichts ein. Auf die installierten Pakete grenzt schon KERN_CRONS_READY ein.
+const unknownCrons = (config: KernConfig, registry: Registry): DefinitionProblem[] =>
+  config.crons.filter((key) => !registry.crons.has(key)).map((key) => ({ where: 'KERN_CRONS', problem: `not_loaded: ${key}` }));
 
 // overrides.ingress: Tests bringen eigene Teile mit; dann baut der Dienst keinen Verteiler. tgWait: Sende-Pausen, nur Tests.
 export async function assemble(config: KernConfig, overrides: { db?: Db; http?: HttpClient; log?: Log; ingress?: IngressParts; tgWait?: (ms: number) => Promise<unknown> } = {}): Promise<KernUnderTest> {
@@ -221,11 +204,10 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const missing = view ? ['orchestrator', ...view.routed.map((a) => a.name)].filter((name) => !registry.agents.has(name)) : [];
     if (missing.length) registry = { ...registry, agents: new Map([...registry.agents].filter(([name]) => name !== 'orchestrator')) };
     const early = missing.length ? [{ where: 'KERN_INGRESS', problem: `ingress_agents_missing: ${missing.join(', ')}` }] : [];
-    const hints = [...readsWithoutLogin(registry, db, installed), ...await unknownNames(config, registry, installed), ...early];
+    const hints = [...readsWithoutLogin(registry, db, installed), ...unknownCrons(config, registry), ...early];
     for (const { where, problem } of hints) log('definition_problem', { where, problem });
     registry = { ...registry, problems: [...registry.problems, ...hints] };
 
-    let port = config.port;
     const services = makeServices({ registry, db, log });
     const secrets = secretsFor(registry, config.packageSecret);
     const tools = makeToolRunner({ registry, db, log, alert, secrets });
@@ -233,7 +215,6 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     const reach = { registry, db, model, http, files, secrets, tg, pictures: (to: TelegramOut) => picturesOver({ db, tg: to }), log };
     const parking = makeParking({
       db, log, tg, http, ownerChatId: config.ownerChatId, painterUrl: config.cardUrl, tools, alert,
-      wakeUrl: (runId) => `http://127.0.0.1:${port}/hitl/wake?run=${runId}`,
       runner: () => runner,
       context: (frame, sender) => contextFor(reach, frame, sender, new AbortController().signal),
     });
@@ -272,23 +253,20 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     let reportLost: () => void = () => {};
     const lockLost = new Promise<void>((resolve) => { reportLost = resolve; });
     const held = lock;
-    let uncollected: ReturnType<typeof makeUncollected> | null = null;
     const scheduler = makeScheduler({
       registry, db, log, enabled: config.crons, context: cronContext, alert, timeZone: config.timeZone,
       sweep: async () => {
         if (!(await held.ensure())) { reportLost(); return 0; }
         if (stopping) return 0;
-        // Nebenher: parking.sweep kann viele Sekunden dauern.
-        if (uncollected) void track(uncollected.send());
         return track(parking.sweep());
       },
     });
     // Nur eingeschaltete Zeitpläne: Ein Schlüssel beginnt an dem Tag, an dem der Kern ihn übernimmt.
-    const keys = [...registry.crons.keys()].filter((key) => isEnabled(config.crons, key));
+    const keys = [...registry.crons.keys()].filter((key) => config.crons.includes(key));
     // Beim Stopp wird ein Tipp noch vermerkt, aber nicht mehr fortgesetzt: Den Lauf findet der nächste Start.
-    const wake = async (ref: { token?: string; run_id?: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
+    const wake = async (ref: { token: string }): Promise<void> => { if (!stopping) await track(parking.wake(ref)); };
+    const tap: KernUnderTest['tap'] = (p) => track(handleTap(p, { db, tg, log, wake }));
     const tapped = makeTapped({ registry, services, db, tg, log, alert, http, painterUrl: config.cardUrl, context: cronContext });
-    const halt = new AbortController();
     if (parts) {
       ingress = makeIngress({
         db, tg, log, alert, services, texts: sending.texts, runner, registry, ownerChatId: config.ownerChatId, wake, http, painterUrl: config.cardUrl, files,
@@ -299,9 +277,8 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     }
     const app = config.app && makeApp({ ...config.app, pageDir: join(config.packagesDir, 'core', 'build', 'app'), db, log, alert, sender: { db, tg, http, log, painterUrl: config.cardUrl } });
     const server = makeServer({
-      registry, db, log, secret: config.secret, agents: config.agents, alert,
-      open: (req) => runner.open(req), cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt,
-      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }, app: () => app && { listening: app.listening() }, wake, service: (p) => track(tapped.runService(p, halt.signal)), tap: (p) => track(handleTap(p, { db, tg, log, wake })), stopping: () => stopping,
+      registry, db, log, alert, cronKeys: keys.map((key) => ({ key, enable_key: registry.crons.get(key)!.def.enableKey })), lastTickAt: scheduler.lastTickAt,
+      ingress: () => ingress?.status() ?? { on: false, last_ok_at: null, failures: 0, blocked: null, ...(missing.length ? { agents_missing: missing } : {}) }, app: () => app && { listening: app.listening() },
     });
 
     type Lost = { messages: { chat_id: string; text: string }[] };
@@ -317,19 +294,13 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       }
     }
     if (keys.length) await db.as('host').fn('core.fn_schedule_sync', { keys });
-    // So lange nach dem Start bleibt eine nicht abgeholte Antwort liegen: Ihr Aufrufer fragt nach einem Neustart des Kerns noch danach.
-    const wait = await db.as('host').one<{ s: number }>("SELECT core.fn_config_require('core', 'runtime', 'uncollected_after_s')::int AS s");
 
-    port = await server.listen(config.port, config.host);
+    const port = await server.listen(config.port);
     undo.push(() => server.close(0));
     if (app) undo.push(() => app.close(0));
     await app?.start();
     if (registry.problems.length) void alert('kern start', new KernError('definition', 'definition_problem'));
     log('kern_ready', { port, agents: registry.agents.size, tools: registry.tools.size, crons: keys.length, problems: registry.problems.length });
-    uncollected = makeUncollected({
-      db, tg, log, alert, specialists, notBefore: Date.now() + wait!.s * 1000,
-      text: async (key, lang) => (await db.as('host').one<{ t: string }>('SELECT core.fn_ui_text($1, $2) AS t', [key, lang]))?.t ?? '',
-    });
     await ingress?.start(unanswered);
 
     let ending: Promise<void> | null = null;
@@ -344,10 +315,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       await crons;
       // Ein Tipp oder Durchgang kann danach noch einen Lauf beginnen. Nach der Frist wird auch der abgebrochen.
       while (background.size && Date.now() < until + ABORT_WAIT_MS) {
-        if (Date.now() >= until) {
-          halt.abort(new KernError('run', 'stopped'));
-          await runner.stop(0);
-        }
+        if (Date.now() >= until) await runner.stop(0);
         await Promise.race([Promise.allSettled([...background]), new Promise((r) => { setTimeout(r, 50); })]);
       }
       await server.close();
@@ -359,11 +327,10 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
     }
 
     return {
-      url: `http://127.0.0.1:${port}`, config, registry, db, runner, parking, scheduler, lockLost,
+      url: `http://127.0.0.1:${port}`, config, registry, db, runner, parking, scheduler, tap, lockLost,
       stop: (o = {}) => (ending ??= shutDown(o.waitMs ?? STOP_WAIT_MS)),
       kill: () => (ending ??= (async () => {
         dead = stopping = true;
-        halt.abort(new KernError('run', 'stopped'));
         void scheduler.stop({ waitMs: 0 });
         void ingress?.stop(0);
         void runner.stop(0);

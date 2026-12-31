@@ -67,7 +67,7 @@ function Get-CaseExpected([object]$Case) {
     return $null
 }
 
-# Orchestrator-Routen-Name -> sanitisierter Tool-Function-Name, wie n8n ihn der LLM anbietet
+# Orchestrator-Routen-Name -> sanitisierter Tool-Function-Name, wie der Dienst ihn dem Modell anbietet
 # (Call 'agent.finance' -> Call_agent_finance_, mit Unterstrich am Ende). Quelle: scripts/CLAUDE.md *Mock-LLM*.
 function ConvertTo-RouteCall([string]$Route) { "Call_agent_${Route}_" }
 
@@ -283,7 +283,7 @@ foreach ($k in ($fixedAllow.Keys | Sort-Object)) {
 }
 
 # --- C6: numerische chat_id eines Agent-Falls ist ein bekannter Absender (TestSenderUids in dev/test_n8n_state.ps1) ---
-# n8n_test paart nur diese Personen; eine andere Zahl liefe als nicht erkannter Absender (Knock-Zweig) statt als gemeinte Person.
+# Set-TestSenderPairing paart nur diese Personen; eine andere Zahl liefe als nicht erkannter Absender (Knock-Zweig) statt als gemeinte Person.
 # Nicht numerische Werte (z. B. 'test_ac01') bedeuten bewusst den Owner. Faelle mit `kind` (Real-Ingress/Infra) haben eigene Treiber und eigene uids.
 . (Join-Path $RepoRoot 'scripts\dev\test_n8n_state.ps1')
 $knownSenders = @{ "$($script:TestOwnerTelegramUid)" = $true }

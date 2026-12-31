@@ -570,9 +570,8 @@ export interface TelegramOut {
 
 // ---- Lauf ---------------------------------------------------------------------------------------------------------
 export type RunKind = 'agent' | 'cron';
-export type RunState = 'running' | 'waiting' | 'done' | 'failed' | 'expired';
 export type StepKind = 'model' | 'tool' | 'card' | 'resume' | 'write_started' | 'write_finished' | 'error';
-// telegram = Antwort an den Chat senden; poll = Aufrufer holt sie über POST /runs/<id>/collect.
+// telegram = Antwort an den Chat senden; poll = nicht senden: Der Aufrufer bekommt sie zurück (Unter-Lauf, Tests).
 export type Deliver = 'telegram' | 'poll';
 
 // run_id vergibt der Aufrufer: Derselbe Auftrag mit derselben Kennung rechnet nur einmal. Fehlt sie, vergibt sie die Datenbank.
@@ -587,10 +586,6 @@ export type RunOutcome =
   | { status: 'refused'; error: string; output?: string }
   | { status: 'parked'; run_id: string; token: string }
   | { status: 'failed'; run_id: string; code: string };
-// Antwort, sobald die Lauf-Zeile steht. outcome null: den Lauf gab es schon. error: unknown_agent, run_id_conflict oder ein Fehlercode.
-export type Opened =
-  | { ok: true; run_id: string; outcome: Promise<RunOutcome> | null }
-  | { ok: false; error: string };
 
 // Was ein geparktes Werkzeug zum Weitermachen braucht (agent.runs.pending der untersten Ebene). Auch ein send-Werkzeug parkt als 'write':
 // Die Prüfregeln der Datenbank kennen nur diese Art.

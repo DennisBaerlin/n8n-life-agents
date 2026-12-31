@@ -95,8 +95,8 @@ function Enter-TestContainerLock {
 }
 
 # Sperre des Substrats (N8NTEST_CONTAINER) fuer scripts/dev/test_n8n_state.ps1: dort ruft sie jeder Helfer, mit dem ein Lauf das
-# Substrat zuerst veraendert (Mitschnitt leeren ueber Clear-ContainerLogFiles, Fall vorbereiten, Nachricht oder Cron ausloesen,
-# Gateway neu starten). HITL-Fortsetzung und Knopf-Nachricht folgen immer auf eine davon. Lesende Helfer nehmen keine.
+# Substrat zuerst veraendert (Mitschnitt leeren ueber Clear-ContainerLogFiles, offene Karten loeschen, Fall vorbereiten).
+# Nachricht und Knopf-Tipp folgen immer auf eine davon. Lesende Helfer nehmen keine.
 function Enter-TestSubstrateLock { Enter-TestContainerLock $(if ($env:N8NTEST_CONTAINER) { $env:N8NTEST_CONTAINER } else { 'lifeagents-n8ntest' }) }
 
 # Gibt eigene Sperren vor dem Prozessende frei (fuer Skripte, die im Prozess des Aufrufers laufen, z. B. run_free_gates).

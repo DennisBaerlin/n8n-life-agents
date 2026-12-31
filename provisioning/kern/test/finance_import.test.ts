@@ -9,12 +9,11 @@ import type { CallContext, CardSummary, Db, FileReply, HttpClient, JsonObject, M
 import { commitCard } from '../../../packages/finance/kern/lib/import_commit.ts';
 import type { ImportRow } from '../../../packages/finance/kern/lib/import_lines.ts';
 import { fetchHistoricPrice } from '../../../packages/finance/kern/lib/yahoo.ts';
-import { runCode } from './cron_bench.ts';
 import { OWNER, ownModel, REPO } from './helpers.ts';
 import { namedValues } from './shipped_names.ts';
 import type { NamedValues, Names } from './shipped_names.ts';
-import { builtNodes, evaluate, nodeOf, renderCard, toolBench } from './tool_bench.ts';
-import type { Items, Parked, ToolBench } from './tool_bench.ts';
+import { renderCard, toolBench } from './tool_bench.ts';
+import type { Parked, ToolBench } from './tool_bench.ts';
 
 // Yahoo: je Adresse eine Antwort; unbekannte Papiere finden nichts.
 let quotes: Record<string, string[]> = {};
@@ -49,16 +48,15 @@ const saved = async (fn: `finance.fn_${string}`, params: JsonObject): Promise<Js
   assert.equal(r.ok, true, JSON.stringify(r));
   return r;
 };
+type Items = Record<string, unknown>;
 // Rückgabe eines Knotens im gebauten Ablauf zu denselben Antworten der Datenbank. passed: Antworten, die er nur weiterreicht; der Sollwert sagt, wohin.
-const returned = (tool: string, node: string, items: Items, $json: JsonObject = {}, passed: Names = {}): Promise<JsonObject> => v.recorded(`${tool}: ${node}`, () => plain(Object.fromEntries(nodeOf(builtNodes('finance', `tool_${tool}`), node).parameters.assignments!.assignments
-  .map((a) => [a.name, /^(true|false|\d+)$/.test(a.value) ? JSON.parse(a.value) : evaluate(a.value, items, { $json })]))), passed);
+const returned = (tool: string, node: string, items: Items, $json: JsonObject = {}, passed: Names = {}): Promise<JsonObject> => v.recorded(`${tool}: ${node}`, passed);
 const rendered = (s: unknown) => plain(renderCard(s as CardSummary, 'finance'));
 // Diese Werkzeuge lesen Dokumente und Dateien: Kein Schritt hält mehr als den Ausgang.
 afterEach(async () => assert.deepEqual(await b.admin.many(`SELECT DISTINCT name, k FROM agent.run_steps, jsonb_object_keys(content) k WHERE kind = 'write_finished' AND k NOT IN ('ok', 'code')
   AND name IN ('finance:commit_import', 'finance:extract_finance_document', 'finance:import_setup')`), []));
 const written = ({ ctx }: Parked): JsonObject => b.written(ctx.runId)[0]!;
-const cancelText = async (tool: string, action: string) => assert.ok((await v.recorded(`${tool}: Sätze der Aktion`, () =>
-  nodeOf(builtNodes('finance', `tool_${tool}`), 'Return cancelled').parameters.assignments!.assignments.flatMap((a) => [...a.value.matchAll(/The same confirmation card for (.+?) was already/g)].map((x) => x[1]!)))).includes(action), action);
+const cancelText = async (tool: string, action: string) => assert.ok((await v.recorded<string>(`${tool}: Sätze der Aktion`)).includes(action), action);
 
 // ---- Mappe --------------------------------------------------------------------------------------------------------
 const SECRET = 'nur-im-dokument-77';
@@ -85,7 +83,7 @@ async function stage(rows: JsonObject[], valid = rows.length): Promise<string> {
   assert.equal(r.valid, valid, JSON.stringify(r.errors));
   return named(r.batch_id as string);
 }
-const shippedCommit = (what: string, batch_id: string) => v.recorded(`Karte von commit_import: ${what}`, () => b.shipped('commit_import', { batch_id })('Build Approval Summary', 'summary'));
+const shippedCommit = (what: string, batch_id: string) => v.recorded(`Karte von commit_import: ${what}`);
 
 test('commit_import: je Art eine Zeile, Karte Zeile für Zeile wie in n8n; Kurs-Symbol vor der Karte, alles gespeichert mit einem Ja', async () => {
   const giro = await saved('finance.fn_create_account', { name: 'Giro alt', account_type: 'cash', currency: 'EUR', opening_balance: 1000 });
@@ -172,12 +170,7 @@ async function sweep(rows: ImportRow[]): Promise<void> {
     return starts.map((from, i) => lines.slice(from, starts[i + 1]).filter((l) => !(l.omit_empty && !('value' in l))).map(({ omit_empty: _, ...l }) => l));
   };
   // Fast jede Zeile kommt hundertfach vor: Der Sollwert führt sie einmal auf, dazu je Variante ihre Nummern.
-  const want = await v.recorded('Karte zu jeder Variante', async () => {
-    const summary = await b.shipped('commit_import', { batch_id: 'x' }, OWNER, { 'Load batch summary': { rows: variants as unknown as JsonObject[] } })('Build Approval Summary', 'summary') as CardSummary;
-    const known = new Map<string, number>();
-    const numbers = entries(summary).map((entry) => entry.map((l) => { const key = JSON.stringify(l); if (!known.has(key)) known.set(key, known.size); return known.get(key)!; }));
-    return { lines: [...known.keys()].map((key) => JSON.parse(key) as JsonObject), entries: numbers };
-  });
+  const want = await v.recorded<{ lines: JsonObject[]; entries: number[][] }>('Karte zu jeder Variante');
   const [own, theirs] = [entries(commitCard(variants)), want.entries.map((entry) => entry.map((n) => want.lines[n]!))];
   assert.equal(theirs.length, own.length);
   assert.ok(variants.length > 500 && own.length === variants.length);
@@ -187,11 +180,7 @@ async function sweep(rows: ImportRow[]): Promise<void> {
 test('commit_import: nicht bereit, Probelauf gescheitert, nach dem Ja abgelehnt und Nein wie in n8n; die Mappe bleibt', async () => {
   const refused = async (batch_id: string, node: string) => {
     const got = plain(await b.result('commit_import', { batch_id }));
-    const want = await v.recorded(`commit_import: ${node}`, async () => {
-      const field = b.shipped('commit_import', { batch_id });
-      const names = nodeOf(builtNodes('finance', 'tool_commit_import'), node).parameters.assignments!.assignments.map((a) => a.name).filter((n) => !['ok', 'card_sent'].includes(n));
-      return Object.fromEntries(await Promise.all(names.map(async (n) => [n, await field(node, n)]))) as JsonObject;
-    });
+    const want = await v.recorded(`commit_import: ${node}`);
     assert.deepEqual(got, { ok: false, card_sent: false, ...want } as JsonObject);
     return got;
   };
@@ -215,7 +204,6 @@ test('commit_import: nicht bereit, Probelauf gescheitert, nach dem Ja abgelehnt 
 
 // ---- Dokument -----------------------------------------------------------------------------------------------------
 const DOC = 'extract_finance_document';
-const nodes = () => builtNodes('finance', `tool_${DOC}`);
 const PDF = Buffer.from('%PDF-1.4\n');
 type Answer = string | JsonObject | JsonObject[] | Error;
 async function reader(...answers: Answer[]): Promise<{ ctx: CallContext; requests: ModelRequest[] }> {
@@ -229,8 +217,7 @@ async function reader(...answers: Answer[]): Promise<{ ctx: CallContext; request
   } } });
   return { ctx, requests };
 }
-const shaped = (node: string, answer: Answer, file_ids: string[]): Promise<JsonObject> => v.recorded(`${node}: ${JSON.stringify(answer).slice(0, 60)}`, () =>
-  plain(runCode(nodes(), node, [{ content: [{ type: 'text', text: typeof answer === 'string' ? answer : JSON.stringify(answer) }], stop_reason: 'end_turn' }], { 'Collect files': { file_ids } })[0]));
+const shaped = (node: string, answer: Answer, file_ids: string[]): Promise<JsonObject> => v.recorded(`${node}: ${JSON.stringify(answer).slice(0, 60)}`);
 const LAND: JsonObject = { entity_type: 'real_estate', name: 'Wiese', current_value: 4000 };
 const BAD: JsonObject = { entity_type: 'real_estate', name: '' };
 const TAX_ANSWER: JsonObject = {
@@ -267,11 +254,7 @@ test('extract_finance_document: dieselben Anfragen ans Modell und dieselbe Form 
     { ok: false, code: '', error: 'Extraction failed (overloaded) - ask the user for a sharper photo, fewer files at once, or to dictate the data instead.' });
 });
 async function sameRequest(node: string, input: JsonObject, r: ModelRequest, model: string): Promise<void> {
-  const want = await v.recorded(`${node}: Anfrage ans Modell zu ${JSON.stringify(input)}`, () => {
-    const files = Array.from({ length: input.more_file_ids ? 3 : 1 }, () => ({ mime: 'application/pdf', b64: PDF.toString('base64') }));
-    const { jsonBody } = nodeOf(nodes(), node).parameters as { jsonBody?: string };
-    return JSON.parse(String(evaluate(jsonBody!, { Start: input, 'Load model config': { model: { vision_extract: 'claude-sonnet-latest' } }, 'Fetch telegram file': files }))) as JsonObject;
-  });
+  const want = await v.recorded(`${node}: Anfrage ans Modell zu ${JSON.stringify(input)}`);
   assert.deepEqual({ model: r.model, max_tokens: r.maxTokens, system: r.system, messages: r.messages, output_config: { effort: r.effort, ...(r.outputSchema ? { format: { type: 'json_schema', schema: r.outputSchema } } : {}) } }, { ...want, model });
   assert.deepEqual([r.usageName, r.noThinking], [b.tool(DOC).workflow, true]);
 }
@@ -328,8 +311,9 @@ test('extract_finance_document: Steuerbescheid mit eigenem Schema und eigener Ka
   const income = TAX_ANSWER.income_tax as JsonObject;
   const given = async (answer: Answer) => ({ 'Shape tax assessment': await shaped('Shape tax assessment', answer, ['a1']) });  for (const [ask, answer, code] of [[input, { ...TAX_ANSWER, income_tax: { ...income, result_amount: 1224 } }, 'numbers_mismatch'], [{ file_id: 'a1' }, { ...TAX_ANSWER, assessment_date: 'unlesbar' }, 'incomplete']] as const) {
     const got = await b.result(DOC, ask, (await reader(...('account_name' in ask ? [answer] : [[{ entity_type: 'tax_assessment' }], answer]))).ctx);
-    const shape = await given(answer);
-    assert.deepEqual([got.ok, got.card_sent, got.code, got.error], [false, false, code, await v.recorded(`${DOC}: Dry run rejected, ${code}`, () => b.shipped(DOC, ask, OWNER, shape)('Dry run rejected', 'error'))]);
+    // Zählt nur die Nummer weiter: Gleich beginnende Antworten stehen in der Datei als (2), (3) …
+    await given(answer);
+    assert.deepEqual([got.ok, got.card_sent, got.code, got.error], [false, false, code, await v.recorded(`${DOC}: Dry run rejected, ${code}`)]);
   }
 
   const pre: JsonObject = { ...TAX_ANSWER, income_tax: { present: false }, prepayment: { present: true, dates: [{ date: ago(-40), parts: [300, 30], total: 330 }], ongoing: { from_date: ago(-400), parts: [250], total: null }, direct_debit: 'yes' } };
@@ -342,7 +326,7 @@ test('extract_finance_document: Steuerbescheid mit eigenem Schema und eigener Ka
     const shape = await given(answer);
     // Fristen und Raten rechnet die Datenbank am Kalender; der Ablauf setzt ihre Zeilen unverändert auf die Karte.
     const { r: trial } = (await b.admin.one<{ r: JsonObject }>("SELECT core.fn_dry_run('finance.fn_import_tax_assessment(jsonb)'::regprocedure, $1::jsonb) AS r", [JSON.stringify({ ...shape['Shape tax assessment'], ...ask, chat_id: String(OWNER) })]))!;
-    assert.deepEqual(rendered(parked.request.summary), rendered(await v.recorded(`${DOC}: Karte, ${title}`, () => b.shipped(DOC, ask, OWNER, shape)('Build Approval Summary', 'summary'), { Kartenzeilen: trial.card_lines })));
+    assert.deepEqual(rendered(parked.request.summary), rendered(await v.recorded(`${DOC}: Karte, ${title}`, { Kartenzeilen: trial.card_lines })));
     assert.deepEqual([parked.request.summary.title, parked.request.summary.approve_key, parked.request.tier], [title, 'finance.hitl.btn_take_over', await b.shippedTier(DOC)]);
     await sameRequest('Read tax assessment', ask, requests.at(-1)!, model);
     const action = String((plain(await b.cancelled(parked, 'declined'))).message);
@@ -366,12 +350,6 @@ test('fetchHistoricPrice: derselbe Schlusskurs wie der gebaute Ablauf; fremde W�
   const series = (currency: string, ...days: [number, number | null][]): JsonObject => closes(currency, days.map(([d, c]) => [at(d), c]));
   quotes = { DE00TESTSPIN: ['S.X', 'S.L', 'S.DE'], GB00TESTPNC1: ['P.L'], DE00TESTNULL: ['N.DE'], DE00TESTLEER: ['L.DE'] };
   charts = { 'S.X': series('USD', [120, 9]), 'S.L': { meta: { currency: 'EUR' } }, 'S.DE': series('EUR', [123, 24], [121, 25], [120, null], [118, 99]), 'P.L': series('GBp', [120, 250]), 'N.DE': series('EUR', [120, 0]), 'L.DE': {} };
-  const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<{ json: JsonObject }[]>;
-  const shipped = async (q: JsonObject): Promise<[price: unknown, urls: string[]]> => {
-    const code = new AsyncFunction('$', nodeOf(builtNodes('finance', 'sub_fetch_historic_price'), 'Fetch close').parameters.jsCode!);
-    const [found] = await code.call({ helpers: { httpRequest: async ({ url }: { url: string }) => (await http.request({ url, timeoutMs: 1 })).json() } }, () => ({ item: { json: q } }));
-    return [found!.json.price, asked.splice(0)];
-  };
   const reach = { http, signal: new AbortController().signal };
   const prices: unknown[] = [];
   for (const q of [{ isin: 'DE00TESTSPIN', date: day, currency: 'EUR' }, { isin: 'gb00testpnc1', date: `${day}T00:00:00`, currency: 'GBP' }, { isin: 'DE00TESTSPIN', date: day, currency: 'CHF' }, { isin: 'DE00TESTNULL', date: day, currency: 'EUR' },
@@ -379,7 +357,7 @@ test('fetchHistoricPrice: derselbe Schlusskurs wie der gebaute Ablauf; fremde W�
     asked.length = 0;
     const got = await fetchHistoricPrice(reach, q);
     const urls = asked.splice(0);
-    assert.deepEqual([got, urls], await v.recorded(`Schlusskurs und Adressen zu ${JSON.stringify(q)}`, () => shipped(q)), JSON.stringify(q));
+    assert.deepEqual([got, urls], await v.recorded(`Schlusskurs und Adressen zu ${JSON.stringify(q)}`), JSON.stringify(q));
     prices.push(got);
   }
   assert.deepEqual(prices, [25, 2.5, null, null, null, null, null]);
@@ -445,13 +423,11 @@ test('import_setup: jeder Schritt gibt zurück, was die Datenbank ableitet; nur 
   await saved('finance.fn_create_account', { name: 'Go Muster', account_type: 'p2p', bank: 'Bondora', currency: 'EUR', opening_balance: 105 });
   assert.equal((await begin(printed)).phase, 'reanchor');
   const ctx = () => b.context(OWNER, { files: { fetch: async (): Promise<FileReply> => ({ ok: true, mime: 'text/csv', bytes: Buffer.from(printed.map((r) => r.map((c) => `"${c}"`).join(',')).join('\n')) }) } });
-  const peek = await b.admin.fn('finance.fn_setup_next', { chat_id: String(OWNER), table: { rows: printed } });
-  const given = { 'Peek next': { r: peek }, 'Read table': { rows: printed } };
   assert.equal((await run({}, printed)).got.phase, 'reanchor');
   for (const [name, day] of [['Vortag', new Date(+from - 86_400_000)], ['Monatsanfang', from], ['Monatsende', to]] as const) NAMES[name] = day.toISOString().slice(0, 10);
-  const no = plain(await b.cancelled(await v.sameCard('Startpunkt', TOOL, { action: 'reanchor' }, await ctx(), given), 'declined'));
+  const no = plain(await b.cancelled(await v.sameCard('Startpunkt', TOOL, { action: 'reanchor' }, await ctx()), 'declined'));
   assert.equal(no.cancelled, true);
-  const parked = await v.sameCard('Startpunkt', TOOL, { action: 'reanchor' }, await ctx(), given);
+  const parked = await v.sameCard('Startpunkt', TOOL, { action: 'reanchor' }, await ctx());
   const set = plain(await b.commit(parked));
   const moved = written(parked);
   assert.deepEqual(set, await returned(TOOL, 'Return', { Advance: null, 'Reanchor (atomic)': { r: moved } }, {}, fields(moved)));

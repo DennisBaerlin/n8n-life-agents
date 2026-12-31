@@ -2,14 +2,16 @@
 // kill() trennt den Kern an der genannten Stelle von allem ab; danach startet auf derselben Datenbank ein neuer. Die letzten beiden Tests
 // belegen dasselbe mit echten Prozessen und Signalen.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import pg from 'pg';
 import { after, afterEach, before, test } from 'node:test';
 import { finishTurn } from '../src/ingress/deliver.ts';
 import type { KernUnderTest } from '../src/main.ts';
 import type { Db, FnName, JsonObject, Queryable } from '../src/types.ts';
-import { OWNER, PARTNER, breakWrite, call, commandIngress, dbConfig, faultyDb, freshDb, household, kern, lastCard, launchKern, messageUpdate, mocks, stopKerns, tap, tapUpdate, text, until } from './helpers.ts';
-import type { Mocks } from './helpers.ts';
+import { FIXTURE_PACKAGES, OWNER, PARTNER, begin, breakWrite, call, commandIngress, dbConfig, faultyDb, freshDb, household, kern, lastCard, launchKern, messageUpdate, mocks, stopKerns, tap, tapUpdate, text, until } from './helpers.ts';
+import type { KernProcess, Mocks } from './helpers.ts';
 
 const say = (title: string): string => `Notiz ${title}`;
 const note = (title: string): JsonObject => ({ tool: 'tool_note_info', args: { title } });
@@ -19,9 +21,9 @@ const SCENARIOS: JsonObject[] = [
   scenario('Absturzvorher'), scenario('Absturznachher'),
   scenario('Zweikarten', { calls: [note('Zweikarten eins'), note('Zweikarten zwei')] }),
   scenario('Stoppfrist', { delay_ms: 2_500 }),
-  scenario('Neuerprozess', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Neuerprozess')], final_router: 'Antwort nach dem neuen Prozess.' }),
-  scenario('Harterabbruch', { delay_ms: 2_500 }),
-  scenario('Ohneweckruf'),
+  scenario('Neuerprozess', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Neuerprozess')], final_router: 'FRAME' }),
+  scenario('Harterabbruch', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Harterabbruch')], final_router: 'Antwort zu Harterabbruch.', delay_ms: 2_500 }),
+  scenario('Ohneweckruf', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Ohneweckruf')], final_router: 'Antwort zu Ohneweckruf.' }),
   scenario('Kartebleibt', { calls: [{ tool: 'Call_agent_demo_agent', args: {} }, note('Kartebleibt')], final_router: 'Antwort zu Kartebleibt.' }),
   ...['Abgelegt', 'Beansprucht', 'Begonnen', 'Ungesendet', 'Unvermerkt'].map((title) => scenario(title, { calls: [] })), scenario('Erste', { calls: [], delay_ms: 1_500 }), scenario('Zweite', { calls: [] }),
 ];
@@ -46,12 +48,23 @@ const cardFor = (title: string) => until(() => { const c = lastCard(m.tgCalls(),
 const pendingState = async () => (await admin.one<{ s: string | null }>('SELECT agent.fn_get_hitl_pending_state($1) AS s', [OWNER]))!.s;
 const counts = () => MESSAGES.map((key) => sent(text(key)));
 
-async function parked(k: Pick<KernUnderTest, 'url'>, title: string, agent = 'demo_agent'): Promise<string> {
-  const run_id = randomUUID();
-  const r = await call(k, 'POST', '/runs', { run_id, agent, task: say(title), chat_id: String(OWNER), deliver: 'telegram' });
-  assert.deepEqual([r.status, r.body], [202, { ok: true, run_id }]);
+async function parked(k: KernUnderTest, title: string, agent = 'demo_agent'): Promise<string> {
+  const run_id = await begin(k, admin, { agent, task: say(title), chat: OWNER });
   await until(async () => (await run(run_id)).state === 'waiting', `${title} wartet auf die Karte`);
   return run_id;
+}
+// In den eigenen Prozess führt nur der Eingang: Nachricht und Tipp kommen von Telegram, die Nachricht geht über den Verteiler. Der gehört zum
+// Paket core, darum steht hier dessen Manifest neben den Test-Paketen.
+const withRouter = mkdtempSync(join(tmpdir(), 'kern-restart-'));
+for (const name of ['demo', 'demo_svc', 'core']) mkdirSync(join(withRouter, name));
+// Verweise statt Kopien: Die Dateien nennen den Dienst mit einem Weg relativ zu ihrem Ort.
+for (const name of ['demo', 'demo_svc']) for (const part of readdirSync(join(FIXTURE_PACKAGES, name))) symlinkSync(join(FIXTURE_PACKAGES, name, part), join(withRouter, name, part));
+writeFileSync(join(withRouter, 'core', 'manifest.json'), '{"name":"core","provides":{"agents":[{"name":"orchestrator"}]}}');
+const ownProcess = (): Promise<KernProcess> => launchKern({ db, packagesDir: withRouter, mocks: m }, { KERN_INGRESS: 'on' });
+async function parkedByMessage(id: number, title: string): Promise<string> {
+  await m.tgPush(messageUpdate(id, OWNER, say(title)));
+  const row = await until(() => admin.one<{ run_id: string }>("SELECT run_id FROM agent.runs WHERE parent_run_id IS NULL AND state = 'waiting' AND task LIKE $1", [`%${say(title)}%`]), `${title} wartet auf die Karte`);
+  return row.run_id;
 }
 
 // Startet neu und prüft, dass genau eine Meldung ankam, und zwar die erwartete.
@@ -139,40 +152,41 @@ test('E13 Stopp ohne Frist, während der Lauf nach dem Speichern noch rechnet: d
 
 test('Eigener Prozess, SIGTERM bei offener Karte: Der nächste Prozess setzt den Lauf genau einmal fort und schreibt genau einmal', async (t) => {
   const seen = counts();
-  const first = await launchKern({ db, mocks: m });
+  const first = await ownProcess();
   t.after(() => { first.child.kill('SIGKILL'); });
   await first.ready();
-  const runId = await parked(first, 'Neuerprozess', 'demo_router');
+  const runId = await parkedByMessage(8001, 'Neuerprozess');
   const card = await cardFor('Neuerprozess');
   first.child.kill('SIGTERM');
   assert.equal(await first.code, 0);
   await assert.rejects(fetch(`${first.url}/health`), 'der erste Prozess ist weg');
   assert.equal((await run(runId)).state, 'waiting');
 
-  const second = await launchKern({ db, mocks: m });
+  const second = await ownProcess();
   t.after(() => { second.child.kill('SIGKILL'); });
   await second.ready();
   assert.equal(await rows('Neuerprozess'), 0);
-  await Promise.all([1, 2, 3].map(() => tap(second, OWNER, `hitl:${card.token}:a`)));
+  await Promise.all([8002, 8003, 8004].map((id) => m.tgPush(tapUpdate(id, OWNER, `hitl:${card.token}:a`))));
   await until(async () => (await run(runId)).state === 'done', 'der Verteiler wird fertig');
-  await until(() => sent('Antwort nach dem neuen Prozess.') === 1, 'Antwort im Chat');
-  await tap(second, OWNER, `hitl:${card.token}:a`);
+  await until(() => sent('Antwort zu Neuerprozess.') === 1, 'Antwort im Chat');
+  await m.tgPush(tapUpdate(8005, OWNER, `hitl:${card.token}:a`));
+  await handled(8005);
   second.child.kill('SIGTERM');
   assert.equal(await second.code, 0);
   assert.equal(await rows('Neuerprozess'), 1);
   assert.deepEqual(await admin.many(`SELECT s.kind, count(*)::int AS n FROM agent.run_steps s JOIN agent.runs r USING (run_id) WHERE r.parent_run_id = $1 AND s.kind IN ('resume', 'write_started', 'write_finished') GROUP BY s.kind ORDER BY s.kind`, [runId]),
     [{ kind: 'resume', n: 1 }, { kind: 'write_finished', n: 1 }, { kind: 'write_started', n: 1 }]);
-  assert.equal(sent('Antwort nach dem neuen Prozess.'), 1);
+  assert.equal(sent('Antwort zu Neuerprozess.'), 1);
   assert.deepEqual(counts(), seen, 'kein Lauf galt als unterbrochen');
 });
 
 test('Eigener Prozess, SIGKILL nach dem Speichern: Der nächste Prozess beendet den hängenden Lauf und sagt es einmal', async (t) => {
   const seen = counts();
-  const first = await launchKern({ db, mocks: m });
+  const first = await ownProcess();
   t.after(() => { first.child.kill('SIGKILL'); });
   await first.ready();
-  const runId = await parked(first, 'Harterabbruch');
-  await tap(first, OWNER, `hitl:${(await cardFor('Harterabbruch')).token}:a`);
+  const runId = await parkedByMessage(8011, 'Harterabbruch');
+  await m.tgPush(tapUpdate(8012, OWNER, `hitl:${(await cardFor('Harterabbruch')).token}:a`));
   await until(async () => (await rows('Harterabbruch')) === 1, 'gespeichert');
   first.child.kill('SIGKILL');
   assert.equal(await first.code, null, 'durch das Signal beendet');
@@ -183,10 +197,10 @@ test('Eigener Prozess, SIGKILL nach dem Speichern: Der nächste Prozess beendet 
 });
 
 test('Eigener Prozess ohne Weckruf: sein Minuten-Takt findet die vermerkte Wahl und macht weiter', async (t) => {
-  const first = await launchKern({ db, mocks: m });
+  const first = await ownProcess();
   t.after(() => { first.child.kill('SIGKILL'); });
   await first.ready();
-  const runId = await parked(first, 'Ohneweckruf');
+  const runId = await parkedByMessage(8021, 'Ohneweckruf');
   const { token } = await cardFor('Ohneweckruf');
   assert.equal((await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${token}:a`, chat_id: String(OWNER), chat_type: 'private' })).ok, true);
   await until(async () => (await run(runId)).state === 'done', 'der Takt macht weiter', 25_000);
@@ -196,7 +210,7 @@ test('Eigener Prozess ohne Weckruf: sein Minuten-Takt findet die vermerkte Wahl 
 });
 
 test('Eigener Prozess verliert die Sperre an einen anderen: er endet mit 1', async (t) => {
-  const first = await launchKern({ db, mocks: m });
+  const first = await ownProcess();
   t.after(() => { first.child.kill('SIGKILL'); });
   await first.ready();
   const { host, port, user, database } = dbConfig(db);

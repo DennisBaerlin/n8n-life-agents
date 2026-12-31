@@ -16,10 +16,10 @@
 # laeuft, sagt darueber nichts: Nach einem gescheiterten Update ist das schon das neue.
 # Der Merkzettel (upgrade.pending) haelt den Zustand ueber Abbrueche: existiert er, setzt jeder Wiederholungslauf
 # die Sicherung voraus (fehlt sie, wird sie gezogen, solange noch nichts getauscht ist: SWAPPING).
-# Rueckweg bewusst manuell (upgrade_rollback_hint -> `lifeagents rollback` mit Rueckfrage): ein automatisches Zurueckspielen
+# Rueckweg bewusst manuell (`lifeagents rollback` mit Rueckfrage): ein automatisches Zurueckspielen
 # auf eine halb migrierte DB waere riskanter als ein Mensch im Loop.
 # Ein normales Update ohne Versionswechsel beruehrt nichts davon (kein Stopp, keine Sicherung).
-# Reads globals: PG_VERSION, N8N_DB_NAME, N8N_PORT, N8N_OWNER_ENV_FILE, LA_PG_IMAGE, LA_MASTER_IMAGE.
+# Reads globals: PG_VERSION, N8N_DB_NAME, N8N_OWNER_ENV_FILE, LA_PG_IMAGE, LA_MASTER_IMAGE.
 
 UPGRADE_STATE_DIR="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"
 UPGRADE_MARKER="${UPGRADE_STATE_DIR}/upgrade.pending"
@@ -398,7 +398,7 @@ upgrade_finish() {
 }
 
 # _upg_compose_can_rollback <merkzettel> — kann `lifeagents rollback` aus diesem Merkzettel zurueck? Vorheriges
-#   master-Image eingetragen und irgendeine Versionsangabe (auch 'dev'). Die eine Regel fuer Rueckweg und Hinweis.
+#   master-Image eingetragen und irgendeine Versionsangabe (auch 'dev'). Die eine Regel fuer Rueckweg und Meldungen.
 _upg_compose_can_rollback() {
   [ -n "$(read_env_value "$1" FROM_MASTER_IMAGE 2>/dev/null || true)" ] \
     && [[ "$(read_env_value "$1" FROM_RELEASE 2>/dev/null || true)" =~ ^[A-Za-z0-9._-]{1,64}$ ]]
@@ -454,49 +454,4 @@ upgrade_open_text() {
   fi
   printf 'Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt %s, deine Daten sind aber schon zum Teil auf %s umgebaut. Gibt es %s oder eine neuere Version schon, gib gleich ein: „%s update“. Sonst warte, bis eine erscheint. %s' \
     "$have" "$to" "$to" "$cli" "$back"
-}
-
-# upgrade_rollback_hint — der manuelle Rueckweg (nur wenn der Assistent nach dem Update nicht bereit wird): der Befehl
-# `lifeagents rollback` ueber docker exec -it (vorheriges master-Image + compose.yml aus dem Merkzettel), versprochen nur,
-# wenn er laufen kann (Tests: tests/mock_runtime/cases.sh RH).
-upgrade_rollback_hint() {
-  local backup from_rel txt logs; logs="$(svc_logs_hint lifeagents-kern)"
-  backup="$(read_env_value "$UPGRADE_MARKER" BACKUP 2>/dev/null || true)"
-  from_rel="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE 2>/dev/null || true)"
-  # Releases vor RELEASE_HISTORY_START: im Repo gibt es ihr Tag nicht mehr. Dann keine Rueckweg-Kommandos drucken — alte
-  # Daten ohne den alten Programmstand passten zu keinem Programm.
-  if _release_is_gone "$from_rel"; then
-    txt="
-  KEIN RÜCKWEG über das öffentliche Repo: der vorherige Stand ${from_rel} stammt aus der Zeit vor ${RELEASE_HISTORY_START} und ist dort
-  nicht mehr ladbar. Die Daten NICHT zurückspielen. Die Sicherung von vor dem Update liegt unverändert unter
-  ${backup:-?}; die Diagnose (${logs}) bitte an den Entwickler geben.
-"
-    printf '%s\n' "$txt" >&2
-    if [ "$(ui_fd)" = 3 ]; then { printf '%s\n' "$txt" >&3; } 2>/dev/null || true; fi
-    return 0
-  fi
-  if [ -z "$backup" ]; then
-    txt='
-  Es gibt keine Sicherung von vor dem Update (die Erstinstallation war nie abgeschlossen) — ein Rückweg ist nicht möglich.
-'
-  elif _upg_compose_can_rollback "$UPGRADE_MARKER"; then
-    txt="
-  Zurück zur vorigen Version — nur nötig, wenn dein Assistent nach dem Update dauerhaft nicht startet.
-  Gib im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein:
-
-    $(rt_master_cli_hint tty) rollback
-
-  Der Befehl fragt vorher nach. Er holt die Daten von vor dem Update zurück (Sicherung ${backup}) und startet wieder den
-  vorherigen Stand (${from_rel}); alles, was seitdem gespeichert wurde, geht dabei verloren.
-  Was los war, zeigt: ${logs}
-"
-  else
-    txt="
-  Ein Rückweg per Befehl geht hier nicht: der Merkzettel nennt kein vorheriges Programm-Paket oder keine Version.
-  Die Daten von vor dem Update liegen unverändert unter ${backup}. Was los war, zeigt: ${logs}
-"
-  fi
-  # Ins Protokoll (stderr) UND — im ruhigen TUI-Modus — aufs Terminal (fd3): dort sieht der Owner sonst nur die ✗-Zeile.
-  printf '%s\n' "$txt" >&2
-  if [ "$(ui_fd)" = 3 ]; then { printf '%s\n' "$txt" >&3; } 2>/dev/null || true; fi
 }

@@ -12,7 +12,7 @@ import { KernError } from '../src/types.ts';
 import type { Db, InlineButton, Json, JsonObject, RunOutcome, RunRequest, SendOptions } from '../src/types.ts';
 import { textAccess } from '../src/card_text.ts';
 import { breakWrite, CHILD, collectLog, faultyDb, freshDb, household, OWNER, PARTNER, runSql, seedRegistries, STRANGER, text, until } from './helpers.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const { db, admin, drop } = await freshDb();
 after(drop);
@@ -366,11 +366,8 @@ test('Scheitert das Zurücklegen einer gemerkten Nachricht, ist auch ihr Lösche
 // ---- Plan und Einrichtung: Aufträge wie im gebauten Ablauf --------------------------------------------------------
 const values = coreValues('ingress_callbacks');
 after(() => { values.check(); });
-const main = once(() => builtNodes('core', 'agent.orchestrator.main_route'));
-const ruleOf = (node: string): string => nodeOf(main(), node).parameters.conditions!.conditions[0]!.leftValue;
 const shippedTask = (node: string, data: string, lang: string, result: JsonObject = {}) =>
-  values.recorded(`${node}, ${data.replace(/\d+/g, 'n')}, ${lang}: ${JSON.stringify(result)}`, () => evaluate(nodeOf(main(), node).parameters.workflowInputs!.value!.task!,
-    { 'Trigger normalize': { callback_query: { data } }, 'Dispatch callback': { result }, 'Resolve callback sender': { lang } }) as string);
+  values.recorded<string>(`${node}, ${data.replace(/\d+/g, 'n')}, ${lang}: ${JSON.stringify(result)}`);
 const turnOf = (r: { requests: RunRequest[]; c: Claimed }, more: JsonObject): JsonObject => {
   const { run_at, ...turn } = r.requests[0]!.turn!;
   assert.match(run_at, /\d/);
@@ -409,7 +406,7 @@ test('Eintrag der Liste „Offen“: Seine Frage steht wieder im Chat, ohne Lauf
   const result = { ok: true, then: 'next' };
   await handler(result);
   const r = await tap(OWNER, 'open:price_up:1');
-  assert.equal(await values.recorded('Frage nach open:', () => evaluate(ruleOf('Prompt route?'), { 'Trigger normalize': { callback_query: { data: 'open:price_up:1' } }, 'Dispatch callback': { result } }) as boolean), true);
+  assert.equal(await values.recorded('Frage nach open:'), true);
   assert.deepEqual([r.seen.map((s) => s.slice(0, 3)), r.requests.length], [[['ack', ''], ['mark', CHOSEN], ['send', OWNER, 'Wartende Frage']], 0]);
 
   const buttons = [1, 2, 3, 4].map((n) => [{ text: `Zeigen ${n}`, data: `open:x:${n}` }]);
@@ -423,7 +420,7 @@ test('Plan-Knopf, während eine Frage des Beraters wartet: Sie kommt gleich, ohn
     await question('queued', 'Wartende Frage');
     await handler({ ok: true, then });
     const r = await tap(OWNER, 'plan:finance');
-    const comes = await values.recorded(`Frage nach plan:, then ${then}`, () => evaluate(ruleOf('Prompt route?'), { 'Trigger normalize': { callback_query: { data: 'plan:finance' } }, 'Dispatch callback': { result: { ok: true, then } } }) as boolean);
+    const comes = await values.recorded(`Frage nach plan:, then ${then}`);
     assert.deepEqual([comes, r.seen.map((s) => s.slice(0, 3)), r.requests.length], [then === 'next', [['ack', ''], ['mark', CHOSEN], ...(comes ? [['send', OWNER, 'Wartende Frage']] : [])], 0], then);
   }
 });
@@ -448,7 +445,7 @@ test('Der Tipp setzt den Plan in Kraft: Ohne weitere Frage folgen gleich die ver
       assert.match(String(runStartedAt), /^\d{4}-/);
       r.seen.splice(-1, 1, [name, rest]);
     }
-    const want = await values.recorded(`Einträge nach ${JSON.stringify(ret)}, Frage ${sent ? 'kam' : 'kam nicht'}`, () => evaluate(ruleOf('Prompt rollout?'), { 'Dispatch callback': { result }, 'Prompt card': { sent } }) as boolean);
+    const want = await values.recorded(`Einträge nach ${JSON.stringify(ret)}, Frage ${sent ? 'kam' : 'kam nicht'}`);
     assert.deepEqual([sent, r.seen.at(-1)], [waiting && ret.then === 'next', want ? steps : r.seen[sent ? 2 : 1]], JSON.stringify([ret, waiting]));
   }
 });
@@ -464,10 +461,7 @@ test('Plan teilen: ohne Modell, das Ergebnis kommt als Nachricht', async () => {
     const want = fill(text(key), { n: String(share?.sent) });
     assert.deepEqual(r.seen, [['ack', text('core.plan_share.toast_working')], ['mark', CHOSEN], ['sharePlan', { domain: 'finance', version: 3, chatId: String(OWNER) }], ['send', OWNER, want]]);
     // Der Schlüssel als Text: Welcher Satz kommt, sagt der gebaute Ablauf, nicht sein Wortlaut.
-    assert.equal(await values.recorded(`Teilen ${JSON.stringify(share)}`, () => {
-      const { text: line } = nodeOf(main(), 'Notify share result').parameters as unknown as { text: string };
-      return String(evaluate(line, { 'Run share plan': share ?? {}, 'Resolve callback sender': { t: { [key]: key } }, 'Trigger normalize': {} })).replace(/\\([_*`[])/g, '$1');
-    }), key);
+    assert.equal(await values.recorded(`Teilen ${JSON.stringify(share)}`), key);
     assert.equal(r.requests.length, 0);
   }
 });
@@ -556,15 +550,11 @@ test('Antwort auf eine Frage: fester Auftrag mit Sprach-Satz, auch nach einer Ab
 
 test('Als Text zeigen: Der Sender bekommt Liste und Chat; kommt nichts an, sagt es der Satz des gebauten Ablaufs', async () => {
   await handler({ ok: true, route: 'list', package: 'finance', list: 'accounts' });
-  const KEYS = ['core.list.text_refused', 'core.list.text_empty', 'core.list.text_unavailable'];
   const say = (key: string): Seen[] => [['send', PARTNER, text(key)]];
   for (const got of [{ ok: true, sent: true, count: 3 }, { ok: true, sent: false, count: 0 }, { ok: true, sent: false, count: 0, reason: 'send_failed' }, { ok: true, sent: false, count: 2 }, { ok: false, sent: false }, null]) {
     const asked: unknown[] = [];
     const r = await tap(PARTNER, 'list:finance:accounts', { routes: makeRoutes({ list: async (p) => { asked.push(p); if (!got) throw new KernError('telegram', 'tg_broken'); return got; } }) });
-    const shipped = await values.recorded(`Liste als Text ${JSON.stringify(got)}`, () => {
-      const { text: line } = nodeOf(main(), 'Notify list text failed').parameters as unknown as { text: string };
-      return String(evaluate(line, { 'Resolve callback sender': { t: Object.fromEntries(KEYS.map((k) => [k, k])) } }, { $json: got ?? { error: 'x' } }));
-    });
+    const shipped = await values.recorded<string>(`Liste als Text ${JSON.stringify(got)}`);
     assert.deepEqual(r.seen, [['ack', ''], ['mark', CHOSEN], ...(got?.sent ? [] : say(shipped.replace(/\\/g, '')))], JSON.stringify(got));
     assert.deepEqual([asked, r.requests.length], [[{ package: 'finance', list: 'accounts', chatId: String(PARTNER) }], 0]);
   }

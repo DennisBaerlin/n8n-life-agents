@@ -17,16 +17,13 @@ import type { Turn } from '../src/ingress/turn.ts';
 import type { DeliverDeps, ManifestView } from '../src/ingress/types.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, FnName, HttpRequest, InlineButton, JsonObject, Queryable, RunOutcome, RunRequest, SendOptions, StepNote } from '../src/types.ts';
-import { runCode } from './cron_bench.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, REPO, runSql, seedRegistries, text } from './helpers.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
-import type { Items } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const { db, admin, drop } = await freshDb();
 after(drop);
 const values = coreValues('ingress_deliver');
 after(() => { values.check(); });
-const main = once(() => builtNodes('core', 'agent.orchestrator.main_route'));
 await household(admin);
 await seedRegistries(admin, 'career');
 await runSql(db, `CREATE FUNCTION core.fn_kern_prompt(p jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT p';
@@ -171,8 +168,7 @@ test('Verteiler: Steht OPEN_ITEMS allein auf einer Zeile, kommt statt ihrer die 
     ['OPEN_ITEMS', true, [net('buch', `${HAND}\nHANDOVER: niemand`)], ''], ['OPEN_ITEMS', true, [net('buch', 'Gebucht.')], 'agent.buch'],
   ] as [string, boolean, StepNote[], string?][]) {
     const r = await router(done(output, steps));
-    const built = await values.recorded(`Offene Liste: ${JSON.stringify(output)} nach ${steps.map((s) => s.id).join() || 'nichts'}`, () =>
-      String(evaluate(nodeOf(main(), 'Open list asked?').parameters.conditions!.conditions[0]!.leftValue, { 'Relay compose': { tool_called: steps.some((s) => !s.id.startsWith('toolu_handover_')), raw_output: output } })));
+    const built = await values.recorded(`Offene Liste: ${JSON.stringify(output)} nach ${steps.map((s) => s.id).join() || 'nichts'}`);
     assert.equal(built, String(asked), output);
     if (asked) assert.deepEqual(r.seen, [['send', m.text], ...(bound === undefined ? [] : [['bind', bound]]), ['finish'], ['plan', true]], output);
     else assert.notEqual(r.seen[0]![1], m.text, output);
@@ -460,21 +456,6 @@ test('Weiter-Karte: vor der Antwort, je fertigem Bereich, auch aus einem Unter-L
 });
 
 // ---- Laufende wie im gebauten Verteiler -------------------------------------------------------------------------------
-type Inputs = Record<string, string>;
-const inputsOf = (node: string): Inputs => nodeOf(main(), node).parameters.workflowInputs!.value as Inputs;
-// Knoten, die hier nicht genannt sind, liefen nicht.
-const ranOnly = (items: Items): Items => new Proxy(items, { get: (o, name: string) => o[name] ?? null });
-// Was die Datenbank über den Lauf erfährt, ob der feste Hinweis kommt und ob die Plan-Schritte entfallen; keine Karte wartet.
-function shippedEnd(items: Items) {
-  const at = ranOnly({ 'Trigger normalize': [{ message: { chat: { id: OWNER } } }], ...items });
-  const due = inputsOf('Send due prompt');
-  const [replied, agent] = ['replied', 'agent'].map((k) => String(evaluate(due[k]!, at)));
-  const after = ranOnly({ ...items, 'Send due prompt': [{ sent: false }] });
-  const missing = evaluate(nodeOf(main(), 'Prompt missing?').parameters.conditions!.conditions[0]!.leftValue, after) as boolean;
-  const planAgent = evaluate(inputsOf('Run plan rollout').agent!, at) as string;
-  const skip = evaluate(inputsOf('Run plan rollout').skip!, ranOnly({ ...items, 'Send due prompt': [{ sent: false }], 'Reply prompt missing': missing ? [{}] : null }));
-  return { replied: replied === 'true', agent, planAgent, missing, skip: skip === 'true' };
-}
 async function kernEnd(mode: Turn['mode'], agent: string, result: LevelResult) {
   await admin.many('DELETE FROM agent.chat_prompts');
   const { seen, asked: [p], rolled } = await deliver(mode, agent, result);
@@ -483,12 +464,7 @@ async function kernEnd(mode: Turn['mode'], agent: string, result: LevelResult) {
 
 test('Zwillings-Probe: Laufende nach einem Berater-Knopf', async () => {
   for (const output of ['', ' ', 'NO_REPLY', 'Mein Rat.', 'Was ist dir wichtig?', 'CHOICES Heute | Morgen', 'Mein Rat.\nCHOICES Heute | Morgen']) {
-    assert.deepEqual(await kernEnd('advisor', 'rat', done(output)), await values.recorded(`Berater-Knopf: ${JSON.stringify(output)}`, () => {
-      const [choices] = runCode(main(), 'Relay prompt finance choices', [{}], { 'Run prompt finance': [{ output }] }) as [JsonObject & { options: string[] }];
-      return shippedEnd({
-        'Dispatch callback': [{ result: { then: 'continue', continue: { agent: 'agent.rat' } } }], 'Relay prompt finance choices': [choices], 'Relay prompt finance send choice': choices.options.length ? [{ sent: true }] : null,
-      });
-    }), output);
+    assert.deepEqual(await kernEnd('advisor', 'rat', done(output)), await values.recorded(`Berater-Knopf: ${JSON.stringify(output)}`), output);
   }
 });
 
@@ -497,16 +473,11 @@ test('Zwillings-Probe: Laufende nach einer Nachricht', async () => {
     [done('Gern.'), { body: 'Gern.' }], [done('Meinst du heute?'), { body: 'Meinst du heute?' }], [done('FRAME', [by('buch', 'Gebucht.')]), { body: 'Gebucht.', answer_agent: 'agent.buch' }],
     [done('FRAME', [by('uhr', `${HAND}\nHANDOVER: niemand`)]), { body: OPEN, open: true }], [done('FRAME', [by('rat', '')]), { body: '', await_prompt: true, answer_agent: 'agent.rat' }], [done('FRAME', [by('uhr', 'NO_REPLY')]), { body: '', silent: true }],
   ] as [LevelResult, JsonObject][]) {
-    const compose: JsonObject = { open: false, silent: false, react_only: false, await_prompt: false, answer_agent: '', has_text: c.body !== '', ...c };
-    assert.deepEqual(await kernEnd('router', 'orchestrator', result), await values.recorded(`Nachricht: ${JSON.stringify(c)}`, () => {
-      const [final] = runCode(main(), 'Relay final', [{}], { 'Relay compose': [compose], 'Choice prompt': null });
-      return shippedEnd({ 'Relay compose': [compose], 'Relay final': [final!] });
-    }), JSON.stringify(c));
+    assert.deepEqual(await kernEnd('router', 'orchestrator', result), await values.recorded(`Nachricht: ${JSON.stringify(c)}`), JSON.stringify(c));
   }
 });
 
 // ---- Karte der offenen Frage ------------------------------------------------------------------------------------------
-const nodes = once(() => builtNodes('core', 'core.sub_send_chat_prompt'));
 const btn = (data: string, label = data): JsonObject => ({ text: label, data });
 test('Zwillings-Probe: Text, Knöpfe, Bild und alte Nachrichten wie der gebaute Knoten „Build prompt“', async () => {
   const L = (kind: string, value = `${kind} <&> 1`): JsonObject => ({ kind, text: value });
@@ -530,10 +501,7 @@ test('Zwillings-Probe: Text, Knöpfe, Bild und alte Nachrichten wie der gebaute 
     for (const r of results) {
       const got = buildPrompt(r, ch);
       const shape = got.card?.buttons.map((row) => row.length).join('+') ?? '';
-      await compared.same({ send: !!got.card, id: got.card?.id ?? null, html: got.card?.html ?? '', shape, buttons: got.card?.buttons.flat() ?? [], pic: got.card?.picture ?? null, stale: got.stale }, () => {
-        const [n8n] = runCode(nodes(), 'Build prompt', [{ r: JSON.stringify(r) }], { Start: [{ chat_id: '1', choice_json: ch ? JSON.stringify(ch) : '' }] }) as [Record<string, unknown>];
-        return { send: n8n.send, id: n8n.id === null ? null : String(n8n.id), html: n8n.html, shape: n8n.shape, buttons: n8n.send ? n8n.buttons : [], pic: n8n.pic, stale: (n8n.stale as JsonObject[]).map(({ own, ...x }) => (own ? { ...x, own } : x)) };
-      }, JSON.stringify(r).slice(0, 300));
+      await compared.same({ send: !!got.card, id: got.card?.id ?? null, html: got.card?.html ?? '', shape, buttons: got.card?.buttons.flat() ?? [], pic: got.card?.picture ?? null, stale: got.stale });
     }
     compared.end();
   }

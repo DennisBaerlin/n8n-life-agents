@@ -4,11 +4,11 @@ import { after, before, beforeEach, test } from 'node:test';
 import { webValue } from '../../../packages/core/kern/lib/monitor_value.ts';
 import { KernError } from '../src/types.ts';
 import type { ContentBlock, JsonObject, ModelReply, ModelRequest } from '../src/types.ts';
-import { cronBench, runCode } from './cron_bench.ts';
+import { cronBench } from './cron_bench.ts';
 import type { CronBench } from './cron_bench.ts';
 import { CHILD, hang, mocks, OWNER, ownModel, text } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
-import { builtNodes, evaluate, nodeOf, once, toolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -31,7 +31,6 @@ const CREATE = 'create_monitor_trigger';
 const SET = 'set_monitor_trigger';
 const DELETE = 'delete_monitor_trigger';
 const PKG = { package: 'core' };
-const NO_PROBE = { 'Probe (validate)': null };
 
 type Row = JsonObject & { id: number };
 const trigger = async (label: string): Promise<Row | undefined> => (await b.admin.one<{ r: Row }>('SELECT to_jsonb(t) AS r FROM agent.monitor_triggers t WHERE label = $1', [label]))?.r;
@@ -54,11 +53,7 @@ const OTHER_UNIT = { ...FOUND, unit: 'EUR/t' };
 const PROMPT = 'What is the current example price in USD per tonne?';
 
 test('Web-Wert: Auftrag und Auswertung wie in n8n; ein Ausfall des Modells oder der Ablauf der 120 Sekunden wird ein Ergebnis, ein Abbruch nicht', async (t) => {
-  const nodes = once(() => builtNodes('core', 'agent.tool_create_monitor_trigger'));
-  const today = await day(0);
-  const items = { 'Load model config': { model: { monitor_acquisition: 'claude-sonnet-latest' } }, Start: { acquisition_prompt: PROMPT } };
-  const body = await b.recorded('Web-Wert: Auftrag', () =>
-    JSON.parse(String(evaluate((nodeOf(nodes(), 'Acquire web value') as unknown as { parameters: { jsonBody: string } }).parameters.jsonBody, items, { $now: { toISODate: () => today } }))) as JsonObject);
+  const body = await b.recorded('Web-Wert: Auftrag');
   const value = async (reply: ModelReply | Error) => {
     const { asked, model } = web(reply);
     const got = await webValue(await b.context(OWNER, { model }), { usageName: 'x', model: 'claude-sonnet-5-5', prompt: PROMPT });
@@ -71,7 +66,7 @@ test('Web-Wert: Auftrag und Auswertung wie in n8n; ein Ausfall des Modells oder 
   for (const reply of [said(found), said(`Text davor \`{\`} ${found}`), said(`Hier: ${found} und danach {`), said(`\`\`\`json\n${found}\n\`\`\``), said('kein JSON'), said('{"ok": true, "value": 1'), said('{ok: true}'),
     said('{"ok": false, "reason": "no date"}'), said('{"ok": false}'), said('{"ok": true, "value": "4,5"}'), said('{"ok": true, "value": 0}'), said(' '), said(found, 'max_tokens'), said(found, 'refusal'), said(found, 'pause_turn'),
     { ...said(found), content: [LOST, ...said(found).content] }, { ...said(found), content: [LOST, { type: 'web_search_tool_result', content: [] } as ContentBlock, ...said(found).content] }]) {
-    const want = await b.recorded(`Web-Wert: ${reply.stop} ${JSON.stringify(reply.content)}`, () => runCode(nodes(), 'Shape probe observation', [{ content: reply.content, stop_reason: reply.stop } as unknown as JsonObject])[0]!.probe);
+    const want = await b.recorded(`Web-Wert: ${reply.stop} ${JSON.stringify(reply.content)}`);
     assert.deepEqual(await value(reply), want, JSON.stringify(reply.content));
   }
   assert.deepEqual(await value({ ...said(found), content: [LOST, ...said(found).content] }), { ok: false, reason: 'web search failed: unavailable' });
@@ -116,10 +111,9 @@ const CREATES: { name: string; input: JsonObject; probe?: JsonObject; stored: Js
 ];
 for (const { name, input, probe, stored, result, full } of CREATES) test(`Anlegen, ${name}: Karte wie in n8n, danach steht genau das in der Tabelle`, async () => {
   const { asked, model } = web(said(JSON.stringify(probe)));
-  const given = { $json: probe ? { probe } : {} };
-  const parked = await b.sameCard(CREATE, { ...input, ...PKG }, await b.context(OWNER, probe ? { model } : {}), given);
+  const parked = await b.sameCard(CREATE, { ...input, ...PKG }, await b.context(OWNER, probe ? { model } : {}));
   assert.deepEqual(asked.map((r) => [r.usageName, r.model]), probe ? [['agent.tool_create_monitor_trigger', acquirer]] : []);
-  const repeatKey = await b.recorded(`${name}: Wiederhol-Sperre`, async () => (await b.shipped(CREATE, { ...input, ...PKG }, OWNER, given)('Build Approval Summary', 'summary') as JsonObject).repeat_key);
+  const repeatKey = await b.recorded(`${name}: Wiederhol-Sperre`);
   assert.equal(parked.request.summary.repeat_key, repeatKey, 'Wiederhol-Sperre');
   if (full !== undefined) assert.equal(parked.request.summary.lines.some((l) => l.value === 'core.note.monitor_full_text'), full);
   // Ohne chat_id prüfte die fn beim Schreiben nicht, ob der Absender das darf.
@@ -145,7 +139,7 @@ test('Anlegen, Absage vor der Karte wie in n8n; ein Chat der Tests bekommt seine
     { trigger_type: 'threshold', acquisition_method: 'sql', acquisition_sql: 'SELECT 500', max_plausible: '100', comparator: 'gte', threshold_value: '1' },
   ]) await b.sameRefusal(CREATE, { ...base, ...input }, 'Probe failed');
   for (const bad of [{ ok: false, reason: 'no date' }, OTHER_UNIT]) await b.sameRefusal(CREATE, { ...base, trigger_type: 'threshold', acquisition_method: 'web_search', acquisition_prompt: PROMPT, expected_unit: 'USD/t' }, 'Probe failed',
-    await b.context(OWNER, { model: web(said(JSON.stringify(bad))).model }), { $json: { probe: bad } });
+    await b.context(OWNER, { model: web(said(JSON.stringify(bad))).model }));
 
   const late = await b.result(CREATE, { ...base, trigger_type: 'drawdown', acquisition_method: 'sql', acquisition_sql: 'SELECT 5', drawdown_pct: '20' });
   assert.deepEqual([late.ok, late.card_sent, String(late.error).startsWith('drawdown with sql needs history_sql')], [false, false, true]);
@@ -160,7 +154,7 @@ test('Bekannter Fehler, gleich wie in n8n: „next 31st“ bleibt nach einem kur
   const { def } = (await b.admin.one<{ def: string }>(`SELECT pg_get_functiondef('${signature}'::regprocedure) AS def`))!;
   await b.admin.many("CREATE OR REPLACE FUNCTION core.fn_today(p_at timestamptz DEFAULT now()) RETURNS date LANGUAGE sql STABLE AS $$ SELECT date '2035-02-10' $$");
   try {
-    const parked = await b.sameCard(CREATE, { label: 'Monatsende', trigger_type: 'recurring_info', first_check: 'next 31st', check_interval: '1 month', ...PKG }, OWNER, { $json: {} });
+    const parked = await b.sameCard(CREATE, { label: 'Monatsende', trigger_type: 'recurring_info', first_check: 'next 31st', check_interval: '1 month', ...PKG });
     assert.equal(parked.request.params.first_check, '2035-02-28');
     await b.commit(parked);
     assert.equal((await trigger('Monatsende'))!.anchor_day, 28);
@@ -197,7 +191,7 @@ test('Ändern: Karte wie in n8n; der Test sieht die gespeicherte Quelle mit den 
   // Nur Richtung oder nur Grenze: Die Karte nennt trotzdem die ganze Bedingung, das Übrige mit dem heutigen Wert.
   await add({ label: 'Halb', trigger_type: 'threshold', acquisition_method: 'sql', acquisition_spec: { query: 'SELECT 5' }, comparator: 'lte', threshold_value: 75.5, expected_unit: 'EUR' });
   for (const [input, op, value] of [[{ comparator: 'gte' }, 'gte', '75.5'], [{ threshold_value: '60' }, 'lte', '60']] as const) {
-    const { request: { summary } } = await b.sameCard(SET, { label: 'Halb', ...input }, OWNER, NO_PROBE);
+    const { request: { summary } } = await b.sameCard(SET, { label: 'Halb', ...input });
     assert.deepEqual(summary.lines[1]!.params, { op: { kind: 'enum', enum: 'core.enum.comparator', value: op }, value, unit: ' EUR' });
   }
   const pair = await b.sameCard(SET, { label: 'Paar', domain: 'finance', acquisition_params: '{"quote":"CHF"}', status: 'armed' });
@@ -208,12 +202,12 @@ test('Ändern: Karte wie in n8n; der Test sieht die gespeicherte Quelle mit den 
   assert.deepEqual([armed.acquisition_spec, armed.status, armed.fail_streak], [{ base: 'EUR', quote: 'CHF' }, 'armed', 0]);
 
   const { asked, model } = web(said(JSON.stringify(OTHER_UNIT)));
-  const net = await b.sameCard(SET, { label: 'Netz', acquisition_prompt: PROMPT, expected_unit: 'EUR/t', min_plausible: '4000', drawdown_pct: '15', reset_peak: 'true' }, await b.context(OWNER, { model }), { $json: { probe: OTHER_UNIT } });
+  const net = await b.sameCard(SET, { label: 'Netz', acquisition_prompt: PROMPT, expected_unit: 'EUR/t', min_plausible: '4000', drawdown_pct: '15', reset_peak: 'true' }, await b.context(OWNER, { model }));
   assert.deepEqual([asked[0]!.usageName, asked[0]!.model, (asked[0]!.messages[0]!.content as string).endsWith(`. ${PROMPT}`)], ['agent.tool_set_monitor_trigger', acquirer, true]);
   await b.commit(net);
   assert.deepEqual([(await trigger('Netz'))!.acquisition_spec, (await trigger('Netz'))!.reference_value], [{ prompt: PROMPT }, null]);
 
-  const due = await b.sameCard(SET, { label: 'Frist', due_date: 'in 6 weeks', warn_days_before: '3', status: 'armed' }, OWNER, NO_PROBE);
+  const due = await b.sameCard(SET, { label: 'Frist', due_date: 'in 6 weeks', warn_days_before: '3', status: 'armed' });
   await b.commit(due);
   assert.deepEqual([(await trigger('Frist'))!.due_date, (await trigger('Frist'))!.status], [due.request.params.due_date, 'armed']);
 });
@@ -230,7 +224,7 @@ test('Ändern, Absage vor der Karte wie in n8n', async () => {
   await add({ label: 'Grenze', trigger_type: 'threshold', acquisition_method: 'sql', acquisition_spec: { query: 'SELECT 50' }, comparator: 'gte', threshold_value: 90, min_plausible: 10, max_plausible: 100 });
   for (const value of [5, 500]) await b.sameRefusal(SET, { label: 'Grenze', acquisition_sql: `SELECT ${value}` }, 'Probe failed');
   await add({ label: 'Einheit', trigger_type: 'threshold', acquisition_method: 'web_search', acquisition_spec: { prompt: 'alt' }, comparator: 'gte', threshold_value: 90, expected_unit: 'USD/t' });
-  await b.sameRefusal(SET, { label: 'Einheit', acquisition_prompt: PROMPT }, 'Probe failed', await b.context(OWNER, { model: web(said(JSON.stringify(OTHER_UNIT))).model }), { $json: { probe: OTHER_UNIT } });
+  await b.sameRefusal(SET, { label: 'Einheit', acquisition_prompt: PROMPT }, 'Probe failed', await b.context(OWNER, { model: web(said(JSON.stringify(OTHER_UNIT))).model }));
   const passed = await b.result(SET, { label: 'Vorbei', status: 'armed' });
   assert.deepEqual([passed.ok, passed.card_sent, /^The date 2026-01-10 of this reminder has passed/.test(String(passed.error))], [false, false, true]);
   assert.deepEqual(b.alerts, []);
@@ -285,11 +279,7 @@ async function evaluated(): Promise<JsonObject> {
   return row!.content;
 }
 async function shippedMessage(r: JsonObject): Promise<string> {
-  return b.recorded('Nachricht des Zeitplans', async () => {
-    const ui = await b.admin.one<{ ui: JsonObject }>("SELECT core.fn_ui_texts_for(jsonb_build_object('keys', (SELECT jsonb_agg(DISTINCT key) FROM core.ui_texts WHERE key ~ '^core\\.(monitor|fmt|enum\\.comparator)\\.|\\.package\\.name$'))) AS ui");
-    const [out] = runCode(builtNodes('core', FLOW), 'Build message', [{ ...Object.fromEntries(['fired', 'info', 'problems'].map((k) => [k, JSON.stringify(r[k])])), ui: JSON.stringify(ui!.ui) }]);
-    return String(out!.message);
-  });
+  return b.recorded('Nachricht des Zeitplans');
 }
 
 test('Zeitplan: eine Nachricht wie in n8n über alle Arten; ausgelöst wird einmal, ein stiller Lauf sendet nichts', async () => {

@@ -17,7 +17,7 @@ export async function rememberMessage(deps: Pick<TapDeps, 'db' | 'log'>, token: 
   catch (err) { deps.log('db_error', { where: 'card_message', code: codeOf(err) }); }
 }
 
-// Text-Fassung wie core.sub_hitl_send: alle Teile, Knöpfe nur am letzten. „Als Text zeigen“ gehört nur ans Bild.
+// Text-Fassung: alle Teile, Knöpfe nur am letzten. „Als Text zeigen“ gehört nur ans Bild.
 export async function sendCardText(deps: Pick<TapDeps, 'db' | 'tg' | 'log'>, card: { token: string; chatId: string; parts: string[]; buttons: CardButton[][] }): Promise<void> {
   const parts = card.parts.filter((p) => p.trim());
   if (!parts.length) throw new KernError('card', 'card_no_text');

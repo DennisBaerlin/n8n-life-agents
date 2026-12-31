@@ -1,8 +1,8 @@
 ﻿#Requires -Version 7.6
-# n8ntest_state_file_test.ps1 -- die Zustandsdatei des Test-Substrats (URL + API-Schluessel) gehoert zum Container, nicht zum Worktree:
+# n8ntest_state_file_test.ps1 -- die Zustandsdatei des Test-Substrats (URL, Container, mock_*) gehoert zum Container, nicht zum Worktree:
 # Aus jedem Worktree desselben Repos zeigt Get-TestN8nStateFile auf .local/n8ntest_state.<container>.json im Haupt-Checkout, und der
-# Datums-Bezugstag (scripts/lib/date_placeholder.ps1) liest dieselbe Datei. Sonst liest ein zweiter Worktree einen alten Schluessel
-# (Symptom: 401 Unauthorized gegen ein laufendes Substrat).
+# Datums-Bezugstag (scripts/lib/date_placeholder.ps1) liest dieselbe Datei. Sonst faende ein zweiter Worktree das laufende
+# Substrat nicht oder laese einen alten Stand.
 # Dazu das Unterbau-Feld (lib/n8ntest_state_file.ps1): ohne runtime = Abbruch, Write-TestN8nState schreibt die Felder ohne BOM,
 # ein unbekannter Unterbau bricht beim Schreiben und Lesen ab. Wegwerf-Repo mit Worktree, kein Docker, kein Netz.
 # Usage:  .\scripts\dev\n8ntest_state_file_test.ps1     Exit-Code = Anzahl Fehler.

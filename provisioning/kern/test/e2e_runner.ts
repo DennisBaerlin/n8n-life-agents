@@ -2,7 +2,7 @@
 // und prüft danach die Datenbank (verify_sql gegen expect). Vorbereiten, Ausführen und Aufräumen macht der Fall-Läufer (case_runner.ts).
 // Ob das echte Modell die Werkzeuge so ruft, zeigt sie nicht: Diese Läufe kosten Geld und gehören ins Owner-Fenster.
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
@@ -17,7 +17,7 @@ import { absoluteDays } from './tool_bench.ts';
 // is_negative: Die Datenbank muss ablehnen. adjust: „Anpassen“ statt Ja, dann dieser Text; auf der zweiten Karte sind nur diese Zeilen anders.
 // scenarios: Antworten der Attrappe, die nur dieser Fall braucht. sent: alle Nachrichten des Laufs mit ganzem Text, in dieser Reihenfolge;
 // eine mehr oder eine weniger ist rot; ein Tag steht dort als {{heute-1|de}} (tool_bench.ts) oder, wo der Abstand wandert, als
-// {{tag:0d@1|de}} bzw. {{tag:+14m@1|monat}} (Ausdruck wie in {{date:…}}). Pflicht, sobald das Paket im Dienst läuft: Dort vergleicht kein n8n-Lauf mehr die Karten.
+// {{tag:0d@1|de}} bzw. {{tag:+14m@1|monat}} (Ausdruck wie in {{date:…}}). Pflicht: Sonst vergleicht niemand die Karten.
 export interface E2eCase extends AgentCase {
   verify_sql: string; expect: number; is_negative?: boolean; adjust?: { text: string; changes: string[] }; scenarios?: Scenario[]; sent?: SentMessage[];
 }
@@ -37,9 +37,9 @@ export const spokenDays = (text: string): string => text.replace(/\{\{tag:([^}|]
   return form === 'de' ? `${d}.${m}.${y}` : `${MONTHS[Number(m) - 1]} ${y}`;
 });
 
-export function specProblem(spec: Partial<E2eCase>, runtime: string | undefined): string | null {
+export function specProblem(spec: Partial<E2eCase>): string | null {
   if (!spec.task || !spec.verify_sql || typeof spec.expect !== 'number') return 'braucht task, verify_sql und expect';
-  return runtime === 'kern' && !spec.sent ? 'braucht sent (Paket läuft im Dienst)' : null;
+  return spec.sent ? null : 'braucht sent';
 }
 
 export function loadE2eCases(): LoadedE2eCase[] {
@@ -49,12 +49,10 @@ export function loadE2eCases(): LoadedE2eCase[] {
     const file = path.replaceAll('\\', '/');
     const agent = E2E_SUITE_AGENT[`${dirname(file)}/${basename(file).replace(/(e2e_cases)(_[a-z0-9_]+)?\.json$/, '$1')}`];
     if (!agent) throw new Error(`${file}: steht nicht in E2E_SUITE_AGENT`);
-    const manifest = join(REPO, 'packages', dirname(file), 'manifest.json');
-    const runtime = existsSync(manifest) ? readList<{ runtime?: string }>(manifest)[0]!.runtime : undefined;
     return readList<E2eCase>(join(root, path)).map((raw) => {
       const spec = resolveDatePlaceholders(raw);
       if (spec.sent) spec.sent = JSON.parse(spokenDays(absoluteDays(JSON.stringify(spec.sent), process.env.MOCK_LLM_TODAY!))) as SentMessage[];
-      const problem = specProblem(spec, runtime);
+      const problem = specProblem(spec);
       if (problem) throw new Error(`${file}: ${spec.id} ${problem}`);
       if (seen.has(`${agent}/${spec.id}`)) throw new Error(`${file}: Fall-id ${spec.id} doppelt`);
       seen.add(`${agent}/${spec.id}`);

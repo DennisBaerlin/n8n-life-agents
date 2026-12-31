@@ -13,7 +13,7 @@ import { makeHttp } from '../src/http.ts';
 import { KernError } from '../src/types.ts';
 import type { Fields, HttpRequest, JsonObject } from '../src/types.ts';
 import { CHILD, collectLog, kern, mocks, OWNER, PARTNER, REPO, startMock, STRANGER, text, until } from './helpers.ts';
-import { builtAgent, builtNodes, toolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 const TOKEN = 'mock-paperless-token';
@@ -52,50 +52,7 @@ after(async () => {
 });
 beforeEach(async () => { secrets.PAPERLESS_API_TOKEN = TOKEN; await setUrl(mock.url); seen.length = 0; odd.hits.length = 0; });
 
-// ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
-interface Node { name: string; type: string; maxTries?: number; parameters: {
-  jsCode?: string; method?: 'GET' | 'POST'; url?: string; jsonBody?: string; queryParameters?: { parameters: { name: string; value: string }[] };
-  headerParameters?: { parameters: { name: string; value: string }[] }; options?: { timeout: number; response: { response: { responseFormat: string } } };
-  assignments?: { assignments: { name: string; value: string }[] } } }
 const wire = (r: HttpRequest) => ({ method: r.method ?? 'GET', url: r.url, timeoutMs: r.timeoutMs, ...(r.json === undefined ? {} : { json: r.json }), headers: Object.fromEntries(Object.entries(r.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])) });
-
-async function shipped(name: string, input: JsonObject): Promise<{ value: JsonObject; requests: ReturnType<typeof wire>[] }> {
-  const nodes = builtNodes('paperless', `agent.paperless.tool_${name}`) as unknown as Node[];
-  const node = (n: string) => nodes.find((x) => x.name === n) ?? assert.fail(`Knoten ${n} fehlt`);
-  const data: Record<string, JsonObject> = { Start: { args: JSON.stringify(input) } };
-  const $ = (n: string) => ({ first: () => ({ json: data[n] ?? assert.fail(`Knoten ${n} lief noch nicht`) }) });
-  const evaluate = (v: string): unknown => (v.startsWith('={{') ? new Function('$', `return (${v.slice(3, -2)});`)($) : v);
-  const code = (n: string) => (new Function('$', node(n).parameters.jsCode!)($) as { json: JsonObject }[])[0]!.json;
-  const requests: ReturnType<typeof wire>[] = [];
-
-  data['Parse args'] = code('Parse args');
-  if (data['Parse args'].args_ok !== true) return { value: { ok: false, error: 'invalid_args', hint: data['Parse args'].hint }, requests };
-  data['Load config'] = (await bench.db.as('paperless_ro').one("SELECT core.fn_config_get('paperless', 'general', 'paperless_url') AS url"))!;
-  if (!String(data['Load config'].url ?? '').trim()) {
-    const set = Object.fromEntries(node('Not configured').parameters.assignments!.assignments.map((a) => [a.name, a.value]));
-    return { value: { ...set, ok: false }, requests };
-  }
-  const failed = nodes.find((n) => n.name.endsWith(' failed'));
-  for (const [i, { name: at, maxTries = 1, parameters: p }] of nodes.filter((n) => n.type.endsWith('.httpRequest')).entries()) {
-    const query = p.queryParameters ? `?${new URLSearchParams(p.queryParameters.parameters.map((q): [string, string] => [q.name, String(evaluate(q.value))]))}` : '';
-    const headers = Object.fromEntries(p.headerParameters!.parameters.map((h) => [h.name, h.value]));
-    const request: HttpRequest = { method: p.method!, url: `${String(evaluate(p.url!))}${query}`, timeoutMs: p.options!.timeout, headers: { ...headers, Authorization: `Token ${TOKEN}` },
-      ...(p.jsonBody ? { json: JSON.parse(String(evaluate(p.jsonBody))) as JsonObject } : {}) };
-    for (let attempt = 1; attempt <= maxTries; attempt++) {
-      if (!secrets.PAPERLESS_API_TOKEN) { data[at] = { error: { message: 'Credentials not found' } }; break; }
-      requests.push(wire(request));
-      try {
-        const r = await real.request({ ...request, trustedOrigin: new URL(request.url).origin });
-        const raw = r.body.toString('utf8');
-        const content = p.options!.response.response.responseFormat === 'text' ? { data: raw } : { body: /json/.test(r.contentType) ? r.json<JsonObject>() : raw };
-        data[at] = { statusCode: r.status, headers: { 'content-type': r.contentType }, ...content };
-        break;
-      } catch (err) { data[at] = { error: { message: (err as KernError).code } }; }
-    }
-    if (failed && i === 0 && data[at]!.statusCode !== 200) return { value: code(failed.name), requests };
-  }
-  return { value: code(nodes.find((n) => n.name.startsWith('Shape '))!.name), requests };
-}
 
 // Die Ports der Gegenstellen wechseln je Lauf.
 const swap = <T>(value: T, pairs: [from: string, to: string][]): T => JSON.parse(pairs.reduce((s, [from, to]) => s.replaceAll(from, to), JSON.stringify(value))) as T;
@@ -106,7 +63,7 @@ async function same(name: string, input: JsonObject, label = JSON.stringify(inpu
   const value = await bench.result(name, input);
   const requests = seen.map(wire);
   const hosts: [string, string][] = [[mock.url, '{{paperless}}'], [odd.url, '{{eigener Server}}']];
-  const want = swap(await bench.recorded(`${name} ${label}`, async () => swap(await shipped(name, input), hosts)), hosts.map(([url, mark]) => [mark, url]));
+  const want = swap(await bench.recorded<{ value: JsonObject; requests: ReturnType<typeof wire>[] }>(`${name} ${label}`), hosts.map(([url, mark]) => [mark, url]));
   assert.deepEqual(value, want.value, `${name} ${label}`);
   assert.deepEqual(Object.keys(value), Object.keys(want.value), `${name} ${label}: Reihenfolge der Felder`);
   assert.deepEqual(requests, value.ok ? want.requests : want.requests.filter((r) => !r.url.includes('id__in=')), `${name} ${label}: Anfragen`);
@@ -291,12 +248,12 @@ test('P11, P12: ein fremder Agent bekommt Adresse und Token, Kind und Unbekannte
 });
 
 test('P13, P15: der Assistent gleicht dem letzten aus n8n, hat genau die Werkzeuge seiner Anweisung und antwortet keinem Kind', async () => {
-  bench.sameAgent(undefined, await bench.recorded('Assistent', () => builtAgent('paperless', 'paperless_assistant')));
+  bench.sameAgent(undefined, await bench.recorded('Assistent'));
   const agent = bench.registry.agents.get('paperless_assistant')!;
   const instructions = readFileSync(join(PAPERLESS, 'contexts', 'paperless_assistant_instructions.md'), 'utf8');
   assert.deepEqual(agent.tools.map((t) => ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.agent)).sort(), [...instructions.matchAll(/^- `([a-z_]+)` —/gm)].map((x) => x[1]).sort());
   const m = await mocks();
-  const k = await service({ packagesDir: join(REPO, 'packages'), agents: ['paperless_assistant'], mocks: m });
+  const k = await service({ packagesDir: join(REPO, 'packages'), mocks: m });
   try {
     assert.deepEqual(await k.runner.start({ agent: 'paperless_assistant', task: 'Finde meinen Mietvertrag', chat_id: String(CHILD), deliver: 'poll' }),
       { status: 'refused', error: 'household_only', output: text('core.dispatch.household_only') });

@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { buildSystem, LOAD_CONTEXT_SQL, REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import type { AgentDef, ReadContext } from '../src/types.ts';
-import { freshDb, REPO } from './helpers.ts';
+import { freshDb } from './helpers.ts';
 import { coreValues } from './tool_bench.ts';
 
 let t: Awaited<ReturnType<typeof freshDb>>;
@@ -25,10 +23,7 @@ const system = (more: { audience?: string; manifest?: boolean; tail?: AgentDef['
 
 test('Abfrage ist wörtlich die der n8n-Fassung', async () => {
   const shipped = coreValues('load_context');
-  assert.equal(LOAD_CONTEXT_SQL, await shipped.recorded('Abfrage', () => {
-    const source = readFileSync(join(REPO, 'packages/core/build/workflows/agent.tool_load_context.ps1'), 'utf8').replaceAll('\r\n', '\n');
-    return [...source.matchAll(/@'\n([^]*?)\n'@/g)].map((x) => x[1]!).filter((x) => /^\s*(?:--|SELECT|WITH)/.test(x))[0];
-  }));
+  assert.equal(LOAD_CONTEXT_SQL, await shipped.recorded('Abfrage'));
   shipped.check();
 });
 

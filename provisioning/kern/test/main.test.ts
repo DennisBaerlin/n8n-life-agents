@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
-import type { Db, FnName, HttpClient, JsonObject, Log, Queryable, ReadContext } from '../src/types.ts';
-import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freePort, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, SECRET, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms, writeFamily } from './helpers.ts';
+import type { Db, HttpClient, JsonObject, Log, Queryable, ReadContext } from '../src/types.ts';
+import { breakWrite, call, CHILD, collectLog, commandIngress, faultyDb, freePort, freshDb, household, kern as assembled, launchKern, messageUpdate, mocks, OWNER, PARTNER, REPO, runSql, seedRegistries, sleep, STRANGER, tapUpdate, text, until, waitingAlarms, writeFamily } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import { keyWatch } from './tool_bench.ts';
 import { ABORT_WAIT_MS, STOP_WAIT_MS } from '../src/main.ts';
@@ -51,10 +51,10 @@ const cronFile = (name: string, run: string): Record<string, string> => ({ [`ker
 
 test('Nur ein Kern je Datenbank; nach dem Stopp ist der Platz frei', async () => {
   const k = await kern({ db });
-  const h = await call(k, 'GET', '/health', undefined, {});
+  const h = await call(k, 'GET', '/health');
   assert.deepEqual([h.status, h.body.ok, h.body.agents, h.body.problems, h.body.waiting], [200, true, 2, 0, 0]);
   await assert.rejects(kern({ db }), (e: KernError) => e.kind === 'config' && e.code === 'already_running');
-  assert.equal((await call(k, 'GET', '/health', undefined, {})).status, 200);
+  assert.equal((await call(k, 'GET', '/health')).status, 200);
   await Promise.all([k.stop(), k.stop()]);
   await assert.rejects(fetch(`${k.url}/health`));
   const next = await kern({ db });
@@ -248,25 +248,12 @@ test('Falsche Namen und fehlende Rechte: Teil abgeschaltet, eine Meldung an den 
   await admin.many('REVOKE EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) FROM career_rw');
   const before = sentTo(OWNER).length;
   try {
-    const bad = await kern({ db, packagesDir: dir, crons: ['career.tippfehler'], agents: ['niemand'] });
-    assert.deepEqual(bad.registry.problems.map((p) => p.problem), ['role_may_not_finish_write', 'not_loaded: niemand', 'not_loaded: career.tippfehler']);
+    const bad = await kern({ db, packagesDir: dir, crons: ['career.tippfehler'] });
+    assert.deepEqual(bad.registry.problems.map((p) => p.problem), ['role_may_not_finish_write', 'not_loaded: career.tippfehler']);
     assert.equal(bad.registry.tools.size, 0);
     await bad.stop();
     assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, 1);
   } finally { await admin.many('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO career_rw'); }
-});
-
-test('KERN_AGENTS gilt für jedes Gerät: Der Agent eines nicht installierten Pakets ist kein Problem, ein Tippfehler und ein fehlender Agent eines installierten schon', async () => {
-  const packagesDir = packages({}, { provides: { agents: [{ name: 'ohne_datei', router_description: 'x' }] } });
-  mkdirSync(join(packagesDir, 'beta'));
-  writeFileSync(join(packagesDir, 'beta', 'manifest.json'), '{"name":"beta","provides":{"agents":[{"name":"nicht_da"}]}}');
-  for (const [agents, want] of [[['nicht_da'], []], [['nicht_da', 'niemand', 'ohne_datei'], ['not_loaded: niemand', 'not_loaded: ohne_datei']]] as const) {
-    const before = sentTo(OWNER).length;
-    const k = await kern({ db, packagesDir, agents: [...agents] });
-    assert.deepEqual(k.registry.problems, want.map((problem) => ({ where: 'KERN_AGENTS', problem })));
-    await k.stop();
-    assert.equal(sentTo(OWNER).length - before, want.length ? 1 : 0);
-  }
 });
 
 test('Eingang aus, oder ein Agent eines installierten Pakets fehlt: Der Dienst läuft und holt nichts ab; nur bei KERN_INGRESS=on sagt er es, einmal und mit Namen', async () => {
@@ -435,68 +422,6 @@ test('Dienst eines nicht installierten Pakets: der Agent bleibt und bekommt den 
   }
 });
 
-// Fertige Antwort, die seit fünf Minuten niemand abholt.
-async function leftOver(output: string): Promise<string> {
-  const { run_id } = await admin.fn<{ run_id: string }>('agent.fn_run_start', { kind: 'agent', name: 'demo_agent', chat_id: String(OWNER), task: 'x', deliver: 'poll' });
-  await admin.fn('agent.fn_run_finish', { run_id, state: 'done', output });
-  await admin.many("UPDATE agent.runs SET finished_at = now() - interval '5 minutes' WHERE run_id = $1", [run_id]);
-  return run_id;
-}
-
-test('Antwort, die niemand abholt: der Durchgang sendet sie, aber erst nach der eingestellten Wartezeit ab dem Start', async (t) => {
-  await leftOver('Kern-Test: liegen geblieben');
-  const wait = (s: number) => admin.many("UPDATE core.config SET value = $1 WHERE category = 'runtime' AND key = 'uncollected_after_s'", [String(s)]);
-  await wait(120);
-  t.after(() => wait(90));
-  const k = await kern({ db });
-  const left = (): number => sentTo(OWNER).filter((x) => x === 'Kern-Test: liegen geblieben').length;
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  t.mock.timers.tick(115_000);
-  await k.scheduler.tick();
-  await sleep(300);
-  assert.equal(left(), 0);
-  t.mock.timers.tick(10_000);
-  await k.scheduler.tick();
-  t.mock.timers.reset();
-  await until(() => left() === 1, 'Antwort gesendet');
-  await k.stop();
-});
-
-test('Selbst senden und Stopp: Nach dem Stopp beginnt es nicht mehr; begonnen wartet es nicht auf die Karten, und der Stopp wartet darauf', async (t) => {
-  const output = 'Kern-Test: beim Stopp unterwegs';
-  const id = await leftOver(output);
-  const taken = async () => (await admin.one<{ by: string | null }>('SELECT collected_by AS by FROM agent.runs WHERE run_id = $1', [id]))!.by === 'kern';
-  // Vermerkt, aber noch nicht gesendet: Wer jetzt endet, verliert die Antwort.
-  const slow = faultyDb(db, (real) => ({ as: (role) => {
-    const q = real.as(role);
-    return { ...q, fn: async <T>(name: FnName, p: JsonObject): Promise<T> => {
-      const r = await q.fn<T>(name, p);
-      if (name === 'agent.fn_run_take_uncollected') await sleep(1_000);
-      return r;
-    } };
-  } }));
-  let ahead = 0;
-  const real = Date.now.bind(Date);
-  t.mock.method(Date, 'now', () => real() + ahead);
-
-  const first = await kern({ db: slow });
-  ahead += 91_000;
-  void first.scheduler.tick();
-  await first.stop();
-  assert.deepEqual([await taken(), sentTo(OWNER).includes(output)], [false, false]);
-
-  const k = await kern({ db: slow });
-  ahead += 91_000;
-  const cards = Promise.withResolvers<number>();
-  t.mock.method(k.parking, 'sweep', () => cards.promise);
-  void k.scheduler.tick();
-  await until(taken, 'Antwort vermerkt, während der Durchgang über die Karten noch läuft');
-  assert.equal(sentTo(OWNER).includes(output), false);
-  cards.resolve(0);
-  await k.stop();
-  assert.equal(sentTo(OWNER).filter((x) => x === output).length, 1);
-});
-
 test('Lese-Werkzeug mit eigener Rolle ohne Anmeldung: der Start meldet es, das Werkzeug bleibt', async () => {
   const read = (role: string) => `export default { kind: 'read', description: 'd', fields: {}, ${role} run: async () => null };`;
   const dir = packages({ 'kern/tools/frei.ts': read(''), 'kern/tools/sql.ts': read("role: 'career_ro',") });
@@ -618,35 +543,31 @@ test('Übersicht: Absturz und gescheiterter Start geben ihren Port frei', async 
   assert.deepEqual([steps, await appStatus(port)], [['listening'], 0]);
 });
 
-// Wie viele Millisekunden stop_grace_period des Dienstes kern zu kurz ist; null bei ausgeschaltetem Eingang. 10 s bleiben für begonnene Schreibvorgänge.
-function graceMissing(compose: string): number | null {
+// Wie viele Millisekunden stop_grace_period des Dienstes kern zu kurz ist. 10 s bleiben für begonnene Schreibvorgänge.
+function graceMissing(compose: string): number {
   const service = /^ {2}kern:\r?\n((?: {3,}.*\r?\n|\s*\r?\n)*)/m.exec(compose)?.[1] ?? '';
-  const ingress = /^ {6}KERN_INGRESS: "(on|off)"/m.exec(service)?.[1];
   const grace = /^ {4}stop_grace_period: (\d+)s(?!\S)/m.exec(service)?.[1];
-  assert.ok(ingress && grace, 'KERN_INGRESS oder stop_grace_period (in Sekunden) des Dienstes kern in compose.yml nicht gefunden');
-  return ingress === 'off' ? null : Math.max(0, STOP_WAIT_MS + ABORT_WAIT_MS + 10_000 - Number(grace) * 1000);
+  assert.ok(grace, 'stop_grace_period (in Sekunden) des Dienstes kern in compose.yml nicht gefunden');
+  return Math.max(0, STOP_WAIT_MS + ABORT_WAIT_MS + 10_000 - Number(grace) * 1000);
 }
 
-test('Docker lässt dem Dienst beim Stopp genug Zeit für laufende Antworten', (t) => {
+test('Docker lässt dem Dienst beim Stopp genug Zeit für laufende Antworten', () => {
   const missing = graceMissing(readFileSync(join(REPO, 'provisioning', 'compose', 'compose.yml'), 'utf8'));
-  if (missing === null) { t.skip('Eingang aus: Die Antworten sendet noch n8n'); return; }
   assert.equal(missing, 0, 'stop_grace_period ist um so viele Millisekunden zu kurz');
 });
 
 // Laufende Antworten bekommen 120 s, dazu 5 s und 10 s: 135 s.
-test('Eine zu kurze Frist in compose.yml fällt auf, sobald der Eingang an ist', () => {
-  const compose = (ingress: string, grace: string): string =>
-    `services:\n  kern:\n    stop_grace_period: ${grace}   # Rest\n    environment:\n      KERN_INGRESS: "${ingress}"\n\n  master:\n    stop_grace_period: 300s\n`;
-  for (const [ingress, grace, want] of [['on', '40s', 95_000], ['on', '134s', 1000], ['on', '135s', 0], ['on', '150s', 0], ['off', '40s', null]] as const) {
-    assert.equal(graceMissing(compose(ingress, grace)), want, `${ingress} ${grace}`);
-  }
-  assert.throws(() => graceMissing(compose('on', '2m30s')), /nicht gefunden/);
+test('Eine zu kurze Frist in compose.yml fällt auf', () => {
+  const compose = (grace: string): string =>
+    `services:\n  kern:\n    stop_grace_period: ${grace}   # Rest\n    environment:\n      KERN_INGRESS: "on"\n\n  master:\n    stop_grace_period: 300s\n`;
+  for (const [grace, want] of [['40s', 95_000], ['134s', 1000], ['135s', 0], ['150s', 0]] as const) assert.equal(graceMissing(compose(grace)), want, grace);
+  assert.throws(() => graceMissing(compose('2m30s')), /nicht gefunden/);
 });
 
 test('Eigener Prozess: meldet sich, endet auf SIGTERM mit 0, bei falscher Einstellung mit 1', async (t) => {
-  const bad = await launchKern({ db }, { KERN_SECRET: 'zu-kurz' });
+  const bad = await launchKern({ db }, { OWNER_CHAT_ID: 'erika' });
   assert.equal(await bad.code, 1);
-  assert.ok(bad.out().includes('"invalid_kern_secret"') && !bad.out().includes('zu-kurz'));
+  assert.ok(bad.out().includes('"invalid_owner_chat_id"') && !bad.out().includes('erika'));
 
   // Ohne Anmeldung für core_ro hat keine Karte einen Text: Das meldet der Start, nicht erst der erste Eintrag.
   const mute = await launchKern({ db }, { CORE_RO_PASSWORD: '' });
@@ -667,5 +588,5 @@ test('Eigener Prozess: meldet sich, endet auf SIGTERM mit 0, bei falscher Einste
   main.child.kill('SIGTERM');
   assert.equal(await main.code, 0);
   for (const line of main.out().trim().split('\n')) assert.ok((JSON.parse(line) as { event: string }).event, line);
-  assert.ok(!main.out().includes('test-fake') && !main.out().includes(SECRET));
+  assert.ok(!main.out().includes('test-fake'));
 });

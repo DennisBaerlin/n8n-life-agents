@@ -1,22 +1,13 @@
-// Fertige Antwort statt Modell-Text: jeder Fall durch finalReply und durch den Code aus dem letzten n8n-Ablauf (fixtures/shipped/final_reply.json),
-// beide müssen dasselbe liefern.
+// Fertige Antwort statt Modell-Text: jeder Fall durch finalReply, verglichen mit dem letzten n8n-Ablauf (fixtures/shipped/final_reply.json).
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { finalReply } from '../src/final_reply.ts';
 import { replyFor } from '../../../packages/core/kern/lib/final_reply.ts';
 import type { Json, JsonObject, StepNote } from '../src/types.ts';
-import { builtNodes, manifestOf, nodeOf, shippedValues } from './tool_bench.ts';
+import { shippedValues } from './tool_bench.ts';
 
-const { recorded, unasked } = shippedValues('final_reply', manifestOf('finance').runtime === 'kern', new Date().toISOString().slice(0, 10));
+const { recorded, unasked } = shippedValues('final_reply', new Date().toISOString().slice(0, 10));
 after(() => { if (!process.execArgv.some((a) => a.startsWith('--test-name-pattern'))) assert.deepEqual(unasked(), [], 'Sollwert ohne Vergleich'); });
-
-const codeOf = (workflow: string): string => nodeOf(builtNodes('finance', workflow), 'Final reply').parameters.jsCode ?? assert.fail(workflow);
-const shipped = (code: string, raw: string, task: string, notes: readonly StepNote[]): string => {
-  const steps = notes.map(({ tool, input, result, ok }) => ({ action: { tool, toolInput: input }, observation: JSON.stringify([result]), ...(ok ? {} : { errored: true }) }));
-  const run = new Function('$input', '$', code);
-  const [item] = run({ first: () => ({ json: { output: raw, intermediateSteps: steps } }) }, () => ({ first: () => ({ json: { task } }), isExecuted: true })) as [{ json: { output: string } }];
-  return item.json.output;
-};
 
 const step = (tool: string, result: Json, input: JsonObject = {}, ok = true): StepNote => ({ tool, input, result, ok }) as StepNote;
 const PROPOSE = 'tool_propose_plan_topics';
@@ -77,12 +68,9 @@ const SPECIALIST: typeof ADVISOR = [
   ['keine Schritte', file, long, [], same],
 ];
 
-for (const [who, cases, empty, workflow] of [['Berater', ADVISOR, true, 'agent.finance_advisor'], ['Fach-Agent', SPECIALIST, false, 'agent.finance']] as const) {
+for (const [who, cases, empty] of [['Berater', ADVISOR, true], ['Fach-Agent', SPECIALIST, false]] as const) {
   test(`Fertige Antwort wie in n8n: ${who}`, async () => {
-    const answers = await recorded(who, () => {
-      const code = codeOf(workflow);
-      return cases.map(([, task, raw, notes]) => shipped(code, raw, task, notes));
-    });
+    const answers = await recorded<string[]>(who);
     assert.equal(answers.length, cases.length);
     for (const [i, [name, task, raw, notes, want]] of cases.entries()) {
       const expected = want === same ? raw : want;

@@ -507,7 +507,7 @@ grep -qE '^(upnp|echo)' "$LOG" && fail D_cached "Box/Echo trotz Zwischenspeicher
 cfg TELEGRAM_BOT_TOKEN=123:fantasy; rm -f "$REACH_RUN_DIR/ipv4"; A_UP_IP=''; out="$(js)"
 eq D_status_field "none|upnp_no_ipv4" "$(field "$out" ipv4)|$(field "$out" ipv4_reason)"
 A_UP_DOWN=1; hint ''; A_DNS4=''; A_DNS6=''; A_ECHO=''; rm -f "$REACH_RUN_DIR/ipv4"
-# --- N: Tailscale-Rechnername aus zwei Woertern (lib/reach.sh ts_name_ensure, eine Liste lib/ts_names.json) ---------------------
+# --- N: Tailscale-Rechnername aus zwei Woertern (lib/reach.sh ts_name_new, eine Liste lib/ts_names.json) ---------------------
 L="$ROOT/provisioning/lib/ts_names.json"
 jq -e '[.adjectives, .nouns] | all(length >= 40 and (unique | length) == length and all(test("^[a-z]+$")))' "$L" >/dev/null \
   && pass N_list_shape || fail N_list_shape "Woerter nicht a-z, doppelt oder zu wenige"
@@ -525,18 +525,10 @@ for _ in $(seq 1 60); do
 done
 eq N_random_valid 0 "$bad"
 [ "$(printf '%s' "$seen" | sort -u | wc -l)" -gt 5 ] && pass N_random_varies || fail N_random_varies "immer derselbe Name"
-E="$W/ts.env"; rm -f "$E"
-n1="$(ts_name_ensure "$E" LA_TS_HOSTNAME)"; n2="$(ts_name_ensure "$E" LA_TS_HOSTNAME)"
-eq N_ensure_stored "$n1" "$(read_env_value "$E" LA_TS_HOSTNAME)"
-eq N_ensure_stable "$n1" "$n2"
-printf 'LA_TS_HOSTNAME=calm-otter\n' > "$E"; eq N_keeps_existing calm-otter "$(ts_name_ensure "$E" LA_TS_HOSTNAME)"
-printf 'LA_TS_HOSTNAME=bot\n' > "$E";        eq N_keeps_bot      bot        "$(ts_name_ensure "$E" LA_TS_HOSTNAME)"
-printf 'LA_TS_HOSTNAME=Bad;name\n' > "$E"; ts_name_ensure "$E" LA_TS_HOSTNAME >/dev/null; rc=$?
-eq N_invalid_kept "1|LA_TS_HOSTNAME=Bad;name" "$rc|$(cat "$E")"
 eq N_valid_label_long 1 "$(ts_name_valid "$(head -c 64 /dev/zero | tr '\0' a)"; echo $?)"
 eq N_seed_garbage "1|" "$(ts_name_from_seed 'abc'; echo "$?|")"
-rm -f "$E"; out="$(TS_NAMES_FILE="$W/missing.json" ts_name_ensure "$E" LA_TS_HOSTNAME)"; rc=$?
-eq N_no_list "1||absent" "$rc|$out|$([ -e "$E" ] && echo present || echo absent)"
+out="$(TS_NAMES_FILE="$W/missing.json" ts_name_new)"; rc=$?
+eq N_no_list "1|" "$rc|$out"
 # Der Wizard zeigt den Namen schon vor der Anmeldung: Feld ts_hostname aus der Umgebung des master, nur gueltig.
 cfg TELEGRAM_BOT_TOKEN=123:fantasy
 eq N_status_hostname calm-otter "$(LA_TS_HOSTNAME=calm-otter reach_status_json | jq -r .ts_hostname)"

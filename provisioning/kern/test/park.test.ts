@@ -13,7 +13,7 @@ import type { Turn } from '../src/ingress/turn.ts';
 import type { ApprovalTier, CallContext, Db, HttpClient, HttpReply, Json, JsonObject, LoadedTool, Queryable, RunFrame, Sender, TelegramOut, ToolDef } from '../src/types.ts';
 import { collectLog, freshDb, household, lastCard, mocks, OWNER, PARTNER, STRANGER, text, until } from './helpers.ts';
 import type { LogRow, Mocks } from './helpers.ts';
-import { builtNodes, coreValues, nodeOf, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 let db: Db;
 let admin: Queryable;
@@ -64,8 +64,8 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
     depth: frame.depth, db: useDb, http: null as never, model: null as never, log, signal: new AbortController().signal, tg,
     pictures: async () => null, household: true, files: null as never, texts: null as never, renderer: null as never, secret: () => undefined });
   const deps: ParkingDeps = { db: useDb, log, tg, http: over.http ?? { request: async () => { throw new KernError('http', 'http_unreachable'); } }, ownerChatId: String(OWNER), painterUrl: 'http://127.0.0.1:1',
-    wakeUrl: (id) => `http://127.0.0.1:1/hitl/wake?run=${id}`, context, tools: runner, alert,
-    runner: () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, async continueChain(frames, sender, deliver, result) {
+    context, tools: runner, alert,
+    runner: () => ({ start: async () => { throw new Error('nicht hier'); }, async continueChain(frames, sender, deliver, result) {
       continued.push({ frames, sender, deliver, ...result });
       return { status: 'done', run_id: frames[0]!.run_id, output: 'fertig', steps: [] };
     } }) };
@@ -322,18 +322,17 @@ test('gleichzeitig getippt, geweckt und abgelaufen: genau einer macht weiter', a
   const leaf = p.frames[1]!.run_id;
   await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${p.token}:a`, chat_id: String(OWNER), chat_type: 'private' });
   await expire();
-  const all = await Promise.all([s.parking.resume(leaf), s.parking.resume(leaf, { abort: true }), s.parking.resume(leaf), s.parking.wake({ run_id: leaf }), s.parking.wake({ token: p.token }), s.parking.sweep()]);
+  const all = await Promise.all([s.parking.resume(leaf), s.parking.resume(leaf, { abort: true }), s.parking.resume(leaf), s.parking.wake({ token: p.token }), s.parking.wake({ token: p.token }), s.parking.sweep()]);
   assert.ok(all.slice(0, 3).filter(Boolean).length <= 1);
   await until(() => s.continued.length || null, 'weitergemacht');
   assert.equal(s.continued.length, 1);
   assert.equal(await count(), n + 1);
 });
 
-test('verlorener Weckruf: der Minuten-Durchgang findet die Wahl; ein leerer Weckruf weckt niemanden', async () => {
+test('verlorener Weckruf: der Minuten-Durchgang findet die Wahl', async () => {
   const s = setup();
   const p = await park(s, OWNER, 'owner_info');
   await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${p.token}:d`, chat_id: String(OWNER), chat_type: 'private' });
-  await s.parking.wake({});
   assert.equal(s.continued.length, 0);
   assert.equal(await s.parking.sweep(), 1);
   assert.equal(s.continued.length, 1);
@@ -343,7 +342,7 @@ test('verlorener Weckruf: der Minuten-Durchgang findet die Wahl; ein leerer Weck
 test('ein langer Lauf hält den nächsten Durchgang nicht auf', async () => {
   let finish: () => void = () => {};
   const s = setup();
-  s.deps.runner = () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }) } as ReturnType<ParkingDeps['runner']>);
+  s.deps.runner = () => ({ start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }) } as ReturnType<ParkingDeps['runner']>);
   s.deps.sweepWaitMs = 300;
   await park(s, OWNER, 'owner_info');
   await expire();
@@ -459,20 +458,13 @@ test('Sperre und Merker fallen aus: Karte und Schreibvorgang laufen trotzdem', a
 
 test('markierte Nachricht wie core.sub_mark_tapped, auch an den Längen-Grenzen', async () => {
   const values = coreValues('mark_lengths');
-  const code = once(() => nodeOf(builtNodes('core', 'core.sub_mark_tapped'), 'Build mark').parameters.jsCode!);
-  const shipped = (kind: 'photo' | 'text', body: string, append: string, marks: Json[] = []): string => {
-    const msg = { message_id: 5, chat: { id: 1 }, reply_markup: { inline_keyboard: [[{ text: 'card', callback_data: 'card' }]] }, ...(kind === 'photo' ? { caption: body, caption_entities: marks } : { text: body, entities: marks }) };
-    const nodes: Record<string, unknown> = { Start: { message_json: JSON.stringify(msg), data: 'card', append, mode: '' }, 'Tap line': { r: { line: null } } };
-    const $ = (name: string) => ({ first: () => ({ json: nodes[name] }), item: { json: nodes[name] } });
-    return (new Function('$', '$json', code())($, {}) as { json: { html: string } }).json.html;
-  };
   const words = 'Wort & <mehr> '.repeat(400);
   for (const kind of ['photo', 'text'] as const) for (const len of [10, 900, 1010, 1022, 1024, 3000, 3900, 4000]) for (const outcome of ['✅ Gebucht', '', 'x < y'.repeat(300)]) {
     const compared = values.group(`${kind} ${len} ${outcome.slice(0, 10)}`);
     for (const body of [words.slice(0, len), 'y'.repeat(len)]) {
-      await compared.same(markedHtml(kind, body, outcome), () => shipped(kind, body, outcome), `${kind} ${len}`);
+      await compared.same(markedHtml(kind, body, outcome));
       const bold = `<b>${escapeHtml(body.slice(0, 4))}</b>${escapeHtml(body.slice(4))}`;
-      await compared.same(markedHtml(kind, body, outcome, bold), () => shipped(kind, body, outcome, [{ type: 'bold', offset: 0, length: 4 }]), `${kind} ${len} fett`);
+      await compared.same(markedHtml(kind, body, outcome, bold));
     }
     compared.end();
   }
@@ -526,7 +518,7 @@ test('Übernahme kam nie an und ein anderer Aufruf führt die Kette weiter: der 
   const s = setup({ db: broken.db });
   let finish: () => void = () => {};
   let resumed = 0;
-  s.deps.runner = () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
+  s.deps.runner = () => ({ start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
   s.deps.sweepWaitMs = 200;
   const p = await park(s, OWNER, 'owner_info');
   broken.arm();
@@ -534,7 +526,7 @@ test('Übernahme kam nie an und ein anderer Aufruf führt die Kette weiter: der 
   assert.deepEqual(await states(), ['waiting', 'waiting']);
   const sent = calls('sendMessage').length;
   // Ein zweiter Tipp oder Weckruf kommt dem Durchgang zuvor.
-  void s.parking.wake({ run_id: p.frames[1]!.run_id });
+  void s.parking.wake({ token: p.token });
   await until(() => resumed === 1, 'der Weckruf übernimmt');
   await s.parking.sweep();
   await s.parking.sweep();
@@ -547,7 +539,7 @@ test('Karte gilt als nicht gesendet und auch die Rücknahme scheitert: ein Tipp 
   const s = setup({ db: broken.db, tg: (real) => ({ sendText: async (...a) => { await real.sendText(...a); broken.arm(); throw new KernError('telegram', 'tg_unreachable'); } }) });
   let finish: () => void = () => {};
   let resumed = 0;
-  s.deps.runner = () => ({ open: async () => { throw new Error('nicht hier'); }, start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
+  s.deps.runner = () => ({ start: async () => { throw new Error('nicht hier'); }, continueChain: (frames) => { resumed++; return new Promise((resolve) => { finish = () => resolve({ status: 'done', run_id: frames[0]!.run_id, output: '', steps: [] }); }); } } as ReturnType<ParkingDeps['runner']>);
   s.deps.sweepWaitMs = 200;
   const p = await park(s, OWNER, 'owner_info');
   assert.deepEqual([await states(), s.alerts], [['waiting', 'waiting'], ['finance:owner_info tg_unreachable']]);

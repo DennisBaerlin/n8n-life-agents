@@ -9,7 +9,7 @@
 #   <projekt>snap_<vol>       lifeagents.substrate=n8n-snapshot, lifeagents.snapshot-of, lifeagents.snapshot-key, lifeagents.worktree
 #   <projekt>-testbridge      io.lifeagents.install, lifeagents.substrate=n8n-bridge, lifeagents.bridge-of, lifeagents.worktree
 #   <projekt>-master:wt       lifeagents.substrate=n8n-image, lifeagents.worktree (Abbild)
-# Abgebaut werden geteilte Abbilder (n8n, postgres, caddy …) nie: `stack uninstall` laeuft ohne --delete-data (das loeschte die
+# Abgebaut werden geteilte Abbilder (postgres, caddy …) nie: `stack uninstall` laeuft ohne --delete-data (das loeschte die
 # Abbilder, die dieser Verbund als erster geladen hat, auch wenn ein Nachbar-Verbund sie braucht); die Daten-Volumes entfernt
 # Remove-TestStackStateVolumes selbst, nur mit dem eigenen Install-Etikett.
 # Dot-sourcen; laedt test_install_env.ps1, test_common.ps1 und native_process.ps1. Assert-TestSuiteStateRuntime braucht
@@ -727,7 +727,7 @@ function Start-TestKern([string]$Container, [string]$RepoRoot, [switch]$RealLlm)
     # docker-lokal: Abbild des ausgelieferten Dienstes, der Verbund hat es schon
     Invoke-KernDocker 'Start des Test-Dienstes kern' (@('run', '-d', '--pull', 'never') + (Get-TestStackUnitCommon $project 'n8ntest-gwt-kern' $RepoRoot) + @(
         '--user', $c.User, '--init', '--read-only', '--tmpfs', '/tmp:size=16m', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '-v', "${volume}:/kern:ro",
-        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first', '-e', 'KERN_AGENTS=*', '-e', 'KERN_CRONS=', '-e', 'KERN_INGRESS=on',
+        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first', '-e', 'KERN_CRONS=', '-e', 'KERN_INGRESS=on',
         '--entrypoint', 'sh', $c.Image, '-c', [string]$c.Entrypoint[-1])) | Out-Null
     Wait-KernHealth
 }

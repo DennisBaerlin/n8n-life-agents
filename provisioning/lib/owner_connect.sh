@@ -86,7 +86,7 @@ _oc_wait_reachable() {
 #   dieselbe Pruefung wie doctor), nur dann laedt dort die Uebersicht. Geraete nehmen oft IPv6, ein falscher AAAA-Eintrag
 #   (MyFRITZ!-Adresse der Box) faellt sonst nicht auf. Probe = ein zufaelliger, nicht geheimer /webhook/-Pfad (der Dienst kern
 #   antwortet 404; dieselbe Antwort direkt und ueber die Domain = die Anfrage landete bei ihm) -> gilt fuer alles
-#   hinter /webhook* (Uebersicht, Link-Knoepfe), ohne die geheime App-Adresse. Nie blockierend: ask = bei offenem Punkt
+#   hinter /webhook/* (Uebersicht), ohne die geheime App-Adresse. Nie blockierend: ask = bei offenem Punkt
 #   „Erneut prüfen / Später“ (Erstinstallation, Domain gerade geaendert), report = nur der Kasten (normales Update, ein
 #   bewusst belassener Zustand fragt nicht jedes Mal). Ohne TTY: still (doctor meldet weiterhin). Immer rc 0.
 _oc_device_check() {

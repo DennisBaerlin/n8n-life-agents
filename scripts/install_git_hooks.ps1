@@ -4,7 +4,7 @@
 #   .\scripts\install_git_hooks.ps1     # Hooks in .git/hooks verdrahten
 #
 # prek liest .pre-commit-config.yaml (die Single-Source der Durchsetzung). Stages:
-#   pre-commit  = deterministische Domaenen-Linter (doc/config/workflow/contract/catalog/fn) + Hygiene
+#   pre-commit  = deterministische Domaenen-Linter (doc/config/contract/catalog/fn) + Hygiene
 #   pre-merge-commit = ohne Haken (ein sauberer Merge loest pre-commit nicht aus)
 #   pre-push    = LAN/live + langsam (db_test) + LLM-Suiten-Empfehlung
 #   post-merge/post-commit = generierte Dateien nach Merge neu bauen (post-commit nur fuer einen von Hand aufgeloesten Konflikt-Merge)

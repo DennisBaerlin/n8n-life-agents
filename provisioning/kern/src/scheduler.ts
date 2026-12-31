@@ -9,7 +9,7 @@ import { KernError } from './types.ts';
 import type { Db, LoadedCron, Log, Registry } from './types.ts';
 
 export interface SchedulerDeps {
-  registry: Registry; db: Db; log: Log; enabled: '*' | readonly string[];
+  registry: Registry; db: Db; log: Log; enabled: readonly string[];
   context: JobDeps['context'];
   sweep(): Promise<number>;
   alert(where: string, err: unknown, runId?: string): Promise<void>;
@@ -24,13 +24,9 @@ const HOUR = 3_600_000;
 
 type Claim = { claimed: true } | { claimed: false; reason: string };
 
-export function isEnabled(enabled: '*' | readonly string[], key: string): boolean {
-  return enabled === '*' || enabled.includes(key);
-}
-
 export function makeScheduler(deps: SchedulerDeps) {
   const { db, log, alert, timeZone } = deps;
-  const crons = [...deps.registry.crons.values()].filter((c) => isEnabled(deps.enabled, c.key));
+  const crons = [...deps.registry.crons.values()].filter((c) => deps.enabled.includes(c.key));
   const seen = new Map<string, number>();
   const specs = new Map<string, { expr: string; spec: CronSpec | null }>();
   const running = new Map<string, { done: Promise<void>; abort: AbortController }>();

@@ -1,7 +1,6 @@
 // Ein Agenten-Lauf von der Nachricht bis zur Antwort: Lauf anlegen, Tore, System-Prompt, Gedächtnis, Schleife, Antwort senden.
 // Dazu das Weitermachen einer Kette nach der Karte.
 import { randomBytes } from 'node:crypto';
-import { modelId } from '../../../packages/core/kern/lib/model_id.ts';
 import { textAccess } from './card_text.ts';
 import { boundFields, checkInput, toolSchema } from './check_input.ts';
 import { chatText } from './ingress/markers.ts';
@@ -208,6 +207,13 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   };
 
   // ---- Eine Ebene -------------------------------------------------------------------------------------------------
+  // Nicht über modelId aus packages/core: Dort verlangt config_test einen festen Key, hier kommt er aus der Agenten-Definition.
+  async function modelOf(def: AgentDef, pkg: string): Promise<string> {
+    const row = await host.one<{ id: string }>("SELECT m.n8n_model_id AS id FROM agent.ai_models m WHERE m.model_key = core.fn_config_require($1, 'model', $2)", [pkg, def.model.configKey]);
+    if (!row?.id) throw new KernError('config', 'missing_model');
+    return row.id;
+  }
+
   // Schleife bis Antwort oder Karte; gemeinsam für Start und Weitermachen.
   async function drive(level: Level, s: { snapshot: RunFrame['snapshot']; history: Message[]; notes: StepNote[]; resumed: boolean }): Promise<LevelOutcome> {
     const { agent, run, ctx, signal } = level;
@@ -348,7 +354,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
         deps.log('run_finished', { run_id: run.runId, agent: def.name, code: refused.error });
         return { runId: run.runId, sender, outcome: { kind: 'refused', ...refused } };
       }
-      const model = await modelId(host, agent.package, def.model.configKey);
+      const model = await modelOf(def, agent.package);
       const system = await buildSystem(def, ctx);
       const past = def.memory ? await memory.window(def.memory.name, ctx.chatId, def.memory.turns) : [];
       const maxIterations = typeof def.maxIterations === 'function' ? def.maxIterations(req.task) : def.maxIterations;

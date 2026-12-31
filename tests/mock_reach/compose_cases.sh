@@ -404,7 +404,8 @@ grep -q "REACH_PUBLIC_TARGET='http://127.0.0.1:8088'" "$ROOT/provisioning/lib/re
 
 # Speicher (128 MB je Caddy): Ohne kleines Empfangsfenster hält der Kernel je Leitung bis 32 MB ungelesene Daten vor, zwanzig große Anfragen beendeten
 # den Rand. Die Größengrenze allein reicht nicht: Ohne Längenangabe hilft sie kaum, bei falschem Pfad dann gar nicht.
-eq C_window_every_caddy "$(grep -c '^    image: \*img_caddy$' "$CY")" "$(grep -c '^    sysctls: \*small_window$' "$CY")"
+# n8n und gateway (Profil abgeloest) nennen das Abbild nur für ältere Update-Programme und starten nie.
+eq C_window_every_caddy "$(awk '/^  [a-z0-9-]+:/ { off = 0 } /^    profiles: \[abgeloest\]$/ { off = 1 } /^    image: \*img_caddy$/ && !off { n++ } END { print n }' "$CY")" "$(grep -c '^    sysctls: \*small_window$' "$CY")"
 win="$(sed -n 's/^  net\.ipv4\.tcp_rmem: "[0-9]* [0-9]* \([0-9]*\)"$/\1/p' "$CY")"
 [ -n "$win" ] && [ "$win" -ge 65536 ] && [ "$win" -le 131072 ] && pass C_window_small || fail C_window_small "groesstes Empfangsfenster '${win}', erwartet 65536 bis 131072"
 # Eine Grenze für den ganzen öffentlichen Eingang, knapp über der des Dienstes: Der sagt selbst, dass etwas zu groß ist.

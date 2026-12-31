@@ -44,7 +44,7 @@ Von einer Version vor v0.67.0 geht es nicht direkt auf die neueste: Dazwischen l
 **Von Hand** gehst du den Zwischenschritt nur, wenn eine Nachricht sagt, dass das Update auf die neueste Version nicht geklappt hat oder nicht direkt geht, und dabei einen Befehl mit `update --version` nennt. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt. Das Gleiche gilt, wenn du nach einem Tag noch gar nichts gehört hast.
 
 1. Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.
-2. Gib diesen Befehl ein: `docker exec -it lifeagents-master lifeagents update --version v0.67.0`. Nennt die Nachricht einen anderen, nimm den aus der Nachricht.
+2. Gib diesen Befehl ein: `docker exec -it lifeagents-master lifeagents update --version v0.67.0`. Ist deine Version älter als v0.66.0, schreibe darin `v0.66.1` statt `v0.67.0`. Nennt die Nachricht einen anderen Befehl, nimm den aus der Nachricht.
 3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.
 4. Aktualisiere jetzt wie gewohnt: `docker exec -it lifeagents-master lifeagents update`. Hält das Update noch einmal an, wiederhole die Schritte mit dem Befehl aus der neuen Nachricht.
 

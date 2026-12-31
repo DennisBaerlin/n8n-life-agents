@@ -490,6 +490,8 @@ sc_start() {
   sc_values_read; sc_values_export
   SC_SERVICES="$(_sc_ro rt_stack_services)" && [ -n "$SC_SERVICES" ] \
     || sc_fail start_failed "Die Dienste aus compose.yml liessen sich nicht lesen — nichts gestartet."
+  # Haengt ein Update beim Zwischenschritt, ist dieser Kern schon neu, die eingespielte Version braucht n8n aber noch.
+  ! installed_needs_n8n || SC_SERVICES+=$'\n'"gateway ${LA_PROJECT}-gateway"$'\n'"n8n ${LA_PROJECT}-n8n"
   # Nach einem Docker-Neustart (Boot-Einheit, PartOf=docker.service) startet Docker die Container mit Neustart-Regel
   # gleichzeitig selbst; ein Start in diesem Fenster kann scheitern (compose meldet Fehler) oder der Container endet gleich
   # wieder. Darum nach jedem Start kurz warten, neu lesen und bis zu dreimal starten; was danach steht, ist start_failed.

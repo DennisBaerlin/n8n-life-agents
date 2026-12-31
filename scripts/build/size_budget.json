@@ -12,8 +12,6 @@
 
     { "id": "provisioning", "include": "^provisioning/(?!desktop/).*\\.(sh|tpl)$", "lines": 800 },
 
-    { "id": "build-defs", "include": "^packages/[^/]+/build/.*\\.ps1$", "lines": 600, "bytes": 80000, "line_chars": 5000 },
-
     { "id": "contexts", "include": "^packages/[^/]+/contexts/", "lines": 600, "bytes": 80000, "line_chars": 5000 },
 
     { "id": "agent-test-data", "include": "^tests/(agent|mock_llm)/.*\\.json$", "lines": 600, "bytes": 80000, "line_chars": 10000 },

@@ -18,8 +18,8 @@ a personal project — but credit is given on request.
 
 The supported version is the current `main` branch. PostgreSQL is pinned to
 **17**; issues that only reproduce on other versions are still welcome but may not be actionable. n8n is no longer
-part of the system; on updated installations its tables, including the encrypted credential store, its volumes and the old
-settings file `n8n.env` may remain.
+part of the system; on updated installations its stopped containers, its tables, including the encrypted credential store, its volumes and the
+old settings file `n8n.env` may remain.
 
 Highest-value areas: anything touching credentials, the ways in (Telegram messages, edge proxy and its public paths),
 the HITL approval gate, the PostgreSQL roles and `fn_*` write path, the service `kern` (model calls, overview app), and the

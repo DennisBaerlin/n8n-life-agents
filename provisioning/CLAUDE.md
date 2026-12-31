@@ -55,7 +55,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 ## KI-Anfragen
 
 - Inhalte gehen nur an api.anthropic.com (Privacy-Hard-Rule; externe Gateways ausgeschlossen, `model.ts` lehnt jedes andere Ziel ab, außer der KI-Attrappe auf dem eigenen Gerät). Nie Header, Schlüssel oder Inhalte loggen; Fehler nur als feste Codes.
-- Gespeichert wird je Anfrage nur in `core.llm_usage` (13 Monate): Zahlen, Modell, Name des Agenten, Zeit, nie ein Inhalt. Begründungen → Referenz *KI-Anfragen des Dienstes kern*.
+- `core.llm_usage` (13 Monate) hält nie Inhalte, nur Zahlen, Modell, Agent, Zeit; Inhalte der Läufe leert `runtime.run_content_days`. Gründe → Referenz *KI-Anfragen des Dienstes kern*.
 - Keep-Alive hält den Anfang einer Anfrage nur im RAM (nie Gespräch, nie Platte); Schalter `LLM_GATEWAY_KEEPALIVE_HOURS` (Install-Env vor `core.env`, Standard 24, `0` = aus).
 
 ## Gotchas

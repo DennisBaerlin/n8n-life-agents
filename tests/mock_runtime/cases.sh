@@ -601,6 +601,12 @@ eq U.erstinstallation-kein-tausch '' "$(_upg_changes_compose)"
 eq U.altes-n8n-kein-tausch '' "$(STUB_IMG_lifeagents_n8n=n8nio/n8n:alt STUB_IMG_lifeagents_postgres=postgres:17@neu _upg_changes_compose)"
 if ( STUB_RUNNING=lifeagents-postgres STUB_PG_MAJOR=16 upgrade_detect ) >/dev/null 2>&1; then fail U.pg-hauptversion-bricht-ab "kein Abbruch"; else pass U.pg-hauptversion-bricht-ab; fi
 eq U.sicherung-auf-volume /var/lib/lifeagents/backups "$UPGRADE_BACKUP_DIR"
+# Wohin KI-Anfragen und Telegram-Aufrufe gehen duerfen (loopback_url): nur eine Attrappe auf diesem Geraet. Alles andere traegt Inhalte hinaus.
+for bad in https://api.anthropic.com http://example.org http://127.0.0.1.evil.test:80 http://localhost:8088 http://127a0b0c1:8088 http://127.0.0.1:0 http://127.0.0.1:99999 \
+           http://127.0.0.1:8088/x http://u@127.0.0.1:8088 http://127.0.0.1 http://127.0.0.1:8088/ 'http://[::1]:8088' 'http://127.0.0.1:8088 x' ''; do
+  rc=0; out="$(loopback_url "$bad")" || rc=$?; eq "L.fremdes-ziel-abgelehnt [$bad]" '1|' "$rc|$out"
+done
+eq L.fuehrende-null-normalisiert http://127.0.0.1:8088 "$(loopback_url http://127.0.0.1:08088)"
 # ---------------------------------------------------------------------------- NN: braucht diese Installation n8n noch?
 # Die compose.yml zweier Versionen: die alte ohne, die neue mit Schalter. Zwischen master-Wechsel und Abschluss ist die laufende Datei schon die
 # neue, eingespielt ist noch die alte; nach einem halben Rueckweg ist es umgekehrt.
@@ -626,11 +632,11 @@ eq NN.eingespielt-ohne-n8n 'nein nein' "$(nn_inst v0.67.0 neu neu) $(nn_inst v0.
 eq NN.halber-rueckweg 'ja nein' "$(nn_inst v0.66.0 neu neu v0.66.0 alt) $(nn_inst v0.67.0 neu neu v0.67.0 neu)"
 eq NN.alter-vermerk-zaehlt-nicht nein "$(nn_inst v0.67.0 neu neu v0.66.0 alt)"
 eq NN.ersteinrichtung-zaehlt-die-laufende 'nein ja' "$(nn_inst - - neu) $(nn_inst - - alt)"
-eq NN.baum-unlesbar ja "$(nn_inst v0.67.0 - neu)"
+eq NN.baum-unlesbar nein "$(nn_inst v0.67.0 - neu)"
 # Reste der frueheren Version gegen einen kleinen Verbund: $W/nnv/da nennt die Container, die es gibt, an die laufenden.
 nn_verbund() (   # nn_verbund <befehl> <vorhanden> <laufend> [laesst sich nicht anhalten | docker-weg] -> <rc> <laufend>|<vorhanden>|<compose-aufrufe>
   local rc=0 d="$W/nnv"; rm -rf "$d"; mkdir -p "$d"; LA_KERN_DIR="$d"; echo x > "$d/kern.env"; tr ' ' '\n' <<<"$2" > "$d/da"; tr ' ' '\n' <<<"$3" > "$d/an"; : > "$d/rufe"
-  NN_ART="${4:-}" NN_D="$d"; upgrade_rebuilt() { return 1; }
+  NN_ART="${4:-}" NN_D="$d"; upgrade_rebuilt() { return 1; }; installed_needs_n8n() { [ "${NN_BRAUCHT:-nein}" = ja ]; }
   docker() {
     local l="${*: -1}" s
     case "$*" in
@@ -656,6 +662,10 @@ eq NN.docker-antwortet-nicht '1 kern|kern|' "$(nn_verbund n8n_halt kern kern doc
 eq NN.wiederanlauf '0 kern|kern|start kern' "$(nn_verbund assistant_start kern '')"
 eq NN.wiederanlauf-haelt-reste-an '0 kern|gateway kern n8n' "$(nn_verbund assistant_start 'gateway kern n8n' 'gateway n8n' | cut -d'|' -f1-2)"
 eq NN.laeuft '0 1' "$(for a in kern n8n; do nn_verbund assistant_runs 'kern n8n' "$a" | cut -d' ' -f1; done | paste -sd' ')"
+# Ueber einer eingespielten Version mit n8n (Zwischenschritt haengt, der master ist schon neu) gehoert n8n zum Assistenten: Es laeuft mit an und zaehlt.
+eq NN.wiederanlauf-mit-n8n '0 gateway kern n8n' "$(NN_BRAUCHT=ja nn_verbund assistant_start 'gateway kern n8n' '' | cut -d'|' -f1)"
+eq NN.wiederanlauf-gateway-fehlt '0 kern n8n|kern n8n|start kern;start n8n' "$(NN_BRAUCHT=ja nn_verbund assistant_start 'kern n8n' '')"
+eq NN.laeuft-mit-n8n '0 1 1' "$(for a in 'kern n8n' kern n8n; do NN_BRAUCHT=ja nn_verbund assistant_runs 'kern n8n' "$a" | cut -d' ' -f1; done | paste -sd' ')"
 # Ziel-Abbilder: nie mehr n8n oder Gateway, auch wenn die Datei des Ziels sie noch nennt.
 nn_abbilder() (   # nn_abbilder <dienste jener datei> -> geladene Dienste, sortiert
   rt_stack_images() { local d; for d in $NN_KENNT; do echo "$d $d:1"; done; }; rt_stack_pull() { printf '%s\n' "$@" | sort | tr '\n' ' '; }
@@ -1302,9 +1312,20 @@ eq SC.start-neustart-schleife 'false|start_failed' "$(res .ok)|$(res .reason)"
 # nichts gestartet -> nie ok mit started:[]. Ganz unlesbar endet schon sc_init mit internal.
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor' STUB_FAIL='|config|--profiles' STUB_FAIL_FROM=2 scr start --json
 eq SC.start-dienste-unlesbar 'false|start_failed' "$(res .ok)|$(res .reason)"
-# "Neu starten" weckt stehende Reste der frueheren Version nie: Sie stehen nicht in der compose.yml dieses Kerns.
-STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING='lifeagents-anchor lifeagents-edge lifeagents-n8n lifeagents-gateway' STUB_RUNNING=lifeagents-anchor scr start --json
-eq SC.start-ohne-alte-reste 'true|["edge"]' "$(res .ok)|$(res '.started | sort | tostring')"
+# "Neu starten" laesst n8n und Gateway aus, sobald die eingespielte Version sie nicht braucht. Die Datei dieses Kerns ist immer die neue: Haengt ein
+# Update beim Zwischenschritt, muss n8n trotzdem wieder anlaufen. Die Namen stehen dort nur noch im Profil abgeloest.
+sc_n8n() {   # sc_n8n <VERSION> <datei des eingespielten baums> [fehlerstelle] -> gestartete Dienste
+  STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING="${SC_DA:-lifeagents-anchor lifeagents-edge lifeagents-n8n lifeagents-gateway lifeagents-kern}" STUB_RUNNING=lifeagents-anchor \
+    SC_CFG="$(jq -c '.services += ({n8n:{profiles:["abgeloest"]},gateway:{profiles:["abgeloest"]},kern:{}} | with_entries(.value += {image:"x:t",container_name:"lifeagents-\(.key)"}))' <<<"$SC_CFG")" \
+    STUB_CAT__rt_tree_VERSION="$1" STUB_CAT__rt_tree_provisioning_compose_compose_yml="$2" STUB_FAIL="${3:-}" scr start --json
+  res '.started | sort | tostring'
+}
+eq SC.start-ohne-n8n '["edge","kern"]' "$(sc_n8n v0.67.0 "$(nn_neu)")"
+eq SC.start-vor-dem-umschalten '["edge","gateway","kern","n8n"]' "$(sc_n8n v0.65.0 "$(nn_alt)")"
+eq SC.start-gateway-fehlt '["edge","kern","n8n"]' "$(SC_DA='lifeagents-anchor lifeagents-edge lifeagents-n8n lifeagents-kern' sc_n8n v0.65.0 "$(nn_alt)")"
+eq SC.start-version-unlesbar '["edge","kern"] ["edge","kern"]' "$(sc_n8n v0.67.0 "$(nn_neu)" '|/rt_tree/VERSION') $(sc_n8n v0.67.0 "$(nn_neu)" '|/rt_tree/provisioning/compose/compose.yml')"
+eq SC.start-halber-rueckweg '["edge","gateway","kern","n8n"]' "$(STUB_CAT__var_la_rollback_pending=$'FROM_RELEASE=v0.66.0\nFROM_COMPOSE=/var/lib/lifeagents/backups/b.compose.yml' \
+  STUB_CAT__var_la_backups_b_compose_yml="$(nn_alt)" sc_n8n v0.66.0 "$(nn_neu)")"
 # Test-Weichen kommen nur als Umgebung durch: jede steht in der festen Sperrliste der Antwort-Datei.
 _sw="$(sed -n 's/^SC_TEST_SWITCHES="\(.*\)"$/\1/p' "$ROOT/provisioning/lib/stack_core.sh")"
 _bad=''; for _s in $_sw; do

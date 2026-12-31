@@ -34,10 +34,14 @@ RELEASE_HISTORY_START="v0.35.0"   # erstes Release im Repo; aeltere Tags sind do
 # shellcheck source=rollback.sh
 . "$(dirname "${BASH_SOURCE[0]}")/rollback.sh"
 
-# assistant_start — den Dienst wieder an; nie fatal. Ein Rest einer Version mit n8n geht vorher aus: Er belegte Port 5678.
-assistant_start() { n8n_halt 2>/dev/null || true; kern_start; }
-# assistant_runs — 0 = der Dienst läuft. Ohne kern.env (frisch oder nach dem Zurückholen der Daten) wartet er nur, dann zählt er nicht.
-assistant_runs() { [ ! -s "$LA_KERN_DIR/kern.env" ] || svc_is_active lifeagents-kern; }
+# assistant_start — alles wieder an, was die eingespielte Version braucht (installed_needs_n8n); nie fatal. n8n zuletzt: Stirbt der Lauf
+#   dazwischen, steht es noch, und die Erholung holt alle nach. Braucht sie n8n nicht, geht ein Rest vorher aus: Er belegte Port 5678.
+assistant_start() { if installed_needs_n8n; then kern_start; n8n_wake; else n8n_halt 2>/dev/null || true; kern_start; fi; }
+# assistant_runs — 0 = es läuft, was die eingespielte Version braucht. Ohne kern.env (frisch oder nach dem Zurückholen der Daten) wartet der Dienst
+#   nur, dann zählt er nicht.
+assistant_runs() {
+  { [ ! -s "$LA_KERN_DIR/kern.env" ] || svc_is_active lifeagents-kern; } && { ! installed_needs_n8n || rt_container_running "${LA_PROJECT}-n8n"; }
+}
 # _tell_unchanged <satz> — aus die: Ein im Terminal gestartetes Update hielt nach dem master-Wechsel an (der Runner setzt dann
 #   LIFEAGENTS_UPDATE_REQUESTED=0), bevor es etwas geaendert hat. rc 0 = der Owner weiss es, sonst meldet es der Runner. Der Lauf sagt es selbst,
 #   weil der Runner hier noch der der alten Version ist und jeden Exit ungleich 0 als halb fertig meldet. <satz> nennt den Befehl, der weiterhilft.

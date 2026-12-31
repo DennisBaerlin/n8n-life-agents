@@ -35,7 +35,7 @@ Vertrag → `docs/package-contract.md` §4; Rollen → Köpfe von `util_create_c
 ## Berater und Dienst-Namen
 
 - **Zwei Onboarding-Tore im finance-Berater:** Das Core-first-Tor (`gates.coreOnboarding`) ist der Boden, das per Config schaltbare Tor des Beraters (`refuse`, `feature.onboarding_gate`) danach die strengere Stufe. career leitet dort nicht um, sondern ergänzt einen Prompt-Abschnitt: Der career_advisor ist selbst der Onboarding-Agent.
-- **`core.services` liest der Dienst nicht:** Sein Lader löst Aliase aus Manifest und Dateinamen auf, ohne Datenbank; die Tabelle füllt der Seed.
+- **Der Lader liest `core.services` nicht:** Er löst Aliase aus Manifest und Dateinamen auf, ohne Datenbank. Vor einem Werkzeug eines fremden Pakets prüft `core.fn_resolve_service` gegen die Tabelle; sie füllt der Seed.
 
 ## Command-Registry
 

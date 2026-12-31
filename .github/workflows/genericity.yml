@@ -675,7 +675,7 @@ jobs:
           ai="$(docker inspect -f '{{.Config.Image}}' "$LA_PROJECT-anchor")"
           if printf '%s\n' "$before" | grep -qxF "$ai"; then echo "FAIL $ai auf der Merkliste (lag vor dem ersten up nicht da)"; exit 1; fi
           core_run del uninstall --delete-data
-          core_res del | jq -e '.ok and (.removed.volumes | length) == 9 and (.removed.images | length) > 0'
+          core_res del | jq -e --argjson n "$(sed -n 's/^LA_STATE_VOLUMES="\(.*\)"$/\1/p' provisioning/lib/runtime.sh | wc -w)" '.ok and (.removed.volumes | length) == $n and (.removed.images | length) > 0'
           core_res del | jq -e --arg m "$MASTER_PIN" '[.kept[] | select(.what == $m)] | length == 1'   # nutzt der Kern gerade
           for i in $imgs; do
             [ "$i" = "$MASTER_PIN" ] && continue
@@ -1606,7 +1606,7 @@ jobs:
           imgs="$(LA_MASTER_IMAGE="$B_REF" docker compose -p "$LA_PROJECT" -f provisioning/compose/compose.yml --profile tunnel --profile fritzbox config --images | sort -u)"
           CORE_IMAGE="$B_REF" core_run un2 uninstall --delete-data
           # Bestand der App ohne Merkliste: kein Abbild wird entfernt (es koennte vorher schon da gewesen sein).
-          core_res un2 | jq -e '.ok and .removed.images == [] and (.removed.volumes | length) == 9'
+          core_res un2 | jq -e --argjson n "$(sed -n 's/^LA_STATE_VOLUMES="\(.*\)"$/\1/p' provisioning/lib/runtime.sh | wc -w)" '.ok and .removed.images == [] and (.removed.volumes | length) == $n'
           for i in $imgs; do docker image inspect "$i" >/dev/null 2>&1 || { echo "FAIL Abbild $i entfernt"; exit 1; }; done
           test -z "$(docker ps -a --filter "label=io.lifeagents.install=$LA_PROJECT" --format '{{.Names}}')"
           test -z "$(docker volume ls --filter "label=io.lifeagents.install=$LA_PROJECT" --format '{{.Name}}')"

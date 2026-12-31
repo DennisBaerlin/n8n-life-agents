@@ -398,8 +398,9 @@ services:
         printf '%s' "$$LA_CADDYFILE" > /tmp/Caddyfile
         exec caddy run --config /tmp/Caddyfile --adapter caddyfile
 
-  # Nur Namen, nie gestartet: Updates aus v0.60 bis v0.66.1 laden mit der Datei des Ziels auch die Abbilder von `n8n` und `gateway`
+  # Nur Namen, nie angelegt: Updates aus v0.60 bis v0.66.1 laden mit der Datei des Ziels auch die Abbilder von `n8n` und `gateway`
   # (rt_target_images dort) und braechen ohne Eintrag ab. Das Abbild des Rands ist ohnehin da. Listen lassen sie aus (_rt_stack_config).
+  # Ueber dieselben Namen wecken `n8n_wake` und `stack start` vorhandene Container, solange die eingespielte Version n8n braucht.
   n8n:
     profiles: [abgeloest]
     image: *img_caddy

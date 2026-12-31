@@ -169,15 +169,16 @@ kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || if declare -F upgrade_rebuilt
 compose_needs_n8n() { ! grep -q '^      KERN_APP: "on"$' "$1" 2>/dev/null; }
 # installed_needs_n8n — dasselbe fuer die eingespielte Version (VERSION). LA_COMPOSE_FILE taugt dafuer nicht: Vom master-Wechsel bis zum Ende des
 #   Laufs ist sie schon die neue. Sind nur die Daten zurueck (Vermerk nennt VERSION als Ziel), ist auch der Baum noch der neue, dann gilt
-#   FROM_COMPOSE. Ohne VERSION (Ersteinrichtung) zaehlt die laufende Datei; unlesbar = braucht es.
+#   FROM_COMPOSE. Ohne VERSION (Ersteinrichtung) zaehlt die laufende Datei. Unlesbar = braucht es nicht: So ist fast jede Installation, und ein
+#   zu Unrecht gestartetes n8n naehme dem Dienst kern den Port 5678.
 installed_needs_n8n() {
-  local v note back rc=0
+  local v note back file rc=0
   back="$(lifeagents_runtime_dir)/provisioning/compose/compose.yml"
   v="$(_rt_installed_cat "$(lifeagents_version_marker)")" || rc=$?
-  case "$rc" in 0) ;; 1) compose_needs_n8n "$LA_COMPOSE_FILE"; return ;; *) return 0 ;; esac
+  case "$rc" in 0) ;; 1) compose_needs_n8n "$LA_COMPOSE_FILE"; return ;; *) return 1 ;; esac
   note="$(_rt_installed_cat "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/rollback.pending" || true)"
   if [ -n "$v" ] && grep -qxF "FROM_RELEASE=$v" <<<"$note" && grep -q '^FROM_COMPOSE=.' <<<"$note"; then back="$(sed -n 's/^FROM_COMPOSE=//p' <<<"$note")"; fi
-  compose_needs_n8n - <<<"$(_rt_installed_cat "$back")"
+  file="$(_rt_installed_cat "$back")" && compose_needs_n8n - <<<"$file"
 }
 # _rt_installed_cat <pfad im master> — der Kern hat die Volumes nicht eingehaengt. rc 1 = fehlt, 2 = nicht lesbar.
 _rt_installed_cat() {
@@ -197,6 +198,14 @@ n8n_halt() {
     [ "$k" -eq 1 ] || rc=1
   done
   return "$rc"
+}
+# n8n_wake — die vorhandenen Container n8n und gateway starten; nie fatal. Nur rufen, wenn die eingespielte Version sie braucht (installed_needs_n8n).
+#   Einzeln, denn fehlt einer, startete `compose start` auch den anderen nicht. Das Profil, weil beide Namen nur noch dort stehen.
+n8n_wake() {
+  local s
+  for s in gateway n8n; do
+    [ -z "$(rt_container_id "${LA_PROJECT}-$s" || true)" ] || COMPOSE_PROFILES=abgeloest _rt_compose start "$s" >/dev/null 2>&1 || true
+  done
 }
 # rt_service_env <dienst> <name> -> Wert aus der compose.yml dieses Stands (leer = leer oder nicht gesetzt); rc != 0 = Datei nicht lesbar oder
 #   Dienst unbekannt. Die aufgeloeste Fassung enthaelt das Superuser-Passwort: sie geht nur in jq. Braucht pipefail beim Aufrufer:

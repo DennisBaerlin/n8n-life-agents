@@ -169,7 +169,7 @@ kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || if declare -F upgrade_rebuilt
 compose_needs_n8n() { ! grep -q '^      KERN_APP: "on"$' "$1" 2>/dev/null; }
 # installed_needs_n8n — dasselbe fuer die eingespielte Version (VERSION). LA_COMPOSE_FILE taugt dafuer nicht: Vom master-Wechsel bis zum Ende des
 #   Laufs ist sie schon die neue. Sind nur die Daten zurueck (Vermerk nennt VERSION als Ziel), ist auch der Baum noch der neue, dann gilt
-#   FROM_COMPOSE. Ohne VERSION (Ersteinrichtung) zaehlt die laufende Datei. Unlesbar = braucht es nicht: So ist fast jede Installation, und ein
+#   FROM_COMPOSE. Ohne VERSION (Ersteinrichtung) zaehlt die laufende Datei. Unlesbar oder leer = braucht es nicht: So ist fast jede Installation, und ein
 #   zu Unrecht gestartetes n8n naehme dem Dienst kern den Port 5678.
 installed_needs_n8n() {
   local v note back file rc=0
@@ -178,7 +178,7 @@ installed_needs_n8n() {
   case "$rc" in 0) ;; 1) compose_needs_n8n "$LA_COMPOSE_FILE"; return ;; *) return 1 ;; esac
   note="$(_rt_installed_cat "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/rollback.pending" || true)"
   if [ -n "$v" ] && grep -qxF "FROM_RELEASE=$v" <<<"$note" && grep -q '^FROM_COMPOSE=.' <<<"$note"; then back="$(sed -n 's/^FROM_COMPOSE=//p' <<<"$note")"; fi
-  file="$(_rt_installed_cat "$back")" && compose_needs_n8n - <<<"$file"
+  file="$(_rt_installed_cat "$back")" && [ -n "$file" ] && compose_needs_n8n - <<<"$file"
 }
 # _rt_installed_cat <pfad im master> — der Kern hat die Volumes nicht eingehaengt. rc 1 = fehlt, 2 = nicht lesbar.
 _rt_installed_cat() {

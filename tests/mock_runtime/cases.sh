@@ -613,7 +613,7 @@ eq L.fuehrende-null-normalisiert http://127.0.0.1:8088 "$(loopback_url http://12
 nn_alt() { printf 'services:\n  n8n:\n    image: n:1\n  kern:\n    environment:\n      KERN_INGRESS: "on"\n'; }
 nn_neu() { nn_alt; printf '      KERN_APP: "on"\n'; }
 nn_ja() { if "$@"; then echo ja; else echo nein; fi; }
-nn_alt > "$W/nn.alt"; nn_neu > "$W/nn.neu"
+nn_alt > "$W/nn.alt"; nn_neu > "$W/nn.neu"; : > "$W/nn.leer"
 nn_datei() { printf '%s\n' "$1" > "$W/nn.x"; nn_ja compose_needs_n8n "$W/nn.x"; }
 eq NN.datei-alt-neu 'ja nein' "$(nn_ja compose_needs_n8n "$W/nn.alt") $(nn_ja compose_needs_n8n "$W/nn.neu")"
 eq NN.datei-nur-genau-diese-form 'ja ja ja ja' "$(nn_datei '      KERN_APP: "off"') $(nn_datei '#      KERN_APP: "on"') $(nn_datei '      KERN_APP: on') $(nn_datei '      KERN_APP_PATH: "on"')"
@@ -632,7 +632,7 @@ eq NN.eingespielt-ohne-n8n 'nein nein' "$(nn_inst v0.67.0 neu neu) $(nn_inst v0.
 eq NN.halber-rueckweg 'ja nein' "$(nn_inst v0.66.0 neu neu v0.66.0 alt) $(nn_inst v0.67.0 neu neu v0.67.0 neu)"
 eq NN.alter-vermerk-zaehlt-nicht nein "$(nn_inst v0.67.0 neu neu v0.66.0 alt)"
 eq NN.ersteinrichtung-zaehlt-die-laufende 'nein ja' "$(nn_inst - - neu) $(nn_inst - - alt)"
-eq NN.baum-unlesbar nein "$(nn_inst v0.67.0 - neu)"
+eq NN.baum-unlesbar 'nein nein' "$(nn_inst v0.67.0 - neu) $(nn_inst v0.67.0 leer neu)"
 # Reste der frueheren Version gegen einen kleinen Verbund: $W/nnv/da nennt die Container, die es gibt, an die laufenden.
 nn_verbund() (   # nn_verbund <befehl> <vorhanden> <laufend> [laesst sich nicht anhalten | docker-weg] -> <rc> <laufend>|<vorhanden>|<compose-aufrufe>
   local rc=0 d="$W/nnv"; rm -rf "$d"; mkdir -p "$d"; LA_KERN_DIR="$d"; echo x > "$d/kern.env"; tr ' ' '\n' <<<"$2" > "$d/da"; tr ' ' '\n' <<<"$3" > "$d/an"; : > "$d/rufe"
@@ -672,8 +672,8 @@ nn_abbilder() (   # nn_abbilder <dienste jener datei> -> geladene Dienste, sorti
   NN_KENNT="$1"; rt_container_running() { return 1; }; rt_target_images "$W/nn.neu" m:1
 )
 eq NN.ziel-ohne-n8n 'edge postgres |edge postgres ' "$(nn_abbilder 'postgres n8n gateway edge')|$(nn_abbilder '')"
-# Die Update-Programme vor v0.67.0 laden fest auch `n8n` und `gateway`: Beide Namen muss die Datei kennen, mit dem Abbild des Rands. Kein
-# Start darf sie treffen, sonst weckte `stack start` einen stehenden n8n-Container. Hier mit dem echten compose (liest nur die Datei).
+# Die Update-Programme vor v0.67.0 laden fest auch `n8n` und `gateway`: Beide Namen muss die Datei kennen, mit dem Abbild des Rands. Die
+# Listen lassen beide aus; geweckt werden sie nur gezielt (`n8n_wake`, `sc_start`). Hier mit dem echten compose (liest nur die Datei).
 nn_echt() ( export LA_PG_SUPERPW=x LA_EDGE_PORT=1 LA_WIZARD_PORT=2; "$(PATH="${PATH//"$W/bin:"/}" command -v docker)" compose -f "$ROOT/provisioning/compose/compose.yml" "$@" )
 nn_abbild() { nn_echt config --format json "$1" 2>/dev/null | jq -r --arg s "$1" '.services[$s].image // "fehlt"'; }
 eq NN.alte-namen-mit-dem-abbild-des-rands "$(nn_abbild edge) $(nn_abbild edge)" "$(nn_abbild n8n) $(nn_abbild gateway)"

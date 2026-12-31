@@ -37,15 +37,17 @@ Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versu
 
 ### Erst ein Zwischenschritt {#zwischenschritt}
 
-Von einer Version vor v0.67.0 geht es nicht direkt auf die neueste: Dazwischen liegt v0.67.0, und ist deine älter als v0.66.0, davor noch v0.66.1. **Das macht dein Assistent von selbst:** Er installiert erst die Zwischenversion, danach die neueste, und schreibt dir vor jedem Zwischenschritt eine Nachricht. Du tippst nur einmal auf **Jetzt aktualisieren** oder gibst einmal `lifeagents update` ein. Es dauert länger als ein gewöhnliches Update, und der Bot antwortet zwischendurch zeitweise nicht. Lass den Rechner so lange an.
+Von einer älteren Version geht es nicht direkt auf die neueste. **Den Zwischenschritt macht dein Assistent von selbst** und schreibt dir vorher eine Nachricht. Ist deine Version älter als v0.67.0, installiert er erst v0.67.0 und danach die neueste. Ist sie sogar älter als v0.66.0, sind es zwei Schritte: erst v0.66.1, dann v0.67.0, danach die neueste. Du startest das Update nur einmal, mit **Jetzt aktualisieren** im Chat oder mit dem Befehl im Textfenster. Es dauert länger als ein gewöhnliches Update, und der Bot antwortet zwischendurch zeitweise nicht. Lass den Rechner so lange an.
 
 **Kommt dabei eine Nachricht, dass das Update auf die Zwischenversion nicht fertig geworden ist, musst du nichts tun,** auch wenn dort ein Befehl steht. Dein Assistent versucht es noch einmal. Klappt es auch dann nicht, schreibt er dir, dass das Update auf die neueste Version nicht geklappt hat, und sagt dir, wie es weitergeht. Hat diese Nachricht den Knopf **Erneut versuchen**, tippe zuerst darauf. Ist es eine **Sicherheitswarnung**, installiere nichts von Hand und lies [Sicherheitswarnung](#security).
 
 **Von Hand** gehst du den Zwischenschritt nur, wenn eine Nachricht sagt, dass das Update auf die neueste Version nicht geklappt hat oder nicht direkt geht, und dabei einen Befehl mit `update --version` nennt. Vielleicht steht dort auch „Du musst jetzt nichts tun“. Dein Assistent läuft zwar weiter, neue Versionen bekommst du aber erst nach dem Zwischenschritt. Das Gleiche gilt, wenn du nach einem Tag noch gar nichts gehört hast.
 
 1. Öffne auf dem Rechner, auf dem dein Assistent läuft, das Textfenster: mit der Start-App auf dem Mac das Programm „Terminal“, unter Windows die „PowerShell“, auf einem Linux-Server dessen Terminal. In der Start-App selbst und im Chat geht dieser Schritt nicht.
-2. Gib diesen Befehl ein: `docker exec -it lifeagents-master lifeagents update --version v0.67.0`. Ist deine Version älter als v0.66.0, schreibe darin `v0.66.1` statt `v0.67.0`. Nennt die Nachricht einen anderen Befehl, nimm den aus der Nachricht.
-3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort noch die alte Version, warte noch etwas.
+2. Gib den Befehl aus der Nachricht ein. Hast du keinen, sieh zuerst nach, welche Version du hast: `docker exec -it lifeagents-master lifeagents version`. Dann gib den passenden Befehl ein:
+   - älter als v0.66.0: `docker exec -it lifeagents-master lifeagents update --version v0.66.1`
+   - v0.66.0 oder v0.66.1: `docker exec -it lifeagents-master lifeagents update --version v0.67.0`
+3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort nach einer halben Stunde noch die alte Version, [melde das Problem](#melden).
 4. Aktualisiere jetzt wie gewohnt: `docker exec -it lifeagents-master lifeagents update`. Hält das Update noch einmal an, wiederhole die Schritte mit dem Befehl aus der neuen Nachricht.
 
 Solange der Zwischenschritt läuft oder noch aussteht, kann `lifeagents doctor` Rotes zeigen, obwohl der Bot läuft. Das ist in dieser Zeit normal. Prüfe erst wieder, wenn die neueste Version installiert ist.

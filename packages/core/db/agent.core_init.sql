@@ -9,14 +9,8 @@
 --   lazy   + NULL          -> Manifest jedes Agenten (on-demand fetch)
 --   lazy   + '<agent>'     -> Manifest nur von <agent>
 --
--- Lade-Logik ist fuer alle Agenten identisch und im n8n-Sub-Workflow
--- "agent.tool_load_context" (id UpUCUpPLqNnosD5B) gekapselt: ein executeWorkflow-Call
--- mit Input { agent_name, include_manifest, audience? } liefert den fertigen system_prompt.
--- Diese Assembly (Static-Concat + optionales Manifest) lebt bewusst im Workflow,
--- nicht hier als DB-Funktion/View; diese Datei bleibt reines Schema.
---   include_manifest = 'false' -> nur Static-Concat, kein Manifest
---                                 (fuer Agenten ohne load_context-Tool, z. B. Orchestrator/Router)
---   sonst (default / 'true')    -> Static-Concat + Manifest
+-- Lade-Logik ist fuer alle Agenten identisch: provisioning/kern/src/prompt.ts setzt daraus den
+-- System-Prompt zusammen; diese Datei bleibt reines Schema.
 -- Lazy-Content-Fetch erfolgt danach on-demand per "load_context"-Tool des Agenten.
 --
 -- Effektive Query-Muster:

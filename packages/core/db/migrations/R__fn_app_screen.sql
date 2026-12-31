@@ -1,6 +1,6 @@
 -- ============================================================
 -- core.fn_app_screen (READ + Ein-Tipp-Aktion, Dispatcher) — der eine Eingang der Mini-App „Übersicht“ (docs/package-contract.md §3.12)
---   Die Seite schickt per POST {init_data, screen?, params?} oder {init_data, action} (roh als Text, der Workflow reicht
+--   Die Seite schickt per POST {init_data, screen?, params?} oder {init_data, action} (roh als Text, der Dienst reicht
 --   ihn ungeprueft durch). Mit action: initData zusaetzlich hoechstens app.action_max_age_s alt (fehlt der Wert ->
 --   unavailable), nach Person/Schalter weiter an core.fn_app_action (Vorrang vor screen; action kein Text -> malformed).
 --   Kette, jede Stufe lehnt ueber core.fn_app_refusal ab (nie ein RAISE, sonst ein Owner-Alert je Muell-Anfrage):
@@ -27,7 +27,7 @@
 --   bot: echter Benutzername des Bots (core.fn_app_bot_username, sonst null) fuer die Chat-Nachricht der Zeilen „Das kannst du tun“.
 --   banners neben screens nur, wenn die Person keinen Bildschirm hat (ein Kind ohne Konto kann trotzdem eine offene Sache haben).
 --   RUECKGABE: {ok:true, ui, screens:[{screen, title, icon}], bot, first?:{screen, view}, banners?} | {ok:true, ui, view} | {ok, toast} (Aktion) |
---              core.fn_app_refusal(...); send einer Aktion (core.fn_app_action) nimmt der Workflow vor der Antwort weg; jede unerwartete Ausnahme -> core.fn_app_refusal('error') (Notnetz).
+--              core.fn_app_refusal(...); send einer Aktion (core.fn_app_action) nimmt der Dienst vor der Antwort weg; jede unerwartete Ausnahme -> core.fn_app_refusal('error') (Notnetz).
 --   Tests: tests/db/core/test_fn_app_screen.sql, tests/db/finance/test_fn_app_action.sql (Aktion)
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_app_screen(p text)

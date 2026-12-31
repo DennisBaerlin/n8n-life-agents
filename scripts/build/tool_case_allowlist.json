@@ -1,4 +1,0 @@
-{
-  "_comment": "contract_lint Check 36 (Werkzeug braucht Testfall), Ratchet-Ausnahmeliste: Schreib-Werkzeuge ohne Fall in tests/agent. Nur Streichen erlaubt (sobald ein Fall das Werkzeug erwartet, muss der Eintrag raus); ein neuer Eintrag ist verboten, ein ueberfluessiger ein Lint-Fehler.",
-  "allow": []
-}

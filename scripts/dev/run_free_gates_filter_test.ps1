@@ -19,8 +19,8 @@ $plan = @(Get-Plan @{})
 Assert-That ($all.Count -gt 20 -and ($plan -join ',') -eq ($all -join ',')) "ohne Filter: alle $($all.Count) Suiten"
 $plan = @(Get-Plan @{ Suites = 'bot_menu,app_endpoint' })
 Assert-That ($plan.Count -eq 2 -and $plan[0] -eq 'bot_menu' -and $plan[1] -eq 'app_endpoint') '-Suites bot_menu,app_endpoint: genau diese zwei'
-$plan = @(Get-Plan @{ Suites = 'llm_gateway' })
-Assert-That ($plan.Count -eq 1 -and $plan[0] -eq 'llm_gateway') '-Suites llm_gateway: nur llm_gateway'
+$plan = @(Get-Plan @{ Suites = 'app_endpoint' })
+Assert-That ($plan.Count -eq 1 -and $plan[0] -eq 'app_endpoint') '-Suites app_endpoint: nur app_endpoint'
 $plan = @(Get-Plan @{ Suites = 'backup' })
 $parts = @($all | Where-Object { $_ -match '^backup_[0-9]+$' })
 Assert-That ($parts.Count -ge 2 -and ($plan -join ',') -eq ($parts -join ',')) "-Suites backup: alle Teile ($($plan -join ','))"
@@ -30,9 +30,9 @@ $inJobs = @($jobs | ForEach-Object { $_ -split ',' })
 Assert-That ($jobs.Count -gt 1 -and -not @($jobs | Where-Object { -not $_ }).Count) "-ListJobs: $($jobs.Count) Jobs, keiner leer"
 Assert-That ((@($inJobs | Sort-Object) -join ',') -eq (@($all | Sort-Object) -join ',')) '-ListJobs: jede Suite genau einmal'
 # Handstart mit Auswahl (free-gates.yml, Eingabe suites): nur Jobs mit gewaehlten Suiten, gekuerzt; Teil-Name waehlt alle Teile.
-$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'llm_gateway,backup' | Out-String))
+$sel = @(ConvertFrom-JsonList (& $gates -ListJobs -Suites 'app_endpoint,backup' | Out-String))
 $selSuites = @($sel | ForEach-Object { $_ -split ',' })
-Assert-That ((@($selSuites | Sort-Object) -join ',') -eq (@(@('llm_gateway') + $parts | Sort-Object) -join ',')) "-ListJobs -Suites llm_gateway,backup: $($sel -join ' | ')"
+Assert-That ((@($selSuites | Sort-Object) -join ',') -eq (@(@('app_endpoint') + $parts | Sort-Object) -join ',')) "-ListJobs -Suites app_endpoint,backup: $($sel -join ' | ')"
 $threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 0.1) } catch { $threw = "$_" -match 'Stueck' }
 Assert-That $threw '-ListJobs: ein Stueck ueber der Grenze (Summe Min) wirft'
 $threw = $false; try { [void](& $gates -ListJobs -ChunkBudgetMin 5.5) } catch { $threw = $true }
@@ -146,7 +146,7 @@ Assert-That (-not $lost.Count) "jede Suite hat ihren Treiber (fehlt: $($lost -jo
 $old = @($drivers | Where-Object { [System.IO.File]::ReadAllText((Join-Path $repo ($_.Script -replace '\\', '/'))) -match 'Resolve-OrchestratorIngress|Invoke-HitlResume|Start-TestCron' } | ForEach-Object { $_.Suite })
 Assert-That (-not $old.Count) "keine Suite schickt etwas an den Verteiler, eine Karte oder einen Zeitgeber in n8n ($($old -join ', '))"
 
-# Der Dienst belegt den Port, den llm_gateway_test und bot_menu_test selbst brauchen: Wer ihn startet, haelt ihn im finally an.
+# Der Dienst belegt den Port, den bot_menu_test selbst braucht: Wer ihn startet, haelt ihn im finally an.
 function Get-CallCount($Ast, [string]$Name) { @($Ast.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -and $x.GetCommandName() -eq $Name }, $true)).Count }
 $da = [System.Management.Automation.Language.Parser]::ParseFile($driver, [ref]$null, [ref]$null)
 $tries = @($da.FindAll({ param($x) $x -is [System.Management.Automation.Language.TryStatementAst] -and $x.Finally }, $true) |

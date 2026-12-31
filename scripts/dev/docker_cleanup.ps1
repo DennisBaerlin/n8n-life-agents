@@ -11,7 +11,7 @@
 #              Projekt zuordnen, es trifft darum auch verwaiste Volumes fremder Docker-Projekte.
 #   Images     Zwischenstaende ohne Namen (dangling) mit Label lifeagents.substrate-base. io.lifeagents.install allein ist nie eigen (echte Start-App-Installation).
 #              Dazu alte getaggte Abbilder, die kein Container nutzt (Select-StaleOwnImages): master:<Tag> aelter als die letzten zwei
-#              stabilen Tags, <kuerzel>-master:wt und <kuerzel>-wizardtest anderer Sessions, substrate-base mit nicht mehr gepinnter n8n-Version.
+#              stabilen Tags, <kuerzel>-master:wt und <kuerzel>-wizardtest anderer Sessions, jedes substrate-base (baut niemand mehr).
 #              Geloescht wird mit `docker rmi <name:tag>` ohne -f.
 # Voraussetzung: Docker-Daemon. Ohne Docker meldet das Skript es und endet mit Exit 0.
 #
@@ -23,7 +23,6 @@ param([switch]$Apply, [switch]$IncludeOrphanAnonymousVolumes)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\docker_cleanup_select.ps1')
-. (Join-Path $PSScriptRoot '..\lib\version_pins.ps1')
 
 function Invoke-Docker([string[]]$CmdArgs) {
     $out = & docker @CmdArgs 2>$null
@@ -44,9 +43,7 @@ foreach ($lbl in $OwnImageLabels) {
 $images = @($images | Sort-Object -Unique)
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $stableTags = @(& git -C $repoRoot tag --list 'v*' 2>$null)
-$n8nPin = ''
-try { $n8nPin = (Get-RuntimePins $repoRoot).N8n } catch { Write-Host "n8n-Pin nicht lesbar ($($_.Exception.Message)): alte substrate-base-Abbilder bleiben." -ForegroundColor Yellow }
-$staleImages = @(Select-StaleOwnImages @((Invoke-Docker @('images', '--format', '{{.Repository}}:{{.Tag}}')).Out) @((Invoke-Docker @('ps', '-a', '--format', '{{.Image}}')).Out) $stableTags $n8nPin @(Get-OwnSessionPrefixes))
+$staleImages = @(Select-StaleOwnImages @((Invoke-Docker @('images', '--format', '{{.Repository}}:{{.Tag}}')).Out) @((Invoke-Docker @('ps', '-a', '--format', '{{.Image}}')).Out) $stableTags @(Get-OwnSessionPrefixes))
 
 Write-Host ("Container (gestoppt, eigen): {0}" -f $containers.Count)
 $containers | ForEach-Object { Write-Host ("  {0}  [{1}]" -f $_.Name, $_.State) }

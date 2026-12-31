@@ -4,8 +4,8 @@
 --   'backup_encryption_key_prev_<UTC>'-Zeilen = fruehere, die nur noch entschluesseln. Eine prev-Zeile
 --   entsteht einzig beim Restore mit einem mitgebrachten Schluessel vom Notfallblatt (backup_cli.sh).
 -- Zweck:   Ablage des Backup-Schluessels ohne Repo-Beruehrung (diese Tabelle wird nie geseedet —
---          seed_data.sh fasst nur core.config + agent.ai_models + Contexts an) und ohne n8n-Env-
---          Oeffnung. Der Schluessel ist kategorisch anders als die Rollen-Passwoerter (die liegen in
+--          seed_data.sh fasst nur core.config + agent.ai_models + Contexts an) und ohne
+--          Umgebungs-Variable im Dienst. Der Schluessel ist kategorisch anders als die Rollen-Passwoerter (die liegen in
 --          /etc/lifeagents/<pkg>.env, frei neu-wuerfelbar): der Installer ueberschreibt ihn nie (sonst
 --          waeren bereits erstellte Backups und das Notfallblatt wertlos) -> eigene, schwer-versehentlich-
 --          ueberschreibbare DB-Heimat (ON CONFLICT DO NOTHING), getrennt vom Datei-Secret-Lebenszyklus.

@@ -1,8 +1,8 @@
 -- ============================================================
 -- core.fn_collect_chat_since() -> TABLE(agent_name text, source_id bigint, content text)
 --   Sammelt je Quelltabelle die neuen Owner-Nachrichten seit dem per-Tabelle-Watermark fuer den
---   opt-in Lern-Loop (agent.guide.cron_learn_context). n8n besitzt die agent.<agent>_chat_memory-Tabellen
---   mit je eigener id-Sequenz -> ein Cursor je agent_name (agent.guide_learn_watermark).
+--   opt-in Lern-Loop (agent.guide.cron_learn_context). die agent.<agent>_chat_memory-Tabellen
+--   haben je eine eigene id-Sequenz -> ein Cursor je agent_name (agent.guide_learn_watermark).
 --   Core kennt kein Paket:
 --     * Quellen = alle agent.*_chat_memory (dynamisch, Muster util_clear_chat_memory) ausser orchestrator
 --       (der Verteiler speichert dieselben Nachrichten, die der Fach-Agent bekommt -> Duplikat-Quelle).
@@ -10,7 +10,7 @@
 --     * Nur Owner-Nachrichten: session_id = Telegram-Chat des Owners (agent.fn_owner_person_id +
 --       agent.fn_person_chat_id, dieselbe family-Quelle wie fn_resolve_sender). Owner nicht gepairt ->
 --       nichts (fail-closed); sonst koennten Mitglieder-Nachrichten als Vorschlag beim Owner landen.
---     * Fehlende Watermark = 0 (neue Agent-Tabelle: n8n legt sie beim ersten Turn an -> ihr erstes Gespraech
+--     * Fehlende Watermark = 0 (neue Agent-Tabelle entsteht beim ersten Turn -> ihr erstes Gespraech
 --       zaehlt); schon gefuellte Altquellen tragen eine einmalige Startmarke (ihre Alt-Historie geht nie ans Lern-Modell).
 --       STABLE, read-only.
 --   Rueckgabe: je Zeile agent_name (Quelle ohne Suffix _chat_memory), source_id (m.id), content.
@@ -18,9 +18,9 @@
 --     * m.id > last_seen_id
 --     * message->>'type' = 'human'  (KI-Antworten sind kein Lernstoff)
 --     * Owner-Text endet vor dem Wechsel-Block des Orchestrators (Kennung v_switch, Gegenstueck in
---       packages/core/build/workflows/agent.orchestrator.ps1 New-AgentCall): die angehaengte Antwort des
+--       provisioning/kern/src/ingress/net.ts): die angehaengte Antwort des
 --       vorigen Agenten ist kein Owner-Text; content = nur der Satz davor, ohne Satz faellt die Zeile weg
---     * nicht-leerer message->>'content' (n8n legt type und content nebeneinander oben ab)
+--     * nicht-leerer message->>'content' (type und content liegen nebeneinander oben)
 --     * der Satz steht wortgleich als human-Zeile derselben Session beim Verteiler ('Agent input' geht an beide). Nur so ist er
 --       belegt vom Owner: Fach-Agenten speichern auch feste Auftraege (Knoepfe, Handoff, Abgabe-Netz) als human-Zeile.
 --       '[Proactive message]' (agent.fn_note_proactive_turn) steht in beiden und faellt darum eigens weg. Keine

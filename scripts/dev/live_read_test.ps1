@@ -18,13 +18,6 @@ $v = Get-LiveSqlCommand 'lifeagents'
 Assert-True 'docker exec -i im Postgres-Container, SQL von stdin' ($v -match '^docker exec -i -u postgres lifeagents-postgres psql ' -and $v -notmatch 'runuser')
 Assert-True 'Projektname steuert den Container (Test-Verbund)' ((Get-LiveSqlCommand 'abc') -match 'abc-postgres')
 
-Write-Host 'Mitschrift-Befehl'
-$u = Get-LiveUsageCommand 'lifeagents' '' 100
-Assert-True 'curl im master, nur limit' ($u -eq "docker exec lifeagents-master curl -fsS 'http://127.0.0.1:8090/__usage?limit=100'")
-$u = Get-LiveUsageCommand 'lifeagents' '1700000000000abc' 50
-Assert-True 'curl im master, after + limit' ($u -eq "docker exec lifeagents-master curl -fsS 'http://127.0.0.1:8090/__usage?after=1700000000000abc&limit=50'")
-$threw = $false; try { Get-LiveUsageCommand 'lifeagents' "x'; rm -rf /" 10 | Out-Null } catch { $threw = $true }
-Assert-True 'after mit Sonderzeichen wird abgelehnt (kein Befehl-Einschleusen)' $threw
 $threw = $false; try { New-LiveTarget 'ssh' 'a b' | Out-Null } catch { $threw = $true }
 Assert-True 'Projektname mit Leerzeichen wird abgelehnt' $threw
 

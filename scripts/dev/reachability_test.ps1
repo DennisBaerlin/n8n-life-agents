@@ -5,14 +5,14 @@
 # dort tests/mock_reach/cases.sh gegen den echten Lib-Code (common.sh, release_inputs.sh, owner_connect.sh):
 #   - Domain-Normalisierung (https://, :443, Pfad, Rand-Leerzeichen, Schluss-Punkt) + Meldung bei anderem Port;
 #   - Box-Namen-Regel <kennung>.myfritz.net (ohne Netz);
-#   - Abruf je Adresse per --resolve gegen Mock-Gegenstellen (n8n / FRITZ!Box / fremder Dienst / aus / selbstsigniert);
+#   - Abruf je Adresse per --resolve gegen Mock-Gegenstellen (Uebersicht / FRITZ!Box / fremder Dienst / aus / selbstsigniert);
 #   - Einstufung fuer den Installer (Hairpin neutral, IPv6-Zertifikatsfehler = IPv6 woanders, Server ohne IPv6);
 #   - Hinweis-Text (MyFRITZ!-Freigabe), /etc/hosts-Pin aufraeumen, Check ohne TTY;
 #   - zweiter Runner tests/mock_reach/compose_cases.sh: Weg nach aussen im Docker-Verbund (lib/reach.sh: Tailscale-Status,
 #     Funnel, reach_status_json, Installer-Haken, Rand-Konfiguration) gegen Attrappen;
 #   - dritter Runner tests/mock_reach/answers_cases.sh: Antwort-Datei der Install-Tests (scripts/ci/install_test_answers.sh,
 #     Schluessel per OAuth gegen eine Attrappe der Tailscale-API, Geheimnisse nie im argv).
-# Braucht kein n8n, kein Netz und keine enable_mock_*: baut das Abbild (bash, curl, node, openssl;
+# Braucht kein Netz und keine enable_mock_*: baut das Abbild (bash, curl, node, openssl;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
 # Usage:  .\scripts\dev\reachability_test.ps1 [-Port 8084] [-Verbose]   (belegt Port und Port+1; 8086/8087 = update_chat)
 # Exit-Code = Anzahl Fehler.

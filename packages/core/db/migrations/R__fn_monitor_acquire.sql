@@ -1,8 +1,8 @@
 -- ============================================================
 -- fn_monitor_acquire (HELPER)
 --   DB-seitige Wert-Beschaffung fuer sql / none / Paket-Methoden. Die eine Quelle der nicht-Web-Beschaffung,
---   genutzt von fn_monitor_evaluate (Cron) und fn_monitor_probe (Test-Abruf der Tools). web_search wird immer im
---   Workflow beschafft (HTTP-Node mit Credential) und hier abgelehnt.
+--   genutzt von fn_monitor_evaluate (Cron) und fn_monitor_probe (Test-Abruf der Tools). web_search beschafft immer
+--   der Dienst, es wird hier abgelehnt.
 --   Eingabe: p_method, p_spec (jsonb; sql: {query}), p_as_of (date).
 --     * sql: Shape-Guard (single SELECT, kein ';', max. 2000 Zeichen) als Beratungsebene,
 --       dann agent.fn_monitor_ro_eval (DEFINER, Eigentuemer core_ro_eval = nur die core_ro-Leserechte: strukturell
@@ -61,7 +61,7 @@ BEGIN
     END IF;
 
     IF p_method = 'web_search' THEN
-        -- web_search gehoert in den Workflow (Claude-web_search-HTTP-Node mit Credential)
+        -- web_search beschafft der Dienst
         RETURN jsonb_build_object('ok', false,
             'reason', 'web_search observations must be acquired by the workflow, not the DB');
     END IF;

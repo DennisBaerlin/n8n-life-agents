@@ -3,7 +3,7 @@
 --   Grundlage für den Zusammenhang beim Agenten-Wechsel: Der nächste Spezialist kennt nur sein eigenes Gedächtnis.
 --   Eingabe p: {chat_id}. Rückgabe {ok:true, prev:{agent ('agent.<name>'), agents, reply (höchstens die letzten 1500 Zeichen)} | null}. agents = alle,
 --   deren Text der Nutzer sah, als 'callagent<name>' nur aus a-z0-9.
---   Liest die Werkzeug-Zeilen nach der jüngsten Frage aus agent.orchestrator_chat_memory. Zwei Formen: n8n schreibt das Ergebnis als Liste und
+--   Liest die Werkzeug-Zeilen nach der jüngsten Frage aus agent.orchestrator_chat_memory. Zwei Formen: n8n schrieb das Ergebnis als Liste und
 --   den Werkzeugnamen mit _ am Ende, der Dienst provisioning/kern ein Objekt {output}. Ein Objekt mit error oder ok:false ist keine Antwort.
 --   Antworten zählen vor Abgaben; gab nur jemand ab, zählt dessen erster Satz, denn genau den sah der Nutzer. Proaktive Züge: null.
 --   Tests: tests/db/core/test_fn_previous_specialist.sql, für die Abgabe-Regel test_handover_line_rule.sql

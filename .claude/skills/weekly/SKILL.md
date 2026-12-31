@@ -17,7 +17,7 @@ Nur lesen: kein Commit, Push, Neustart, Update, keine bezahlte Suite.
    - `lifeagents doctor`, laufende Container;
    - Fehlerläufe aus `agent.runs` (`state = 'failed'`, je `name`, `error_code`); wartende (`waiting`) älter als ein Tag;
    - Gespräche (`agent.%_chat_memory`): falscher Agent, abgebrochene Karte, unnötige Rückfrage, Nutzer korrigiert.
-2. **Bausteine:** gepinnte Versionen aus `provisioning/provision.sh`, `provisioning/compose/compose.yml`, `FROM`-Zeilen und `provisioning/desktop/*/Cargo.toml` gegen die Hersteller. Sicherheits-Updates zuerst: Treffen sie uns? Bei n8n die Versionsnotizen gegen unsere Nutzung lesen. Unter 7 Tagen nur nennen.
+2. **Bausteine:** gepinnte Versionen aus `provisioning/provision.sh`, `provisioning/compose/compose.yml`, `FROM`-Zeilen und `provisioning/desktop/*/Cargo.toml` gegen die Hersteller. Sicherheits-Updates zuerst: Treffen sie uns? Unter 7 Tagen nur nennen.
 3. **Persönliches im Netz:** `git fetch origin --tags --prune`, `.\scripts\refresh_privacy_denylist.ps1`, `.\scripts\privacy_lint.ps1`, `.\scripts\owner_fact_lint.ps1`. Dann liest `privacy-reader` (Modus Bestand, mit Steckbrief) alles Neue auf `origin` seit dem Stand in `.local/privacy_deep_review_state.json`: Commits einzeln, Tags, Versionstexte, Anfragen, Kommentare (`.\scripts\dev\github_public.ps1`). Je Lauf höchstens 300 KB, ohne erzeugte Dateien. Stand dort merken. Fund: `/merge`, Notfall.
 4. **Unordnung im Haupt-Checkout** zählen: `.claude/plans/`, `.claude/sprint/` und `.local/`, Backlog, verwaiste Arbeitsordner; gegen den letzten Bericht.
 

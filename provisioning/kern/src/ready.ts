@@ -1,4 +1,4 @@
-// Fertige Nachrichten aus der Datenbank senden: Antwort eines Knopfs, „Was ist offen?“ und die Morgen-Nachricht. Zwilling von core.sub_send_messages.
+// Fertige Nachrichten aus der Datenbank senden: Antwort eines Knopfs, „Was ist offen?“ und die Morgen-Nachricht.
 import { escapeHtml, isWebUrl, linkHtml } from '../../../packages/core/kern/lib/card_html.ts';
 import { noteProactiveTurn } from '../../../packages/core/kern/lib/proactive_note.ts';
 import { sendPictures } from './pictures.ts';

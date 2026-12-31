@@ -7,7 +7,7 @@
 #     -> nichts geaendert; mit Notfallblatt -> Daten da, Blatt-Schluessel aktiv, bisheriger als prev;
 #   - backup key (Terminal/--file/stdout), Rueckweg nach Update, Leck-Probe (Ausgaben, /proc, tmpfs).
 # Veraendert die Substrat-DB nur voruebergehend: core.backup_key steht danach wie vorher, die Nutzerdaten sind die eigene
-# Sicherung (Restore derselben Daten). Braucht kein n8n-Aufruf, kein LLM, kein Netz.
+# Sicherung (Restore derselben Daten). Braucht kein LLM, kein Netz.
 # Laeuft im master des Verbunds (bootstrap_test_stack.ps1); die Tick-Schleife des master pausiert (sie sicherte sonst stuendlich
 # zwischen den Faellen).
 # Usage:  .\scripts\dev\backup_test.ps1 [-Part 1..10] [-Verbose]

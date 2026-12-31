@@ -1,8 +1,7 @@
 <!--
   Keep the section headings. Delete the HTML comments and any block that genuinely does not
-  apply (write "n/a — <reason>" instead of leaving it blank). This repo treats workflows and the
-  database as the primary documentation, so evidence beats prose: show the change behaving in a
-  real n8n run, not just that a test passed.
+  apply (write "n/a — <reason>" instead of leaving it blank). Evidence beats prose: show the change
+  behaving in a real run, not just that a test passed.
 -->
 
 ## Summary
@@ -20,11 +19,10 @@
 ## Real behavior proof
 
 <!--
-  REQUIRED. Show the change working against a real n8n / PostgreSQL setup — tests and mocks are
+  REQUIRED. Show the change working against a real setup (service kern + PostgreSQL) — tests and mocks are
   supplemental, not a substitute. Pick whatever fits the change:
     - a redacted Telegram transcript (agent reply / HITL confirmation),
-    - `db_query.ps1` output of the affected row(s),
-    - an n8n execution URL or `n8n_executions.ps1 -Id <id> -Dump` excerpt.
+    - `db_query.ps1` output of the affected row(s).
 
   REDACTION (hard rule): this text is public. Never paste a real Telegram chat id, replace it with
   `__OWNER_CHAT_ID__`, and strip any secret/token/API key. Run it on your own throwaway substrate
@@ -39,7 +37,7 @@
     - [ ] `prek run --all-files` green (commit-stage hooks)
     - [ ] `db_test.ps1` green (touched `fn_*` / schema / trigger / view / CHECK)
     - [ ] LLM suites run + result (routing/prompt/model/tool-description change) — optional, on your own API key
-    - [ ] n/a — no testable surface (docs / stickies / encoding)
+    - [ ] n/a — no testable surface (docs / encoding)
 -->
 
 ### What each check found

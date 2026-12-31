@@ -1,5 +1,5 @@
 {
-    "_comment":  "Ausnahmeliste von role_test_lint Zweig D (jede fn, die ein Workflow unter enger Rolle aufruft, braucht einen SET-ROLE-Test in tests/db). Leer und gedeckelt: Compare-RoleGap erlaubt 0 Eintraege.",
+    "_comment":  "Ausnahmeliste von role_test_lint Zweig D (jede fn, die ein Werkzeug unter enger Rolle aufruft, braucht einen SET-ROLE-Test in tests/db). Leer und gedeckelt: Compare-RoleGap erlaubt 0 Eintraege.",
     "entries":  {
                 }
 }

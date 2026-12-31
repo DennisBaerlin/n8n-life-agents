@@ -1,11 +1,11 @@
 ﻿#Requires -Version 7.6
-# Laufzeit-Versionen (n8n, PostgreSQL, Node.js): eine Quelle = die Standardwerte in provisioning/provision.sh.
-# Get-RuntimePins <Root>      -> @{N8n; Pg; Node}; wirft, wenn ein Wert nicht lesbar ist. Aufrufer u. a. workflow_lint (Node-Abbild).
+# Laufzeit-Versionen (PostgreSQL, Node.js): eine Quelle = die Standardwerte in provisioning/provision.sh.
+# Get-RuntimePins <Root>      -> @{Pg; Node}; wirft, wenn ein Wert nicht lesbar ist.
 # Get-VersionPinIssues <Root> -> Meldungen (leer = alles gleich). Aufrufer: doc_lint 11b. Dot-sourcen.
 # Zwei Arten von Nennungen:
-#   Prosa (Doku: root-*.md, CLAUDE.md, .claude/rules + skills, docs ohne fn_catalog, Site-Quellen): n8n als volle Version 2.x.y,
-#   'PostgreSQL <n>', 'Node.js <n>'; dazu alle Abbild-/Installations-Nennungen.
-#   Abbild-/Installations-Nennungen (auch scripts/, provisioning/, Workflows, Dockerfiles): n8nio/n8n:<v>, postgres:<n>, :pg<n>,
+#   Prosa (Doku: root-*.md, CLAUDE.md, .claude/rules + skills, docs ohne fn_catalog, Site-Quellen): 'PostgreSQL <n>', 'Node.js <n>';
+#   dazu alle Abbild-/Installations-Nennungen.
+#   Abbild-/Installations-Nennungen (auch scripts/, provisioning/, Workflows, Dockerfiles): postgres:<n>, :pg<n>,
 #   PostgreSQL\<n>\, PostgreSQL.PostgreSQL.<n>, postgresql-<n>, node:<v>. Kommentarzeilen im Code zaehlen nicht.
 # compose.yml und master.Dockerfile prueft contract_lint 33 (mit Digest-Pflicht), die Dev-Werkzeug-Pins doc_lint 11.
 # Nennung eines frueheren Stands ("geprueft auf <v>") steht mit Anzahl und Grund in scripts/build/version_pin_allowlist.json
@@ -14,7 +14,7 @@
 function Get-RuntimePins([string]$Root) {
     $text = [System.IO.File]::ReadAllText((Join-Path $Root 'provisioning/provision.sh'), (New-Object System.Text.UTF8Encoding($false)))
     $pins = @{}
-    foreach ($p in @(@('N8n', 'N8N_VERSION', '[0-9]+\.[0-9]+\.[0-9]+'), @('Pg', 'PG_VERSION', '[0-9]+'), @('Node', 'NODE_MAJOR', '[0-9]+'))) {
+    foreach ($p in @(@('Pg', 'PG_VERSION', '[0-9]+'), @('Node', 'NODE_MAJOR', '[0-9]+'))) {
         $m = [regex]::Match($text, "(?m)^$($p[1])=`"\`$\{$($p[1]):-($($p[2]))\}`"")
         if (-not $m.Success) { throw "provisioning/provision.sh: Standardwert $($p[1]) nicht lesbar -- Quelle der Laufzeit-Versionen umgeschrieben?" }
         $pins[$p[0]] = $m.Groups[1].Value
@@ -25,7 +25,6 @@ function Get-RuntimePins([string]$Root) {
 # Muster je Art; Gruppe 1 = die Version, die gleich dem Pin sein muss (node: nur die Hauptversion).
 function Get-VersionPatterns {
     $image = @(
-        @{ kind = 'N8n';  rx = 'n8nio/n8n:([0-9]+\.[0-9]+\.[0-9]+)' }
         @{ kind = 'Pg';   rx = '\bpostgres:([0-9]{1,2})(?![0-9])' }
         @{ kind = 'Pg';   rx = ':pg([0-9]{2})\b' }
         @{ kind = 'Pg';   rx = 'PostgreSQL(?:\\|/)([0-9]{2})(?:\\|/)' }
@@ -34,7 +33,6 @@ function Get-VersionPatterns {
         @{ kind = 'Node'; rx = '\bnode:([0-9]{1,2})(?:\.[0-9]+)*' }
     )
     $prose = @(
-        @{ kind = 'N8n';  rx = '(?<![\d.v])(2\.[0-9]{1,2}\.[0-9]{1,2})(?![\d.])' }
         @{ kind = 'Pg';   rx = 'PostgreSQL\s+(?:to\s+)?\*{0,2}([0-9]{2})\b' }
         @{ kind = 'Node'; rx = '\bNode(?:\.js)?\s+\*{0,2}([0-9]{2})\b' }
     )
@@ -128,7 +126,7 @@ function Get-VersionPinIssues([string]$Root) {
             $allow[$k] = [int]$e.count
         }
     }
-    $label = @{ N8n = 'n8n-Version'; Pg = 'PostgreSQL-Version'; Node = 'Node.js-Version' }
+    $label = @{ Pg = 'PostgreSQL-Version'; Node = 'Node.js-Version' }
     foreach ($k in ($found.Keys | Sort-Object)) {
         $p = $k -split '\|'
         $where = "$($p[0]):$($found[$k].lines -join ',')"

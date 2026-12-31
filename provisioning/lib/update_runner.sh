@@ -2,7 +2,7 @@
 #
 # Gesourct von der lifeagents-CLI im master fuer die Arme `update --tick` (die Schleife im master, jede Minute; darin
 # `update --run-requested` und alle 2 h `update --check`) — zusammen mit common.sh, telegram_cli.sh (Uebersicht-Knopf
-# nachziehen) und fetch_release.sh (_gh_http). Laeuft als root; n8n bleibt ohne Rechte.
+# nachziehen) und fetch_release.sh (_gh_http). Laeuft als root; der Dienst kern bleibt ohne Rechte.
 #
 # Ablauf (Begruendung -> docs/reference/provisioning.md *Update im Chat*):
 #   Check:  GET /releases (anonym, 1 Abfrage) -> jq-Auszug -> core.fn_release_card (faellig? Text/Knoepfe in Owner-
@@ -12,12 +12,12 @@
 #           (Platz, DB) -> Fortschritts-Helfer (lib/update_progress.sh) -> `lifeagents update --version <tag>` mit Ergebnis-
 #           Datei, Ausgabe per tee ins Log -> core.fn_update_request_finish (Ergebnis zuerst) -> Ergebnis-Meldung ueber
 #           _ur_reports_flush (core.fn_update_report = die Fehler-Hilfe). Nicht Zugestelltes holt der naechste Lauf nach.
-#   Der Runner traut der Auftrags-Zeile nicht (n8n kann sie schreiben): er installiert nur das aktuelle stabile
+#   Der Runner traut der Auftrags-Zeile nicht (der Dienst kern kann sie schreiben): er installiert nur das aktuelle stabile
 #   releases/latest, und nur wenn es neuer ist als VERSION (Retry: gleich VERSION erlaubt).
-#   Meldungen gehen direkt ueber die Bot-API (tg_api_curl), nicht ueber n8n — das Update startet n8n neu, und ein
-#   gescheitertes Update kann n8n lahmlegen.
+#   Meldungen gehen direkt ueber die Bot-API (tg_api_curl), nicht ueber den Dienst kern — das Update startet ihn
+#   neu, und ein gescheitertes kann ihn lahmlegen.
 #
-# Reads globals: PROVISION_GH_API, PROVISION_REPO_SLUG (common.sh), N8N_PORT (Default 5678).
+# Reads globals: PROVISION_GH_API, PROVISION_REPO_SLUG (common.sh).
 
 # shellcheck source=update_progress.sh
 . "$(dirname "${BASH_SOURCE[0]}")/update_progress.sh"
@@ -127,45 +127,21 @@ _ur_send() {
 #   (CHECK in core.heartbeats). Danach zaehlt der Waechter wieder, falls der Schritt haengt oder starb.
 _ur_busy_s() { local s=$(( $1 + UPDATE_STEP_KILL_S )); [ "$s" -le 14400 ] || s=14400; printf '%s' "$s"; }
 
-# _ur_n8n_port -> Port aus Prozess-Env, sonst n8n.env, sonst 5678 (die CLI laedt n8n.env nicht).
-_ur_n8n_port() {
-  local p="${N8N_PORT:-}"
-  [ -n "$p" ] || p="$(read_env_value "${N8N_ENV_FILE:-/etc/n8n/n8n.env}" N8N_PORT 2>/dev/null || true)"
-  printf '%s' "${p:-5678}"
-  return 0
-}
-
-# _ur_bot_ready — 0, wenn der Bot antwortet: der Dienst kern holt Nachrichten ab, oder n8n ist bereit und der Orchestrator aktiv.
-#   Der n8n-Zweig gilt nach einem Rueckweg auf eine Version, in der n8n den Bot empfaengt: Das Volume rt_tree ueberlebt den Wechsel des
-#   master, dort laeuft also noch dieser Code. Ohne API-Schluessel (frueher Abbruch der Einrichtung) bleibt nur Readiness; ein API-Fehler zaehlt als nicht bereit.
-_ur_bot_ready() {
-  local key st port
-  kern_receives && return 0
-  port="$(_ur_n8n_port)"
-  curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:${port}/healthz/readiness" 2>/dev/null || return 1
-  key="$(read_env_value "$(lifeagents_env_file core)" N8N_API_KEY 2>/dev/null || true)"
-  [ -n "$key" ] || return 0
-  st="$(n8n_orchestrator_state "$key" "http://127.0.0.1:${port}")"
-  [ "${st#*$'\t'}" = true ]
-}
-
 # _ur_bot_up — 0, wenn der Bot antwortet (Knoepfe im Chat erreichen dann einen Empfaenger). Wartet bis 120 s: direkt nach
-#   einem Update startet n8n noch (/healthz/readiness erst nach den Migrationen gruen).
+#   einem Update startet der Dienst kern noch.
 _ur_bot_up() {
   local i
   for i in $(seq 1 "${UPDATE_BOT_WAIT_TRIES:-60}"); do
-    _ur_bot_ready && return 0
+    kern_receives && return 0
     [ "${1:-wait}" = nowait ] && return 1
     sleep 2
   done
   return 1
 }
 
-# _ur_bot_receives [nowait] — 0 = der Bot empfaengt, oder er koennte es auf diesem Geraet gar nicht: ohne Bot-Schluessel, und ohne eigene Adresse
-#   (DOMAIN), solange n8n ihn empfaengt; n8n laesst den Orchestrator dort aus.
+# _ur_bot_receives [nowait] — 0 = der Bot empfaengt, oder er koennte es auf diesem Geraet gar nicht (ohne Bot-Schluessel).
 _ur_bot_receives() {
   [ -n "$(owner_tg_token)" ] || return 0
-  if ! kern_ingress_on && [ -z "${DOMAIN:-$(read_env_value "$(lifeagents_env_file core)" DOMAIN 2>/dev/null || true)}" ]; then return 0; fi
   _ur_bot_up "$@"
 }
 
@@ -190,10 +166,9 @@ _ur_bot_wait_tell() {
 }
 
 # _ur_bot_wait — Schritt des Minuten-Laufs unter der Update-Sperre, solange BOT_WAIT gilt: Empfaengt der Bot, erfaehrt es der Owner einmal. Sonst
-#   den Dienst kern starten, falls er steht, oder den Orchestrator neu veroeffentlichen: Nur dabei meldet n8n ihn bei Telegram an, ein Neustart
-#   holt es nicht nach. Befehle im Terminal warten nur 30 s auf die Sperre; haengt schon das Senden, haengt das Anmelden auch.
+#   den Dienst kern starten, falls er steht. Befehle im Terminal warten nur 30 s auf die Sperre; haengt schon das Senden, bleibt es dabei.
 _ur_bot_wait() {
-  local tag key url st start=$SECONDS
+  local tag start=$SECONDS
   [ ! -e "$UPDATE_TICK_PAUSE_FILE" ] && tag="$(bot_wait_tag)" || return 0
   if _ur_bot_receives nowait; then
     ! notify_owner_telegram "$(rollback_text update.rollback.bot_back "$tag")" || env_remove_key "$UPDATE_TICK_STATE" BOT_WAIT || true
@@ -201,11 +176,7 @@ _ur_bot_wait() {
   fi
   _ur_bot_wait_tell "$tag"
   [ $((SECONDS - start)) -lt 15 ] || return 0
-  if kern_ingress_on; then svc_is_active lifeagents-kern || kern_start; return 0; fi
-  key="$(read_env_value "$(lifeagents_env_file core)" N8N_API_KEY 2>/dev/null || true)"; url="http://127.0.0.1:$(_ur_n8n_port)"
-  st="$(n8n_orchestrator_state "$key" "$url")"
-  [ "${st#*$'\t'}" = false ] || return 0
-  N8N_API_KEY="$key" N8N_URL="$url" n8n_set_published publish "${st%%$'\t'*}" -fsS --max-time 8 -o /dev/null 2>/dev/null || true
+  svc_is_active lifeagents-kern || kern_start
 }
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
@@ -245,7 +216,7 @@ _ur_report() {
 #   hier naehme dem Runner alle spaeteren Meldungen; Test tests/mock_runtime/shell_trap_cases.sh SH-B).
 _ur_lock_release() { exec 9>&-; unset LIFEAGENTS_UPDATE_LOCK_HELD; return 0; }
 
-# _ur_reports_flush [auftrag] — offene Ergebnis-Meldungen zustellen. Der erste Aufruf fragt n8n nicht (Leerlauf jede Minute).
+# _ur_reports_flush [auftrag] — offene Ergebnis-Meldungen zustellen. Der erste Aufruf fragt den Dienst kern nicht (Leerlauf jede Minute).
 #   Ohne die Faellig-fn (neuer master bricht beim Umstieg vor dem Schema-Schritt ab) geht <auftrag> direkt hinaus. Immer rc 0.
 _ur_reports_flush() {
   local due n i bot id direct="${1:-}"
@@ -488,7 +459,7 @@ _ur_conclude() {
   failed="$(_ur_result "$rf" failed_packages)"; ! grep -q '^backup=' "$rf" 2>/dev/null || backup=("backup=$(_ur_result "$rf" backup)")
   detail="$(_ur_last_error "$log")"; open_to="$(_ur_result "$rf" open_to)"
 
-  # Das Ergebnis steht zuerst in der DB, bevor auf Helfer, n8n oder Telegram gewartet wird.
+  # Das Ergebnis steht zuerst in der DB, bevor auf Helfer, Dienst oder Telegram gewartet wird.
   if [ "$status" = held ]; then
     _ur_finish "$id" held "${stage:-preflight}" '' false '' "missing=${missing}" "log=${log}"
   elif [ "$rc" -eq 0 ] && [ "$status" = ok ]; then
@@ -525,12 +496,12 @@ update_run_requested() {
   # Ein offener master-Wechsel geht vor jeden neuen Auftrag — und vor dem Schliessen haengender Auftraege,
   # denn sein Auftrag steht bis zum Abschluss offen (lib/master_swap.sh).
   if master_swap_pending; then _ur_swap_continue; return 0; fi
-  rollback_minute   # vor dem naechsten Auftrag: ein abgebrochener Rueckweg liesse n8n aus (lib/rollback.sh)
+  rollback_minute   # vor dem naechsten Auftrag: ein abgebrochener Rueckweg liesse den Assistenten aus (lib/rollback.sh)
   _ur_bot_wait
   installed="$(_ur_installed)"
   claim="$(_ur_sql "$(jq -nc --arg i "$installed" '{installed:$i, report:true}')" "SELECT core.fn_update_request_claim(:'p'::jsonb);")" \
     || { _ur_alert "Update-Runner: DB nicht erreichbar."; return 0; }
-  # Jeder gescheiterte oder gestorbene Lauf nach upgrade_prepare, auch einer aus dem Terminal, kann n8n und den Dienst kern stehen lassen -> wieder
+  # Jeder gescheiterte oder gestorbene Lauf nach upgrade_prepare, auch einer aus dem Terminal, kann den Dienst kern stehen lassen -> wieder
   # an (der Merkzettel bleibt, das naechste Update setzt fort). Die Sperre oben schliesst einen laufenden Umbau und eine Sicherung aus.
   if [ -f "$UPGRADE_MARKER" ] && [ ! -e "$UPDATE_TICK_PAUSE_FILE" ] && ! assistant_runs; then
     _ur_alert "Update-Runner: ein Update wurde nicht fertig, der Assistent steht — er wird wieder gestartet; 'lifeagents update' setzt es fort."
@@ -549,7 +520,7 @@ update_run_requested() {
 }
 
 # update_idle — Tick-Schritt `lifeagents update --idle` unter UPDATE_IDLE_TIMEOUT_S: offene Berichte senden, Menue-Knoepfe
-#   setzen. Eigener Schritt, damit ein Haenger hier (n8n-API, psql, Telegram) Check und Sicherung nur kurz aufhaelt, nicht die
+#   setzen. Eigener Schritt, damit ein Haenger hier (psql, Telegram) Check und Sicherung nur kurz aufhaelt, nicht die
 #   2 h des Auftrags-Schritts. Still, solange ein master-Wechsel offen ist (der geht vor, update_run_requested) oder ein Update
 #   die Sperre haelt (dessen Ende meldet selbst). Immer rc 0.
 update_idle() {

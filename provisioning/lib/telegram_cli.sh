@@ -80,10 +80,8 @@ telegram_cli() {
 # Textkatalog (docs/package-contract.md §3.11): Telegram waehlt das Menue im Privatchat in der Reihenfolge
 # Chat+language_code -> Chat -> AllPrivateChats(+lc) -> Default+language_code -> Default
 # (core.telegram.org/bots/api#determining-list-of-commands). Bei uns anders als „ein Menue je Person": das Menue
-# folgt der Sprache des Telegram-Programms (language_code), nicht der Personen-Sprache — n8n hat keine
-# setMyCommands-Operation und sein Telegram-Credential kann der HTTP-Node nicht einsetzen (kein `authenticate`),
-# ein Menue je Person muesste bei jedem Sprachwechsel/Pairing aus n8n mit dem Bot-Token im Workflow gesetzt werden.
-# Darum setzt nur der Host: je Katalogsprache L Default+lc=L und Owner-Chat+lc=L, dazu ohne lc Default + Owner-Chat
+# folgt der Sprache des Telegram-Programms (language_code), nicht der Personen-Sprache.
+# Gesetzt wird nur vom Host, nie im Betrieb: je Katalogsprache L Default+lc=L und Owner-Chat+lc=L, dazu ohne lc Default + Owner-Chat
 # in der Owner-Sprache (Fallback fuer andere App-Sprachen = die Kette Person -> Owner). Chat+lc schlaegt Chat -> kein
 # Verschatten. Texte = Katalog-Keys <pkg>.cmd.<name> direkt aus den getrackten locales/<lang>.json (Datei = Wahrheit,
 # der Host liest schon die Manifeste; Key fehlt -> en -> Befehlsname).
@@ -147,7 +145,7 @@ _tg_post() {
 _tg_upload() { local t="$1" m="$2"; shift 2; _tg_post "$t" "$m" '' upload "$@"; }
 
 # _push_bot_commands <bot-token> <cmds-json> <scope-json> <label> [<language_code>] — einen BotCommandScope (+ Sprache)
-# setzen + sofort verifizieren (wie inject_credentials::_cred_test). <cmds-json>
+# setzen + sofort verifizieren. <cmds-json>
 # ist die jq-c-Ausgabe (gueltiges kompaktes JSON), <scope-json> ein validiertes JSON-Fragment
 # ({"type":"default"} bzw. {"type":"chat","chat_id":N} mit numerisch-validierter N), <language_code> ein validierter
 # ISO-639-1-Code oder leer. Body per String-Konkatenation der JSON-Fragmente (kein Re-Parse durch jq -> keine

@@ -1,8 +1,8 @@
 -- ============================================================
 -- agent.fn_claim_persona_sticker (Sticker vor der Antwort)
 --   Die eine Entscheidung, ob vor einer Antwort ein Persona-Sticker kommt (kein LLM, keine Mehrkosten). Der
---   Orchestrator ruft sie vor der Relay-Kette und nach einer eigenen Persona-Wahl; der Gateway sendet den
---   Sticker '<set>_<ausdruck>' (provisioning/llm_gateway, Ordner packages/core/build/stickers).
+--   Orchestrator ruft sie vor der Relay-Kette und nach einer eigenen Persona-Wahl; der Dienst sendet den
+--   Sticker '<set>_<ausdruck>' (Ordner packages/core/build/stickers).
 --   Zero-Trust: re-resolvt den Absender selbst aus p->>'chat_id' (RAISE-freier Cast); das Set ist seine
 --   Persona (fehlt -> 'neutral' = Roboter-Set).
 --   Auswahl (hoechstens einer, Prioritaet):

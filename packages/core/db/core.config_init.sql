@@ -126,7 +126,7 @@ END $$;
 -- ============================================================
 -- Wert-Pruefung (von Trigger 3 und core.fn_config_seed genutzt). IMMUTABLE, ohne Tabellen-Zugriff.
 --   core.fn_config_cron_valid(expr): 5 Felder (Minute Stunde Tag Monat Wochentag) oder 6 Felder mit fester Sekunde
---     vorn (n8n-Form; `* * * * * *` = jede Sekunde -> abgelehnt). Je Feld: *, n, a-b, Liste mit ',', Schritt /s
+--     vorn (`* * * * * *` = jede Sekunde -> abgelehnt). Je Feld: *, n, a-b, Liste mit ',', Schritt /s
 --     (s >= 1); keine Namen (MON/JAN). Gleiche Regeln wie scripts/config_test.ps1 (Manifest-Defaults vor dem
 --     Commit) — beide pruefen dieselbe Fallliste tests/util/util_cron_cases.sql.
 -- ============================================================

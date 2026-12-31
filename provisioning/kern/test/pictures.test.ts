@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import fxRates from '../../../packages/finance/kern/crons/refresh_fx_rates.ts';
-import { sendPictures } from '../src/pictures.ts';
+import { paintSettings, sendPictures } from '../src/pictures.ts';
 import type { PictureDeps } from '../src/pictures.ts';
+import { sendReady } from '../src/ready.ts';
 import { KernError } from '../src/types.ts';
 import type { CronContext, Db, HttpRequest, JsonObject, PicturesOrder, PictureSpec, Queryable, SendOptions } from '../src/types.ts';
 import { cronBench } from './cron_bench.ts';
@@ -68,6 +69,25 @@ test('Kein Bild oder nicht alle angenommen: null und ein Grund im Protokoll', as
     const r = await run(order, o);
     assert.deepEqual([r.result, r.reasons, r.sent.length], [null, [reason], sent], reason);
   }
+});
+
+test('Fertige Nachricht: Ohne Einstellung oder ohne Maler kommt der Text; vermerkt wird sie nur, wenn Telegram sie annahm', async () => {
+  const ready = async (o: { settings?: Error; refuse?: boolean }) => {
+    const [sent, noted]: [string[], string[]] = [[], []];
+    const { log, rows } = collectLog();
+    const d = { log, painterUrl: 'http://painter.invalid', http: { request: async () => { throw new KernError('http', 'http_unreachable'); } },
+      db: { as: () => ({ one: async () => { if (o.settings) throw o.settings; return { theme: 'light', on: 'true', confirm: '1', paint: '20000', images: '2' }; }, fn: async (name: string) => { noted.push(name); return { ok: true }; } }) },
+      tg: { sendPhoto: async () => assert.fail('kein Bild'), sendText: async (_c: string, text: string) => { if (o.refuse) throw new KernError('telegram', 'tg_403', { status: 403 }); sent.push(text); return [1]; } } } as unknown as PictureDeps;
+    const m = { text: 'a < b', picture: { template: 'list', lang: 'de', data: { id: 'a' }, caption: 'Zeile' }, note: { agent: 'agent.finance_advisor', msg: { key: 'k' } } } as unknown as Parameters<typeof sendReady>[1];
+    const code = await sendReady('1', m, d).then(() => null, (err: KernError) => err.code);
+    return { code, sent, noted: noted.length > 0, reasons: rows.map((r) => r.fields.reason).filter(Boolean), settings: await paintSettings(d, 'paint') };
+  };
+  const away = await ready({});
+  assert.deepEqual([away.code, away.sent, away.noted, away.reasons], [null, ['a < b'], true, ['unreachable']]);
+  const missing = await ready({ settings: new Error('cards.theme fehlt') });
+  assert.deepEqual([missing.code, missing.sent, missing.noted, missing.reasons, missing.settings.budgetMs], [null, ['a < b'], true, ['switched_off'], 0]);
+  const refused = await ready({ refuse: true });
+  assert.deepEqual([refused.code, refused.sent, refused.noted], ['tg_403', [], false]);
 });
 
 test('Im Zeitplan: ctx.pictures und ctx.duePrompt gehen durch den echten Zugang; nach der Zeitgrenze geht nichts mehr hinaus', async (t) => {

@@ -1,13 +1,10 @@
 // Waechter der Bild-Folgen (docs/reference/ui.md *Bild-Karten*): Eine Karte auf mehreren Bildern traegt auf jedem Bild die Marke
 // „Bild i von n“ (data.part), eine Karte mit einem Bild keine; jedes Bild vor dem letzten hat eine Zeile darunter. Die Pruefung
-// steckt in packages/core/build/cards/picture_sequence.js; jede Sende-Stelle ruft sie vor dem Verschicken (Fehler -> Text-Fassung).
-// Der Maler sieht immer nur ein Bild, darum prueft hier zusaetzlich jeder gebaute Code-Knoten, der den Maler ruft, dass er sie aufruft.
-// Im Dienst ruft nur provisioning/kern/src/pictures.ts den Maler (test/pictures.test.ts).
+// steckt in packages/core/build/cards/picture_sequence.js; der Maler sieht immer nur ein Bild und kann sie nicht machen. Dass der Dienst sie
+// vor dem Senden ruft, prueft provisioning/kern/test/pictures.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { CARDS, ROOT, cardLib } from './card_lib.mjs';
+import { cardLib } from './card_lib.mjs';
 
 const { checkPictureSequence, U } = cardLib(['picture_sequence.js'], ['checkPictureSequence'], { pkgs: ['core'] });
 const spec = (part) => ({ template: 'object', data: { part } });
@@ -25,25 +22,4 @@ test('rot: Marke fehlt, falsch gezaehlt, Marke auf einem einzelnen Bild, Zeile v
   assert.equal(checkPictureSequence([spec('Bild 1 von 1')], [''], U), 'part_single');
   assert.equal(checkPictureSequence([spec('Bild 1 von 2'), spec('Bild 2 von 2')], ['', 'b'], U), 'caption_missing');
   assert.equal(checkPictureSequence([spec('Bild 1 von 2'), spec('Bild 2 von 2')], ['a'], U), 'caption_missing');
-});
-
-test('jeder gebaute Code-Knoten, der den Bild-Maler ruft, prueft die Folge vor dem Senden', () => {
-  const calls = (s) => (s.match(/checkPictureSequence\(/g) || []).length;
-  const own = fs.readFileSync(path.join(CARDS, 'picture_sequence.js'), 'utf8');
-  const found = [];
-  for (const pkg of fs.readdirSync(path.join(ROOT, 'packages'))) {
-    const dir = path.join(ROOT, 'packages', pkg, 'workflows');
-    if (!fs.existsSync(dir)) continue;
-    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) {
-      for (const n of JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).nodes || []) {
-        const js = n.parameters && n.parameters.jsCode;
-        if (typeof js !== 'string' || !js.includes('127.0.0.1:8085/render')) continue;
-        found.push(f + ' / ' + n.name);
-        // picture_sequence.js steht unveraendert im Knoten; jeder Treffer darueber hinaus ist ein Aufruf
-        assert.ok(js.includes(own), f + ' / ' + n.name + ': bindet picture_sequence.js nicht ein');
-        assert.ok(calls(js) > calls(own), f + ' / ' + n.name + ': ruft checkPictureSequence nicht');
-      }
-    }
-  }
-  assert.deepEqual(found.map((x) => x.slice(17)), ['core.sub_send_messages.json / Paint picture', 'core.sub_send_chat_prompt.json / Paint picture']);
 });

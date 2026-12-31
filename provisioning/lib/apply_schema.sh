@@ -30,9 +30,9 @@ DB_SUPERUSER="postgres"
 # das Release, das alle diese Dateien noch enthielt.
 LA_SCHEMA_BASELINE='core:V042 finance:V045 career:V008 estate:V004 paperless:V001'
 LA_SCHEMA_BASELINE_RELEASE='v0.51.0-rc.8'
-# Weitere Pflicht-Zwischenversionen, aelteste zuerst: <zwischenversion>:<ab hier erfuellt>. Die erste holt offene Karten, Zeitplaene und Kosten aus n8n; danach
-# baut es niemand mehr nach. v0.66.1 behebt Fehler von v0.66.0, die Vorab-Fassung uebernahm schon.
-LA_STEP_RELEASES='v0.66.1:v0.66.0-rc.1'
+# Weitere Pflicht-Zwischenversionen, aelteste zuerst: <zwischenversion>:<ab hier erfuellt>, die Vorab-Fassung kann es auch. v0.66.1 holt offene Karten,
+# Zeitplaene und Kosten aus n8n. v0.67.0 nimmt n8n ausser Betrieb; nur auf sie fuehrt der Rueckweg, das Abbild von n8n laedt niemand mehr.
+LA_STEP_RELEASES='v0.66.1:v0.66.0-rc.1 v0.67.0:v0.67.0-rc.1'
 
 # shellcheck source=update_step.sh
 . "$(dirname "${BASH_SOURCE[0]}")/update_step.sh"
@@ -60,23 +60,13 @@ schema_baseline_missing() {
   printf '%s\n' "$out" | tr -d '\r' | sed -n 's/^baseline-missing: *//p' | tail -n1 | tr -d '\n'
 }
 
-# takeover_step_release -> der Zwischenschritt, der vor dieser Version noch fehlt; rc 1 = keiner. Er fehlt, wenn die eingespielte Version aelter
-#   ist oder eine Uebernahme aus n8n offen blieb (Vermerk kern-takeover.<paket>, install_kern.sh); dann ist es nie eine aeltere als die
-#   eingespielte. Frisch (keine VERSION) und dev (nicht vergleichbar) ohne Vermerk laufen durch.
-takeover_step_release() {
-  local have f pkgs step takeover="${LA_STEP_RELEASES%%:*}"
+# step_release_missing -> der aelteste Zwischenstand, der vor dieser Version noch fehlt; rc 1 = keiner. Frisch (keine VERSION) und dev (nicht
+#   vergleichbar) laufen durch.
+step_release_missing() {
+  local have step
   have="$(cat "$(lifeagents_version_marker)" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
   for step in $LA_STEP_RELEASES; do
     [ "$(release_cmp "$have" "${step#*:}" 2>/dev/null || true)" != -1 ] || { printf '%s' "${step%%:*}"; return 0; }
-  done
-  for f in "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"/kern-takeover.*; do
-    [ -e "$f" ] || continue
-    installed_needs_n8n || continue
-    # Der Zwischenschritt uebernimmt nur Installiertes; der Vermerk eines entfernten Pakets hielte sonst jedes Update fuer immer an.
-    ! pkgs="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "${N8N_DB_NAME:-n8n}" -c 'SELECT package FROM core.package_registry' 2>/dev/null)" \
-      || grep -qxF "${f##*.}" <<<"$pkgs" || continue
-    if [ "$(release_cmp "$have" "$takeover" 2>/dev/null || true)" = 1 ]; then printf '%s' "$have"; else printf '%s' "$takeover"; fi
-    return 0
   done
   return 1
 }
@@ -93,7 +83,7 @@ takeover_step_release() {
 schema_baseline_guard() {
   local miss cli step="$LA_SCHEMA_BASELINE_RELEASE" run='Dein Assistent läuft weiter. ' why=master_image
   miss="$(schema_baseline_missing)"
-  [ -n "$miss" ] || step="$(takeover_step_release)" || { step_done; return 0; }
+  [ -n "$miss" ] || step="$(step_release_missing)" || { step_done; return 0; }
   if [ "$miss" != '?' ]; then
     if step_park "$step"; then exit 0; elif [ "$?" -eq 2 ]; then why=unknown; fi
   fi
@@ -108,7 +98,7 @@ schema_baseline_guard() {
   die_because "$why" "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${step}“ ein und starte das Update danach erneut."
 }
 
-# _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,
+# _schema_psql … — psql als postgres-Superuser gegen die App-DB. Peer-Auth am Socket,
 # kein Passwort. ON_ERROR_STOP=1 + -X (ignoriert ~/.psqlrc des postgres-Users).
 _schema_psql() {
   pg_su_psql -v ON_ERROR_STOP=1 -X -d "$N8N_DB_NAME" "$@"
@@ -204,8 +194,8 @@ _emit_core_role_phase() {
   done
   printf '\n-- ===== runtime write-role grants core (%s) =====\n' "$N8N_DB_USER"
   printf 'GRANT USAGE ON SCHEMA agent, core TO %s;\n' "$N8N_DB_USER"
-  # CREATE auf schema agent: der n8n-Memory-Node (memoryPostgresChat) legt agent.<agent>_chat_memory
-  # zur Laufzeit selbst an -> ohne CREATE faellt der erste Agent-Turn mit "permission denied for schema agent".
+  # CREATE auf schema agent: agent.fn_memory_append legt agent.<agent>_chat_memory
+  # zur Laufzeit an -> ohne CREATE faellt der erste Agent-Turn mit "permission denied for schema agent".
   printf 'GRANT CREATE ON SCHEMA agent TO %s;\n' "$N8N_DB_USER"
   printf 'GRANT ALL ON ALL TABLES IN SCHEMA agent, core TO %s;\n' "$N8N_DB_USER"
   printf 'GRANT ALL ON ALL SEQUENCES IN SCHEMA agent, core TO %s;\n' "$N8N_DB_USER"

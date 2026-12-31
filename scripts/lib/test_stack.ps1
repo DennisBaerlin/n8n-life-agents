@@ -2,7 +2,7 @@
 # test_stack.ps1 -- Bausteine des Test-Verbunds (Docker-Verbund wie beim Nutzer, Einstieg scripts/dev/bootstrap_test_stack.ps1).
 # Start, Installation und Abbau laufen nur ueber den Kern (`docker run … <master> stack <verb> --json`, Aufruf-Form im Kopf von
 # provisioning/compose/stack.sh), nie mit eigener Compose-Logik. Eigenes hier: das master-Abbild aus dem Arbeitsstand, die
-# Antwort-Datei (tests/wizard/render_ci_answers.js --profile dev), die REST-Bruecke, der Schnappschuss der Daten-Volumes.
+# Antwort-Datei (tests/wizard/render_ci_answers.js --profile dev), die Bruecke, der Schnappschuss der Daten-Volumes.
 # Etiketten-Vertrag mit dem Platz-Zaehler und dem Session-Ende-Haken (scripts/lib/substrate_reservations.ps1,
 # .claude/hooks/stop_own_substrate.ps1):
 #   <projekt>_pgdata          io.lifeagents.install=<projekt>, lifeagents.substrate=n8n, lifeagents.worktree=<checkout>
@@ -51,7 +51,7 @@ function Get-TestStackLogDir([string]$Project) {
     return (Join-Path ([System.IO.Path]::GetTempPath()) "lifeagents-test-stack\$Project")
 }
 
-# Get-TestStackPorts -Port <N8NTEST_PORT> -CoreRange <N8NTEST_STACK_PORTS> -- Port = REST-Bruecke; in der Spanne (LA_CORE_PORTS)
+# Get-TestStackPorts -Port <N8NTEST_PORT> -CoreRange <N8NTEST_STACK_PORTS> -- Port = Bruecke; in der Spanne (LA_CORE_PORTS)
 # sucht der Kern seine zwei Ports (edge, wizard). Die Spanne wird nie abgeleitet: Port+1… gehoert oft einem Nachbarn oder dem
 # -b-Substrat von run_free_gates -Parallel. Mindestens zwei Ports, ohne den Bruecken-Port.
 function Get-TestStackPorts([string]$Port, [string]$CoreRange) {
@@ -77,7 +77,7 @@ function Get-TestStackSha256([string]$Text) {
     finally { $sha.Dispose() }
 }
 # Get-TestStackSnapshotKey -- passt ein Schnappschuss noch? Abbild (Baum + Build-Argumente), Antwort-Datei (enthaelt Geheimnisse:
-# nur der Hash geht ins Etikett) und compose.yml. Die abgeleiteten Volumes (shared, gw_code …) stammen aus dem Abbild.
+# nur der Hash geht ins Etikett) und compose.yml. Die abgeleiteten Volumes (kern_code …) stammen aus dem Abbild.
 function Get-TestStackSnapshotKey([string]$ImageId, [string]$AnswersText, [string]$ComposeText) {
     return Get-TestStackSha256 ("$ImageId`n" + (Get-TestStackSha256 $AnswersText) + "`n" + (Get-TestStackSha256 $ComposeText))
 }
@@ -111,7 +111,7 @@ function Read-TestStackCoreResult([string[]]$Lines) {
 # -Override ersetzt einen .env-Wert gleichen Namens (die Antwort-Datei duldet jeden Schluessel nur einmal).
 function ConvertTo-TestStackExtra {
     param([Parameter(Mandatory)]$Map, [Parameter(Mandatory)][hashtable]$Values, [switch]$FullDeploy,
-          [string]$SerialTools = '', $Override = @{})
+          $Override = @{})
     $out = New-Object System.Text.StringBuilder
     foreach ($k in $Map.Keys) {
         $v = [string]$Values[$k]
@@ -119,7 +119,7 @@ function ConvertTo-TestStackExtra {
         if ($v -match '[\x00-\x1f\x7f]') { throw ".env: Wert von $k enthaelt ein Steuerzeichen." }
         [void]$out.Append("$($Map[$k])=$v`n")
     }
-    $sw = Get-TestDevSwitches -FullDeploy:$FullDeploy -SerialTools $SerialTools
+    $sw = Get-TestDevSwitches -FullDeploy:$FullDeploy
     foreach ($k in $sw.Keys) { if (-not $Override.Contains($k)) { [void]$out.Append("$k=$($sw[$k])`n") } }
     foreach ($k in $Override.Keys) { [void]$out.Append("$k=$($Override[$k])`n") }
     return $out.ToString()
@@ -138,7 +138,7 @@ function Assert-TestStackSwitches([string[]]$Names, [string[]]$Allowed) {
 }
 
 # Select-TestStackSideContainers -Rows <Name|Labels> -Project <p> -- Container mit Install- und Worktree-Etikett, die nicht
-# Compose gehoeren (Attrappen aus tests/mock_pod/start_mocks.sh, REST-Bruecke): `stack uninstall` laesst sie stehen, sie haengen
+# Compose gehoeren (Attrappen aus tests/mock_pod/start_mocks.sh, Bruecke): `stack uninstall` laesst sie stehen, sie haengen
 # am Netz bzw. Namensraum des anchor und muessen vor ihm weg. Kurzlaeufe des Kerns (<p>-core, -core-next, -patchsrc) tragen kein
 # Worktree-Etikett und verschwinden selbst (--rm); ein rm darauf liefe in einen Wettlauf mit Dockers eigenem Entfernen.
 function Select-TestStackSideContainers([string[]]$Rows, [string]$Project) {
@@ -322,8 +322,8 @@ function Get-TestStackAnswers {
     return [pscustomobject]@{ Text = $answers; Packages = ($r.Output -join '').Trim() }
 }
 
-# Bruecke 127.0.0.1:<port> -> anchor:5678 (n8n, mit KERN_APP der Eingang der Uebersicht im Dienst kern): der Rand gibt /api/v1 nicht
-# frei, die Tests brauchen REST + Webhooks ueber eine feste Adresse auf dem Rechner. Am Netz <p>_egress: am Netz internal (internal: true) laesst Docker keine Ports zu.
+# Bruecke 127.0.0.1:<port> -> anchor:5678 (Eingang der Uebersicht im Dienst kern): eine feste Adresse auf dem Rechner, ohne den Rand.
+# Am Netz <p>_egress: am Netz internal (internal: true) laesst Docker keine Ports zu.
 # Node aus dem eigenen Abbild (kein socat darin, kein weiteres Abbild aus dem Netz).
 $script:TestStackBridgeJs = "const n=require('net');n.createServer(c=>{const u=n.connect(5678,'anchor');c.pipe(u);u.pipe(c);u.on('error',()=>c.destroy());c.on('error',()=>u.destroy());}).listen(5680,'0.0.0.0');"
 function Remove-TestStackBridge($Names) {
@@ -338,25 +338,19 @@ function Start-TestStackBridge {
         '--label', "io.lifeagents.install=$($Names.Project)", '--label', 'lifeagents.substrate=n8n-bridge',
         '--label', "lifeagents.bridge-of=$($Names.Project)", '--label', "lifeagents.worktree=$RepoRoot",
         $Names.Image, 'node', '-e', $script:TestStackBridgeJs)
-    if ($r.Code -ne 0) { throw "REST-Bruecke $($Names.Bridge) liess sich nicht starten: $($r.Output -join "`n")" }
+    if ($r.Code -ne 0) { throw "Bruecke $($Names.Bridge) liess sich nicht starten: $($r.Output -join "`n")" }
 }
 
-# Test-TestStackNeedsN8n <compose.yml-Text> -- mit KERN_APP "on" liefert der Dienst kern die Uebersicht, n8n und Gateway stehen still.
-function Test-TestStackNeedsN8n([string]$ComposeText) { return ($ComposeText -cnotmatch '(?m)^\s+KERN_APP:\s*["'']on["'']\s*(#.*)?$') }
-
-# Get-TestStackGap <namen> [<n8n-adresse>] -- was zur Bereitschaft fehlt, leer = bereit; ohne Adresse zaehlt n8n nicht, dann muss der Dienst
-# kern auch die Uebersicht liefern. Ohne kern.env zaehlt er nicht: so bei -RealLlm und nach Stop-TestKern.
-function Get-TestStackGap($Names, [string]$N8nUrl = '') {
+# Get-TestStackGap <namen> -- was zur Bereitschaft fehlt, leer = bereit. Ohne kern.env zaehlt der Dienst kern nicht: so bei -RealLlm und nach
+# Stop-TestKern.
+function Get-TestStackGap($Names) {
     if ((Invoke-Native docker @('exec', $Names.Postgres, 'pg_isready', '-q', '-h', '127.0.0.1', '-U', 'postgres')).Code -ne 0) { "Datenbank ($($Names.Postgres))" }
     if ((Invoke-Native docker @('exec', $Names.Master, 'test', '-x', '/usr/local/bin/lifeagents')).Code -ne 0) { "master ($($Names.Master): laeuft nicht oder ohne CLI)" }
-    $app = if ($N8nUrl) { '' } else { " | grep -q '`"listening`":true'" }
-    if ((Invoke-Native docker @('exec', $Names.Master, 'sh', '-c', "[ ! -s /kern/kern.env ] || { h=`$(curl -fsS --max-time 5 http://127.0.0.1:8095/health) && printf '%s' `"`$h`"$app; }")).Code -ne 0) { "Dienst kern (/health$(if ($app) { ', Uebersicht' }))" }
-    # /healthz/readiness, nicht /healthz: das meldet vor den Migrationen ok.
-    if ($N8nUrl) { try { [void](Invoke-WebRequest -Uri "$N8nUrl/healthz/readiness" -UseBasicParsing -TimeoutSec 5) } catch { "n8n ($N8nUrl/healthz/readiness: $($_.Exception.Message))" } }
+    if ((Invoke-Native docker @('exec', $Names.Master, 'sh', '-c', "[ ! -s /kern/kern.env ] || { h=`$(curl -fsS --max-time 5 http://127.0.0.1:8095/health) && printf '%s' `"`$h`" | grep -q '`"listening`":true'; }")).Code -ne 0) { 'Dienst kern (/health, Uebersicht)' }
 }
-function Wait-TestStackReady($Names, [string]$N8nUrl = '', [int]$TimeoutSec = 180) {
+function Wait-TestStackReady($Names, [int]$TimeoutSec = 180) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    while (($gaps = @(Get-TestStackGap $Names $N8nUrl)).Count) {
+    while (($gaps = @(Get-TestStackGap $Names)).Count) {
         if ((Get-Date) -ge $deadline) { throw "Test-Verbund $($Names.Project) wurde nicht bereit ($TimeoutSec s). Es fehlt: $($gaps -join '; ')" }
         Start-Sleep -Seconds 2
     }
@@ -365,17 +359,11 @@ function Wait-TestStackReady($Names, [string]$N8nUrl = '', [int]$TimeoutSec = 18
 # --- Kostenschutz: wohin gehen Modell-Aufrufe (Assert-LlmGatewayUpstream, scripts/dev/test_n8n_state.ps1) ------------------------------
 # Nur die Form, die auch der Installer als Attrappe zulaesst (loopback_url, provisioning/lib/common.sh); alles andere gilt als echt.
 function Test-TestMockUpstream([string]$Url) { return ($Url -cmatch '^http://127\.0\.0\.1:\d{1,5}/?$') }
-# Test-TestStackUsesGateway <projekt> -- $true, solange n8n oder das Gateway laeuft: n8n erreicht das Modell nur ueber das Gateway.
-function Test-TestStackUsesGateway([string]$Project) {
-    $r = Invoke-Native docker @('ps', '--filter', "label=io.lifeagents.install=$Project", '--format', '{{.Names}}')
-    if ($r.Code -ne 0) { throw "Laufende Container von $Project nicht lesbar: $($r.Output -join ' | ')" }
-    return (@($r.Output | Where-Object { $_ -cin @("$Project-n8n", "$Project-gateway") }).Count -gt 0)
-}
 # Get-TestKernModelUrl <master> -- Modell-Ziel des Dienstes kern, leer = keine Angabe, also die echte API. Vor Start-TestKern gibt es kern.env
 # nicht: Dann gilt, was der Installer hineinschreiben wird, mit seiner eigenen Regel gelesen.
 function Get-TestKernModelUrl([string]$Master) {
     $sh = 'set -e; if [ -s /kern/kern.env ]; then sed -n "s/^KERN_MODEL_URL=//p" /kern/kern.env; else cd /opt/lifeagents/provisioning/lib; ' +
-        '. ./common.sh; . ./runtime.sh; . ./install_kern.sh; _kern_switch LIFEAGENTS_LLM_UPSTREAM LLM_GATEWAY_UPSTREAM; fi'
+        '. ./common.sh; . ./runtime.sh; . ./install_kern.sh; _kern_switch LIFEAGENTS_LLM_UPSTREAM; fi'
     $r = Invoke-Native docker @('exec', $Master, 'bash', '-c', $sh)
     if ($r.Code -ne 0) { throw "Modell-Ziel des Dienstes kern in $Master nicht lesbar: $($r.Output -join ' | ') - Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
     return ($r.Output -join ' ').Trim()
@@ -386,12 +374,6 @@ function Get-TestKernModelUrl([string]$Master) {
 # enthielte das Wort ebenfalls.
 function Test-TestStackDockerLinux([int]$Code, [string[]]$Output) {
     return ($Code -eq 0 -and (@($Output | ForEach-Object { "$_".Trim() }) -contains 'linux'))
-}
-
-function Get-TestStackApiKey($Names) {
-    $r = Invoke-Native docker @('exec', $Names.Master, 'sh', '-c', "grep -E '^N8N_API_KEY=' /etc/lifeagents/core.env 2>/dev/null | head -n1 | cut -d= -f2-")
-    if ($r.Code -ne 0) { return '' }   # Docker-Fehler: in Output stuende dessen Meldung, nicht der Schluessel
-    return (($r.Output -join '').Trim())
 }
 
 # Stop-TestStackContainers -- alle Container des Projekts anhalten (Daten-Volumes konsistent fuer Kopie und Rueckspiel).
@@ -512,7 +494,7 @@ function Get-TestStackDockerNames {
 # Ziele der Attrappen = ihre festen Ports in start_mocks.sh (Telegram 8089, KI 8088, Paperless 8092), alle auf 127.0.0.1 des
 # anchor. Weichen gehen per `stack install` an provision.sh, Paperless als Antwort (Paket-Einstellung + erfundener Schluessel).
 $script:TestStackMockSwitches = [ordered]@{ LIFEAGENTS_TELEGRAM_API = 'http://127.0.0.1:8089'; LIFEAGENTS_LLM_UPSTREAM = 'http://127.0.0.1:8088' }
-# Erfundenes Bot-Token und erfundener KI-Schluessel: Installer, n8n-Zugang (inject_credentials.sh baseUrl) und Gateway gehen ueber die
+# Erfundenes Bot-Token und erfundener KI-Schluessel: Installer und Dienst kern gehen ueber die
 # Weichen an die Attrappen; echte Zugaenge aus .env braucht der Verbund nicht und bekommt sie nie (faellt die KI-Weiche bei einem
 # spaeteren Lauf ohne sie weg, scheitert der Aufruf an api.anthropic.com am erfundenen Schluessel statt Kosten zu machen).
 $script:TestStackMockAnswers  = [ordered]@{ CONFIG_GENERAL_PAPERLESS_URL = 'http://127.0.0.1:8092'; PAPERLESS_API_TOKEN = 'mock-paperless-token'
@@ -520,7 +502,7 @@ $script:TestStackMockAnswers  = [ordered]@{ CONFIG_GENERAL_PAPERLESS_URL = 'http
     OWNER_CHAT_ID = [string]$script:TestOwnerTelegramUid }
 
 # Get-TestStackLlmMode -- Weichen und Antwort-Ueberschreibungen der Installation. Ohne -RealLlm: alles auf die Attrappen.
-# Mit -RealLlm (bezahlte Suiten): ohne KI-Weiche (Gateway -> api.anthropic.com) und mit dem echten Schluessel; Telegram und
+# Mit -RealLlm (bezahlte Suiten): ohne KI-Weiche (Dienst kern -> api.anthropic.com) und mit dem echten Schluessel; Telegram und
 # Paperless bleiben Attrappen. Nur bei offenem Owner-Fenster ($WindowOpen aus .claude/hooks/lib/grant_window.ps1), sonst
 # bekaeme ein Verbund ohne Owner-Wort Zugang zur bezahlten API. Fehlermeldungen nennen den Schluessel nie.
 # Test: scripts/dev/test_stack_test.ps1 (Abschnitt Echte KI).
@@ -619,10 +601,10 @@ function Remove-TestSuiteScratch($Target) {
     if ($null -ne $Target -and $Target.Scratch) { [void](Invoke-Native docker @('rm', '-fv', $Target.Container)) }
 }
 
-# --- Suiten im laufenden Verbund (update_chat_test, bot_menu_test, llm_gateway_test, backup_test) ------------------------------
-# Sie laufen im master des Verbunds (Netz-Namensraum des anchor: 127.0.0.1 gilt dort wie fuer n8n und den echten Gateway), nicht in
+# --- Suiten im laufenden Verbund (update_chat_test, bot_menu_test, backup_test) ------------------------------
+# Sie laufen im master des Verbunds (Netz-Namensraum des anchor: 127.0.0.1 gilt dort wie fuer den Dienst kern), nicht in
 # einem Wegwerf-Container: sie brauchen die echte Datenbank, die Volumes und die Dienste. Zeitgeber ist die Tick-Schleife des
-# master, Wegwerf-Dienste (Gateway, Attrappen) sind eigene Container im Netz-Namensraum des anchor.
+# master, Wegwerf-Dienste (Test-Dienst kern) sind eigene Container im Netz-Namensraum des anchor.
 
 # Assert-TestSuiteStateRuntime -State <Zustandsdatei-Objekt> -- der laufende Unterbau muss der Verbund sein (Get-TestN8nRuntime
 # bricht sonst mit Neubau-Hinweis ab), bevor eine Suite docker exec in den master schickt.
@@ -673,43 +655,20 @@ function Resume-TestTimers([Parameter(Mandatory)][string]$Container) {
     Resume-TestStackTick -Master $Container
 }
 
-# Get-TestStackUnitName -Project <p> -Unit <n8ntest-gwt…> -- Name eines Wegwerf-Containers (Gateway, Attrappe), nie im Standard-Projekt.
+# Get-TestStackUnitName -Project <p> -Unit <n8ntest-gwt…> -- Name eines Wegwerf-Containers, nie im Standard-Projekt.
 function Get-TestStackUnitName {
     param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Unit)
     Assert-TestStackProject $Project
     if ($Unit -cnotmatch '^n8ntest-gwt(-[a-z]+)?$') { throw "Einheit '$Unit' ungueltig (n8ntest-gwt oder n8ntest-gwt-<name>)." }
     return "$Project-$Unit"
 }
-# Gemeinsame Argumente: Namensraum des anchor (127.0.0.1 wie der echte Gateway), Etiketten fuer den Session-Ende-Haken
+# Gemeinsame Argumente: Namensraum des anchor (127.0.0.1 wie der Dienst kern), Etiketten fuer den Session-Ende-Haken
 # (lifeagents.substrate=n8n-suite, Worktree) und kein Install-Etikett: der Container gehoert nicht zum Verbund, `stack uninstall`
 # und der Platz-Zaehler sehen ihn nicht.
 function Get-TestStackUnitCommon([string]$Project, [string]$Unit, [string]$RepoRoot) {
     return @('--name', (Get-TestStackUnitName -Project $Project -Unit $Unit), '--network', "container:$Project-anchor",
         '--label', 'lifeagents.substrate=n8n-suite', '--label', "lifeagents.worktree=$RepoRoot")
 }
-# Get-TestStackGatewayUnitArgs -- docker run fuer ein Wegwerf-Gateway: Abbild und Nutzer des echten Gateway-Containers, sein Code
-# (/gw/server.js aus dem Volume gw_code, nur lesbar), aber die Umgebung der Suite statt gateway.env. Kein STATE_DIRECTORY: der
-# echte Zaehler (Volume gw_state) bleibt unberuehrt; Suiten, die einen Zaehler brauchen, setzen LLM_GATEWAY_USAGE_DIR (tmpfs).
-function Get-TestStackGatewayUnitArgs {
-    param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Unit, [Parameter(Mandatory)][string]$Image,
-          [string[]]$Env = @(), [Parameter(Mandatory)][string]$RepoRoot)
-    $a = @('run', '-d') + (Get-TestStackUnitCommon $Project $Unit $RepoRoot) + @('--user', '1000:1000', '-v', "${Project}_gw_code:/gw:ro",
-        '-e', 'NODE_OPTIONS=--dns-result-order=ipv4first')
-    foreach ($e in $Env) { $a += @('-e', $e) }
-    # Der Zaehler-Ordner ist je Einheit ein eigener tmpfs.
-    if (@($Env | Where-Object { $_ -like 'LLM_GATEWAY_USAGE_DIR=*' }).Count -gt 0) { $a += @('--tmpfs', '/tmp/gwtest_usage:rw,mode=1777') }
-    return $a + @('--entrypoint', 'node', $Image, '/gw/server.js')
-}
-# Get-TestStackNodeUnitCreateArgs -- docker create fuer eine Attrappe (Stub-LLM, Telegram) im master-Abbild; das Skript kopiert der
-# Aufrufer mit docker cp hinein, danach docker start (ein Bind-Mount braeuchte einen Docker-Dienst, der Rechner-Pfade sieht).
-function Get-TestStackNodeUnitCreateArgs {
-    param([Parameter(Mandatory)][string]$Project, [Parameter(Mandatory)][string]$Unit, [Parameter(Mandatory)][string]$Image,
-          [string[]]$Env = @(), [Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string]$RepoRoot)
-    $a = @('create') + (Get-TestStackUnitCommon $Project $Unit $RepoRoot)
-    foreach ($e in $Env) { $a += @('-e', $e) }
-    return $a + @('--entrypoint', 'node', $Image, $ScriptPath)
-}
-
 # --- Test-Dienst kern -----------------------------------------------------------------------------------------------------------
 # Eigener Container mit dem Code des ausgelieferten <projekt>-kern, der die Nachrichten bei der Telegram-Attrappe abholt, alle Agenten kennt und
 # keinen Zeitplan hat. Start-TestKern einmal je Lauf, im finally Stop-TestKern; Send-TestKernUpdate schickt ihm ein Update. Braucht
@@ -785,16 +744,9 @@ function Stop-TestKern {
     $script:TestKern = @{}
 }
 
-# Get-TestMockContext -> Container, n8n-Adresse, "Verbund braucht n8n", REST-Kopf, Ziel fuer enable_mock_*.ps1; nimmt die Sperre des
-#   Substrats (kein zweiter Lauf darauf, container_lock.ps1). Braucht test_n8n_state.ps1.
-function Get-TestMockContext([string]$RepoRoot) {
+# Get-TestMockContext -> Container, Ziel fuer enable_mock_*.ps1; nimmt die Sperre des Substrats (kein zweiter Lauf darauf,
+#   container_lock.ps1). Braucht test_n8n_state.ps1.
+function Get-TestMockContext {
     Enter-TestSubstrateLock; $conn = Get-TestN8nConnection
-    $needs = Test-TestStackNeedsN8n ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning\compose\compose.yml')))
-    if ($needs -and [string]::IsNullOrWhiteSpace($conn.ApiKey)) { throw "Kein N8N_API_KEY im State - die Credentials brauchen die REST-API. Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
-    return $conn.Container, $conn.Url, $needs, @{ 'X-N8N-API-KEY' = $conn.ApiKey }, (Get-TestN8nTarget -Container $conn.Container)
-}
-# Get-TestN8nCredId -> Laufzeit-Nummer einer Credential (die Installation vergibt sie neu); -AnyName: notfalls die erste dieses Typs.
-function Get-TestN8nCredId([string]$Url, [hashtable]$Headers, [string]$Type, [string]$Name, [switch]$AnyName) {
-    $all = @((Invoke-RestMethod -Uri "$Url/api/v1/credentials?limit=250" -Headers $Headers -Method Get).data | Where-Object { $_.type -eq $Type })
-    return (@($all | Where-Object { $_.name -eq $Name }) + @(if ($AnyName) { $all }) | Select-Object -First 1).id
+    return $conn.Container, (Get-TestN8nTarget -Container $conn.Container)
 }

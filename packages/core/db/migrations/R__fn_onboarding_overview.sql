@@ -31,11 +31,8 @@
 --   status_changed_at/for_roles, bei per_user zusaetzlich person_id als Filter).
 --   Muster 1:1 wie core.fn_onboarding_status / core.fn_onboarding_pending_packages.
 --
---   Bei uns anders: Onboarding-Routing/Menue bleibt build-time-/
---   konventions-generiert statt einer Runtime-Registry-Tabelle: geschlossenes Monorepo (alle Pakete
---   build-time bekannt) + statische n8n-Switch-Nodes; <pkg>.onboarding_state ∩ core.package_registry ist
---   bereits die Runtime-Registry. Eine core.onboarding_sections-Tabelle waere redundant (label/ord/status
---   stehen schon in onboarding_state) und eliminierte die build-time Switch-Generierung nicht.
+--   Keine eigene Tabelle core.onboarding_sections: <pkg>.onboarding_state ∩ core.package_registry traegt
+--   label/ord/status schon.
 --
 --   Per-user-Scope: traegt ein Paket in core.context_scopes einen per_user-Context (career), zeigt das
 --   Menue dem tappenden Nutzer seine Sektionen: fuer jede Katalog-Sektion seine (section_key, person_id)-Zeile,

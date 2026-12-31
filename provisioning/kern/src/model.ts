@@ -1,5 +1,5 @@
-// Zugang zu Claude: eine Anfrage, eine Antwort, eine Zeile Nutzung. Setzt selbst, was im n8n-Betrieb das Gateway nachträgt
-// (Cache-Marken, ein Werkzeug je Antwort, Fehler-Codes). Spricht nie über das Gateway, sonst zählte jede Anfrage doppelt.
+// Zugang zu Claude: eine Anfrage, eine Antwort, eine Zeile Nutzung. Setzt dazu Cache-Marken,
+// ein Werkzeug je Antwort und feste Fehler-Codes.
 // Fehlertexte des Anbieters können Eingabe-Stücke zitieren: Ins Protokoll gehen nur Code und Status.
 import Anthropic, { APIConnectionError, APIError } from '@anthropic-ai/sdk';
 import { makeKeepAlive, type KeepAliveBody } from './keepalive.ts';
@@ -24,8 +24,7 @@ function fieldsOf(v: unknown): { [key: string]: unknown } {
   return typeof v === 'object' && v !== null ? v as { [key: string]: unknown } : {};
 }
 
-// Reihenfolge und Muster = classifyUpstreamError in provisioning/llm_gateway/server.js: Monatslimit und leeres Guthaben sind nur am
-// Text erkennbar. body = Fehler-Umschlag {type:'error', error:{type, message, details}}. Ohne Status und ohne Art: nicht erreicht.
+// Die Reihenfolge zählt: Monatslimit und leeres Guthaben sind nur am Text erkennbar. body = Fehler-Umschlag {type:'error', error:{type, message, details}}. Ohne Status und ohne Art: nicht erreicht.
 export function classifyModelError(status: number | null, body: unknown): { code: ModelErrorCode; resumeAt: string | null } {
   const e = fieldsOf(fieldsOf(body).error);
   const type = typeof e.type === 'string' ? e.type : '';

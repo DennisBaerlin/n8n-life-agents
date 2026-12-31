@@ -13,7 +13,7 @@
       { "name": "career_advisor", "router_description": "Career coach (advisor): career strategy, a planned job change, the CV-style career profile (current role, skills, experience), the career plan (target roles, target industries, transition timeline) AND the affordability / runway of a JOB CHANGE (\"kann ich mir den Jobwechsel leisten?\", \"reicht das Geld, wenn ich kündige / weniger verdiene?\", Probezeit-Runway — the coach reads the runway straight from the career plan). Route here for \"Jobwechsel\", \"Karriere\", \"soll ich mich umorientieren?\", \"Bewerbung/Skills/Weiterbildung\", target-role/timeline questions, career advice/planning, and job-change affordability. Attachments: a CV / resume / Lebenslauf / Arbeitszeugnis as photo or PDF - the coach extracts the career profile from it (an attachment sent during a career conversation is a CV). NOT for \"the plan\" without a career word (\"wie geht es mit dem Plan weiter?\") -> agent.finance_advisor. NOT for GENERAL money/affordability of a purchase (\"kann ich mir das Auto leisten?\") -> that is agent.finance_advisor. NOT for bookings -> agent.finance.", "order": 4 }
     ],
     "onboarding": {
-      "_comment": "P1 Generisches Paket-Onboarding (docs/package-contract.md §3.2): deklariert NUR den Agenten, der das Onboarding dieses Pakets erfasst (nicht ableitbar — career hat genau career_advisor, finance hätte finance vs finance_advisor). Die Sektionen kommen aus der KONVENTION packages/career/onboarding/sections.json (vom Host-Seeder _seed_onboarding_sections genutzt) -> KEIN sections_file-Feld (arch-challenge D3: uniform-by-construction Monorepo, 'ein Fakt, eine Adresse'; contract_lint backstop'd onboarding<->sections.json). build.ps1 generiert daraus den Orchestrator-Onboarding-Dispatch-Arm (Parität $AgentRoutingList): onboarding:career:<key> -> agent.career_advisor (Self-Onboarding-Task). agent = bare Name; der Build prefixt agent.<agent>.",
+      "_comment": "P1 Generisches Paket-Onboarding (docs/package-contract.md §3.2): deklariert NUR den Agenten, der das Onboarding dieses Pakets erfasst (nicht ableitbar — career hat genau career_advisor, finance hätte finance vs finance_advisor). Die Sektionen kommen aus der KONVENTION packages/career/onboarding/sections.json (vom Host-Seeder _seed_onboarding_sections genutzt) -> KEIN sections_file-Feld (arch-challenge D3: uniform-by-construction Monorepo, 'ein Fakt, eine Adresse'; contract_lint backstop'd onboarding<->sections.json). provisioning/kern/src/ingress/manifest_view.ts leitet daraus das Ziel des Knopfs ab: onboarding:career:<key> -> agent.career_advisor (Self-Onboarding-Task). agent = bare Name.",
       "agent": "career_advisor"
     },
     "tools": ["extract_cv", "record_job_match", "set_onboarding_section"],
@@ -97,21 +97,6 @@
     "career_preferences",
     "career_advisor_instructions"
   ],
-  "retired_workflows": {
-    "_comment": "Explizite Tombstones (docs/package-contract.md §2): früher ausgelieferte, aus dem Baum entfernte Workflows dieses Pakets; deploy_workflows.sh retire_workflows löscht sie auf Bestands-Instanzen.",
-    "list": [
-      { "id": "MP2QuA5247ffwkUB", "name": "agent.career.sub_send_job_card", "since": "2026-12-28" },
-      { "id": "rEWtXraWYsMVZb28", "name": "agent.career.sub_send_job_card.test_harness", "since": "2026-12-28" },
-      { "id": "7MiPdMwPQoOuKVYO", "name": "agent.career.cron_refresh_market_signals", "since": "2026-12-28", "kern_cron": "career.refresh_market_signals" },
-      { "id": "9st4abEtjgGfzhcf", "name": "agent.career.cron_score_jobs", "since": "2026-12-28", "kern_cron": "career.score_jobs" },
-      { "id": "Ede6T2CBV8LqAEZx", "name": "agent.career.tool_record_job_match", "since": "2026-12-28" },
-      { "id": "Jm4Kx9Qp2Rb7Nt3W", "name": "agent.career.tool_extract_cv", "since": "2026-12-28" },
-      { "id": "PlIL7Ut6tQDSBzyw", "name": "agent.career_advisor", "since": "2026-12-28" },
-      { "id": "YXoqhwA96X7mDG9M", "name": "agent.career_advisor.test_harness", "since": "2026-12-28" },
-      { "id": "nK4cWg6ZpS1hFt8U", "name": "agent.career.tool_extract_cv.test_harness", "since": "2026-12-28" },
-      { "id": "xcgM9CjHtQzJMI5T", "name": "agent.career.tool_set_onboarding_section", "since": "2026-12-28" }
-    ]
-  },
   "callback_handlers": {
     "_comment": "Generische Callback-Registry (Phase 0 WS-0c CB, docs/package-contract.md §8): bindet einen Callback-Prefix an die career-Handler-fn über das nested {handler_fn, member_permeable}-Schema. DEKLARATION (Paket) vs. AUSFÜHRUNG (Host seed_data._seed_callback_handlers): der Host upsertet die Zeile in core.callback_handlers; der Orchestrator dispatcht 👍/👎-Taps an der Stellen-Liste (callback_data job:up|down:<id>:<tag>:<ab>, job:more:<tag>:<ab>; alte Einzel-Karten job:up|down:<id>) über die generische core.fn_dispatch_callback hierher — KEIN Orchestrator-Edit, KEIN neuer Switch-Arm (additiv auf der toten extra-Ausgabe; die 9 Core-Prefixes bleiben direkt-verdrahtet). member_permeable=true: ein aufgelöstes Mitglied darf 👍/👎 an SEINER EIGENEN Karte tappen — die FEINE Autorisierung (Per-Item-Eigentum: UPDATE ... WHERE person_id=sender) macht die Handler-fn; der Dispatcher enforced member_permeable fail-closed. handler_fn MUSS ins eigene Schema (career.*) zeigen, Signatur fn(jsonb)->jsonb (toast?,message?), NIE RAISE. package='career' -> fn_pkg_purge_data räumt die Zeile beim Uninstall.",
     "job": { "handler_fn": "career.fn_handle_job_feedback", "member_permeable": true }
@@ -122,29 +107,25 @@
     "person": { "score_jobs": { "default_enabled": false } }
   },
   "credentials": {
-    "_comment": "Generischer Paket-Secrets-Block (Install-UX-Phase, docs/package-contract.md §3.8): deklariert die n8n-Credentials, die dieses Paket aus Fremd-API-Keys braucht (WS-2 Multi-Source Job-Quellen). DEKLARATION (Paket) vs. AUSFÜHRUNG (Host): der Stage-4-Wizard in pkg_install_one/pkg_cmd_reconfigure (Fragen vorab via collect_package_inputs) fragt die env-Keys env-override-first ab (optional -> Enter=skip, seen-persistiert als KEY=-Zeile in /etc/lifeagents/career.env; NIE auf --unattended), inject_credentials.sh::_inject_manifest_credentials assembliert die data-Form GENERISCH via _cred_assemble_data (Typ-Quirks wie allowedDomains/{json:...|tojson} leben EINMAL in bash, NIE hier) und upsertet id-stabil; pkg_teardown löscht die names beim Uninstall (Symmetrie §6). required=credential-Ebene (Atomarität: ALLE env-Keys vorhanden -> staged, sonst graceful skip auf Bundesagentur-only). validator = geschlossenes Enum none|url|email|live_check:<name> (Name-Bindung, nie Code). prompt = DEUTSCH (Owner-facing Terminal, Präzedenz cron_labels — bewusste Abweichung von der Englisch-Regel der Manifest-Descriptions). Ersetzt die frühere Host-Sonderlocke (inject_credentials Stufen 8/9 + _INSTALL_ENV_KEYS; contract_lint Naht-Guard blockt Rückfälle). Der Dienst kern liest die Schlüssel aus kern.env (install_kern.sh, _kern_env_write); die n8n-Credentials entstehen weiter, kein Ablauf nutzt sie.",
+    "_comment": "Zugangsdaten, die dieses Paket aus Fremd-API-Keys braucht (docs/package-contract.md §3.8): Quellen für Stellenangebote. Der Installer fragt die env-Keys ab und legt sie in /etc/lifeagents/career.env ab, der Dienst kern liest sie aus kern.env (install_kern.sh). required=false: Ohne ALLE env-Keys eines Eintrags fällt nur diese Quelle weg. validator = geschlossenes Enum none|url|email|live_check:<name> (Name-Bindung, nie Code). prompt und help sind deutsch, weil der Owner sie liest.",
     "adzuna": {
-      "placeholder": "__CRED_ADZUNA__",
       "name": "Adzuna Jobs API",
-      "type": "httpCustomAuth",
       "required": false,
       "env": {
-        "ADZUNA_APP_ID":  { "field": "app_id",  "validator": "none", "secret": false, "prompt": "Adzuna App-ID (optional, Enter = überspringen): ", "help": "Optional: eine zusätzliche Quelle für Stellenangebote (Adzuna, enthält auch StepStone-Anzeigen). Ohne sie sucht der Karriere-Assistent nur bei der Bundesagentur für Arbeit.\nKostenlos: developer.adzuna.com → registrieren → „App ID“ und „App Key“ kopieren. Beide gehören zusammen: der Key wird gleich danach gefragt — lässt du die App-ID leer, entfällt er." },
-        "ADZUNA_APP_KEY": { "field": "app_key", "validator": "none", "secret": true,  "prompt": "Adzuna App-Key (Enter = überspringen): " }
+        "ADZUNA_APP_ID":  { "validator": "none", "secret": false, "prompt": "Adzuna App-ID (optional, Enter = überspringen): ", "help": "Optional: eine zusätzliche Quelle für Stellenangebote (Adzuna, enthält auch StepStone-Anzeigen). Ohne sie sucht der Karriere-Assistent nur bei der Bundesagentur für Arbeit.\nKostenlos: developer.adzuna.com → registrieren → „App ID“ und „App Key“ kopieren. Beide gehören zusammen: der Key wird gleich danach gefragt — lässt du die App-ID leer, entfällt er." },
+        "ADZUNA_APP_KEY": { "validator": "none", "secret": true,  "prompt": "Adzuna App-Key (Enter = überspringen): " }
       }
     },
     "jsearch": {
-      "placeholder": "__CRED_JSEARCH__",
       "name": "JSearch RapidAPI",
-      "type": "httpHeaderAuth",
       "required": false,
       "env": {
-        "JSEARCH_API_KEY": { "field": "x-rapidapi-key", "validator": "none", "secret": true, "prompt": "JSearch-Schlüssel (optional, Enter = überspringen): ", "help": "Optional: eine weitere Quelle für Stellenangebote (JSearch, enthält auch LinkedIn-Stellen).\nKostenloser Tarif: rapidapi.com → nach „JSearch“ suchen → „Subscribe“ (Basic, kostenlos) → den „X-RapidAPI-Key“ kopieren." }
+        "JSEARCH_API_KEY": { "validator": "none", "secret": true, "prompt": "JSearch-Schlüssel (optional, Enter = überspringen): ", "help": "Optional: eine weitere Quelle für Stellenangebote (JSearch, enthält auch LinkedIn-Stellen).\nKostenloser Tarif: rapidapi.com → nach „JSearch“ suchen → „Subscribe“ (Basic, kostenlos) → den „X-RapidAPI-Key“ kopieren." }
       }
     }
   },
   "read_surface": {
-    "_comment": "Paket-Lese-Vertrag (docs/package-contract.md §4.1): core.fn_provision_package_roles('career') grantet core_ro UNBEDINGT SELECT auf Schema career (System-Invariante, kein Manifest-Opt-in; verifiziert in tests/db/career/test_career_isolation.sql B1). Einziges Feld preferred_views: build.ps1 setzt daraus die SELECT-Knoten-Beschreibungen der Core-Agenten zusammen. Leer, weil die Job-Treffer person-privat sind - der Host sperrt person-private Tabellen und ihre Views für core_ro/career_ro (Security-Audit 2026-10, §4.1); der Advisor liest die eigenen über read_job_matches.",
+    "_comment": "Paket-Lese-Vertrag (docs/package-contract.md §4.1): core.fn_provision_package_roles('career') grantet core_ro UNBEDINGT SELECT auf Schema career (System-Invariante, kein Manifest-Opt-in; verifiziert in tests/db/career/test_career_isolation.sql B1). Einziges Feld preferred_views: packages/core/kern/lib/manifests.ts nennt diese Sichten den Core-Agenten. Leer, weil die Job-Treffer person-privat sind - der Host sperrt person-private Tabellen und ihre Views für core_ro/career_ro (Security-Audit 2026-10, §4.1); der Advisor liest die eigenen über read_job_matches.",
     "preferred_views": []
   },
   "backup": {

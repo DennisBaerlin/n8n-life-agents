@@ -1,8 +1,7 @@
 -- ============================================================
 -- core.fn_llm_incident_note (ATOMIC WRITE) — eine Pause der KI melden (Anbieter sperrt oder ist gestoert)
---   Aufrufer: Fehlerausgang des Orchestrator-Agenten (mit Update und Absender) und core.sub_error_notify (ohne), jeweils mit
---   dem festen Gateway-Code (classifyUpstreamError in provisioning/llm_gateway/server.js), gelesen aus der Fehlermeldung bzw.
---   dem Gateway-Zustand GET /__llm_status (Regel: Get-LlmPauseCodeJs in scripts/build/lib/build_helpers.ps1).
+--   Aufrufer: Fehlerausgang des Orchestrator-Agenten (mit Update und Absender) und die Stoerungs-Meldung des Dienstes (ohne),
+--   jeweils mit dem festen Code des Anbieter-Fehlers (provisioning/kern/src/model.ts).
 --   Art aus dem Code: spend_limit -> spend_limit, credit_empty -> credit_empty, auth -> auth, overloaded/upstream_error/
 --   unreachable -> outage; rate_limited/other -> kein Vorfall (der Aufrufer sendet den normalen Hinweis und den Roh-Alarm).
 --   Vorfall (core.llm_incidents, hoechstens einer offen): offener gleicher Art oder Stoerung waehrend einer Sperre -> der offene
@@ -14,18 +13,18 @@
 --     Owner-Karte einmal je Vorfall (nie bei Stoerung): Art-Text, Verbrauch im laufenden UTC-Monat (Anthropic rechnet in
 --     UTC; core.v_llm_usage_cost, ganze USD, entfaellt unter 1), Datum laut Anbieter, gemerkte Nachricht; Knoepfe
 --     spend_limit [Anleitung] (+ [Warten] mit Datum), credit_empty [Anleitung], auth [Anleitung: neuer Schluessel]. Schreibt der Owner selbst, ist
---     die Karte die Antwort (reply_*), sonst owner_card (Empfaenger = Owner, sendet der Workflow).
+--     die Karte die Antwort (reply_*), sonst owner_card (Empfaenger = Owner, sendet der Dienst).
 --     Owner erneut: Kurzsatz; Mitglied: eigener Text ohne Betrag und Knoepfe; Stoerung: ein Satz an den Schreiber.
 --   Eingabe p: { code (Pflicht), resume_at? (ISO-UTC 'YYYY-MM-DDTHH:MI:SSZ'), source? ('orchestrator'|'error_notify', nur Lesbarkeit des Aufrufs, nicht ausgewertet),
 --     chat_id? (Telegram-Absender), update? (Telegram-Update mit message) }
 --   Rueckgabe: kein Vorfall (rate_limited/other) -> {ok:true, kind:null, suppress_alert:false, held:false};
 --     sonst {ok:true, kind, incident_id, reply_text?, reply_buttons ([[{text,data}]]), owner_card?:{text, buttons},
 --     suppress_alert (true = sortierter Fall, kein Roh-Alarm), held, messages:[{chat_id, text, buttons}] (dieselben Texte
---     mit Empfaenger fuer core.sub_send_messages)} | {ok:false, reason:'unknown_code'}
+--     mit Empfaenger)} | {ok:false, reason:'unknown_code'}
 --   Tests: tests/db/core/test_fn_llm_incident_note.sql
 -- ============================================================
 
--- Art eines Gateway-Codes (NULL = kein Vorfall); unbekannter Code -> 'unknown'.
+-- Art eines Codes (NULL = kein Vorfall); unbekannter Code -> 'unknown'.
 CREATE OR REPLACE FUNCTION core.fn_llm_kind(p_code text)
 RETURNS text LANGUAGE sql IMMUTABLE AS $$
     SELECT CASE p_code

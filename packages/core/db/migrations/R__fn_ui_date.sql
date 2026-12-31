@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_ui_date (READ-ONLY, IMMUTABLE — typisierter Wert fester Texte)
 --   Eingabe: p_value date.
---   Datum als typisierter Rohwert {kind:'date', value:'YYYY-MM-DD'} fuer core.fn_ui_tpl-Parameter; der Workflow
+--   Datum als typisierter Rohwert {kind:'date', value:'YYYY-MM-DD'} fuer core.fn_ui_tpl-Parameter; der Dienst
 --   formatiert per Intl im Locale des Empfaengers. NULL -> null (Renderer: '—').
 --   Rueckgabe: {kind:'date', value}
 --   Tests: tests/db/core/test_fn_ui_values.sql

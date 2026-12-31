@@ -10,7 +10,7 @@
 #   2) Bare Dateinamen-Tokens (*.ps1/*.sql) in der Doku -> muessen irgendwo unter scripts/tests/packages/docs liegen.
 #   3) Harte Case-Counts / ID-Ranges im gesamten Doku-Korpus -> Verstoss (Counts via .Count verifizieren).
 #   3b) Gezaehlte Agenten ("sieben Spezialisten") in Doku-Korpus, README/AGENTS/CONTRIBUTING und Site-Quellen.
-#   5) Pfad-Literale in scripts/**/*.ps1 + packages/*/build/**/*.ps1 (gequotete Strings/Anker-Regexes auf
+#   5) Pfad-Literale in scripts/**/*.ps1 (gequotete Strings/Anker-Regexes auf
 #      scripts|db|tests|packages|docs) -> muessen existieren (ausgenommen doc_lint.ps1, layout_lint.ps1 und Kommentarzeilen).
 #   6) Fixture-Single-Source: fixtures.json subset util_seed_test_fixtures.sql.
 #   7) Env-Template-Konvention (genau .env.example; envMap-Keys TEST_-praefixt + dokumentiert; jeder credentials.*.env-Key
@@ -244,7 +244,6 @@ if ((Test-Path $fixManifest) -and (Test-Path $fixSeed)) {
 # ---------------------------------------------------------------
 # 5) Pfad-Literale in scripts/**/*.ps1 muessen existieren
 # ---------------------------------------------------------------
-# Scannt scripts/**/*.ps1 (Engine + Skripte) und die Build-Defs packages/*/build/**/*.ps1.
 # Fast keine Zeile traegt ein Pfad-Literal: $pathLitRx ist die notwendige Bedingung fuer einen Treffer (ein Token beginnt immer direkt
 # nach einem Anfuehrungszeichen) und sortiert erst ganze Dateien, dann Zeilen aus. IgnoreCase wie das -match darunter.
 $pathRoots = 'scripts|db|tests|packages|docs'
@@ -253,10 +252,7 @@ $st5 = 0
 foreach ($pos in @("x = 'scripts/a.ps1'", '"^docs/a"', "`"it's`"; 'Tests/a'")) { if (-not $pathLitRx.IsMatch($pos)) { $st5++ } }
 foreach ($neg in @("'siehe scripts/a.ps1'", 'scripts/a.ps1', "'myscripts/a'")) { if ($pathLitRx.IsMatch($neg)) { $st5++ } }
 if ($st5 -gt 0) { Fail 'doc_lint.ps1' "Check-5-Selbst-Assert fehlgeschlagen ($st5) -- Vorfilter fuer Pfad-Literale defekt." }
-$psScanDirs = @((Join-Path $RepoRoot 'scripts')) +
-              @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory -ErrorAction SilentlyContinue |
-                ForEach-Object { Join-Path $_.FullName 'build' } | Where-Object { Test-Path $_ })
-foreach ($ps in (Get-ChildItem -Path $psScanDirs -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
+foreach ($ps in (Get-ChildItem -Path (Join-Path $RepoRoot 'scripts') -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
     if ($ps.Name -eq 'doc_lint.ps1' -or $ps.Name -eq 'layout_lint.ps1') { continue }   # eigene Beispiel-/Fixture-Strings + Pfad-Regex-Tokens (synthetische Pfade); layout_lint validiert seine echten Pfade zur Laufzeit via L4/L6
     if (-not $pathLitRx.IsMatch([System.IO.File]::ReadAllText($ps.FullName))) { continue }
     $rel = $ps.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'

@@ -18,8 +18,8 @@ a personal project — but credit is given on request.
 
 The supported version is the current `main` branch. PostgreSQL is pinned to
 **17**; issues that only reproduce on other versions are still welcome but may not be actionable. n8n is no longer
-started; its stopped container and its tables, including the encrypted credential store, may remain on updated
-installations.
+part of the system; on updated installations its stopped containers, its tables, including the encrypted credential store, its volumes and the
+old settings file `n8n.env` may remain.
 
 Highest-value areas: anything touching credentials, the ways in (Telegram messages, edge proxy and its public paths),
 the HITL approval gate, the PostgreSQL roles and `fn_*` write path, the service `kern` (model calls, overview app), and the
@@ -45,8 +45,8 @@ These are the mechanisms already in place — understanding them helps when repo
   download from the public repo, SHA256-verified). The backup encryption key lives in `core.backup_key`
   (database), set out-of-band — never through the chat or the repo. Installer secrets on the instance
   live in `/etc/lifeagents/<pkg>.env` (`core.env` = host; one file per package, removed on `--purge`).
-- **PII redaction.** The workflow build rewrites the owner's Telegram chat id to `__OWNER_CHAT_ID__`
-  before it writes any workflow file; personal-data contexts are created only by onboarding on the
+- **PII redaction.** Where a text or test needs the owner's Telegram chat id, it carries the placeholder
+  `__OWNER_CHAT_ID__`; personal-data contexts are created only by onboarding on the
   instance and are never seeded from the repo. The tracked tree contains no PII.
 - **`detect-private-key`** runs as a commit-stage hook (see
   [.pre-commit-config.yaml](.pre-commit-config.yaml)) and blocks committed private keys.

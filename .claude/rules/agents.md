@@ -7,9 +7,9 @@ paths:
 
 # Agenten, Tools, Schreibzugriffe (lädt beim Arbeiten an Paketen und Agent-Tests)
 
-## Workflow-Benennung
+## Benennung
 
-`<scope>.<role>_<action>` (scope `core`/`agent`/`agent.<domain>`, role `main`/`cron`/`sub`/`tool`, Datei `<id>-<name>.json`); `tool` = Einzweck-Fähigkeit mit `{ok,…}`-Ausgang, `sub` = breiterer Job mit Seiteneffekten, beide inline und als Agent-Tool aufrufbar.
+Datei `packages/<pkg>/kern/{agents,tools,crons,services}/<name>.ts`; nach außen `agent.<pkg>.tool_<name>` bzw. `agent.<pkg>.sub_<name>` (Dienst). `tool` = Einzweck-Fähigkeit mit `{ok,…}`-Ausgang, `sub` = breiterer Job mit Seiteneffekten.
 
 ## Schreibzugriffe: HITL & Atomarität
 
@@ -19,7 +19,7 @@ paths:
 
 ## Anti-Loop-Konvention
 
-Strikter DAG `Verteiler → agent.<x> → tool_* → Karte`; kein `tool_*` enthält einen Agenten (Depth-Gate → `packages/CLAUDE.md` *Workflow-Bau*).
+Strikter DAG `Verteiler → agent.<x> → tool_* → Karte`; kein `tool_*` enthält einen Agenten (Depth-Gate → `packages/CLAUDE.md` *Bauen im Dienst kern*).
 
 ## Modell-/Kosten-Politik
 

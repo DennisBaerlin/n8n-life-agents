@@ -5,7 +5,7 @@
 --   exakt raw ist (keine fremde Zeile bei parallelen Laeufen).
 --   p: { table (Pflicht, agent.<name>_chat_memory), chat_id, raw (Modell-Text), content (gesendet) }
 --   Rueckgabe: {ok:true, updated}; Tabelle fehlt oder heisst anders, raw/chat_id leer, content fehlt = no-op.
---   content leer ist erlaubt (nur die Karte): n8n laesst eine Runde mit leerer Antwort beim Laden selbst weg. Idempotent.
+--   content leer ist erlaubt (nur die Karte): agent.fn_memory_window laesst leere Texte beim Laden weg. Idempotent.
 --   Tests: tests/db/core/test_fn_replace_memory_reply.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_replace_memory_reply(p jsonb)

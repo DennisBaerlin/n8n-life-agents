@@ -106,8 +106,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | packages/core/kern/lib/list_picture.ts<br>packages/finance/db/migrations/R__fn_docs_due_message.sql<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql<br>packages/finance/db/migrations/R__fn_reconcile_open_due_names.sql |
 | `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | packages/core/kern/lib/list_picture.ts<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
 | `max_images` | `4` | integer 1..4 | Höchstens so viele Bilder je Liste oder Bestätigungs-Karte, sonst kommt sie als Text. | packages/core/kern/lib/list_picture.ts<br>provisioning/kern/src/pictures.ts |
-| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | core.sub_send_chat_prompt / Read cards config<br>core.sub_send_messages / Read cards config<br>provisioning/kern/src/pictures.ts |
-| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | core.sub_send_chat_prompt / Read cards config<br>core.sub_send_messages / Read cards config<br>provisioning/kern/src/pictures.ts |
+| `paint_budget_ms` | `20000` | integer 2000..60000 | So lange (Millisekunden) wartet der Bot auf die Bild-Karten, danach kommt die Text-Fassung. | provisioning/kern/src/pictures.ts |
+| `theme` | `light` | text | Farbe der Bild-Karten im Chat (Listen, Erinnerungen): light (hell) oder dark (dunkel). | provisioning/kern/src/pictures.ts |
 
 ### core / cost
 
@@ -197,7 +197,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
-| `alarm_repeat_s` | `600` | integer 60..86400 | Erreicht n8n den neuen Dienst nicht, kommt dieselbe Meldung höchstens einmal in so vielen Sekunden. | packages/core/db/migrations/R__fn_kern_alarm_note.sql |
+| `alarm_repeat_s` | `600` | integer 60..86400 | Ist der Dienst nicht erreichbar, kommt dieselbe Meldung höchstens einmal in so vielen Sekunden. | packages/core/db/migrations/R__fn_kern_alarm_note.sql |
 | `burst_gap_ms` | `1500` | integer >= 1 | Nachrichten, die höchstens so viele Millisekunden auseinander ankommen, werden zusammen beantwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `burst_max_ms` | `5000` | integer >= 1 | Nach so vielen Millisekunden antwortet der neue Dienst, auch wenn weiter Nachrichten kommen. | packages/core/db/migrations/R__fn_claim_update.sql |
 | `burst_quiet_ms` | `1000` | integer >= 1 | So viele Millisekunden Ruhe wartet der neue Dienst nach der letzten Nachricht, bevor er antwortet. | packages/core/db/migrations/R__fn_claim_update.sql |
@@ -205,7 +205,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `failed_window_s` | `86400` | integer >= 3600 | So viele Sekunden zurück zählt der Zustandsbericht gescheiterte Läufe des neuen Dienstes. | packages/core/db/migrations/R__fn_kern_status.sql |
 | `run_content_days` | `14` | integer >= 1 | Nach so vielen Tagen werden Inhalte beendeter Läufe geleert und fertige Zeitplan-Läufe gelöscht. | packages/core/db/migrations/R__fn_run_prune.sql |
 | `schedule_valid_s` | `120` | integer >= 1 | So viele Sekunden nach der geplanten Zeit startet eine Aufgabe noch; danach fällt sie aus. | packages/core/db/migrations/R__fn_schedule_claim.sql |
-| `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der neue Dienst auf n8n, bevor er eine fertige Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql<br>provisioning/kern/src/main.ts |
+| `uncollected_after_s` | `90` | integer 60..600 | So viele Sekunden wartet der Dienst, bevor er eine liegen gebliebene Antwort selbst schickt. | packages/core/db/migrations/R__fn_run_collect.sql<br>provisioning/kern/src/main.ts |
 | `uncollected_until_s` | `3600` | integer 900..86400 | Bis so viele Sekunden nach dem Ende schickt der neue Dienst eine liegen gebliebene Antwort noch. | packages/core/db/migrations/R__fn_run_collect.sql |
 | `update_attempts` | `3` | integer >= 1 | So oft beginnt der neue Dienst eine Nachricht, bevor er sie nach Abstürzen aufgibt. | packages/core/db/migrations/R__fn_recover_updates.sql |
 | `update_keep_days` | `2` | integer 1..6 | Nach so vielen Tagen wird der Vermerk über eine erledigte Nachricht gelöscht. | packages/core/db/migrations/R__fn_chat_quiet.sql<br>packages/core/db/migrations/R__fn_prune_updates.sql |

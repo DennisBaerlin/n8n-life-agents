@@ -4,7 +4,7 @@
 --          kind: seen = 👀 Lebenszeichen an Foto/Dokument; done = 👌 nach endgueltig bestaetigter Karte;
 --                answer = Stimmung statt Text.
 -- DB-Gesetze: UNIQUE (chat_id, message_id, kind) -> nie zweimal dieselbe Art an dieselbe Nachricht; Koppel-CHECK
---   kind <-> emoji (Telegram-Liste, ❤ ohne VS16 wie die Allowlist im LLM-Gateway provisioning/llm_gateway/server.js).
+--   kind <-> emoji (Telegram-Liste, ❤ ohne VS16).
 --   Person per FK, ON DELETE CASCADE (Person entfernt -> Protokoll weg). Aufbewahrung 30 Tage: fn_claim_reaction
 --   loescht aeltere Zeilen der Person im selben Aufruf. Nicht im Backup (Manifest-backup-Block, ephemer).
 -- Usage:   db_apply.ps1 -File packages\core\db\agent.reaction_log_init.sql

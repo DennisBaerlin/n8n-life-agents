@@ -365,9 +365,7 @@ Assert-OwnerFact 'Live-Befund, Betrag im Kommentar mit Doppelpunkt darunter' $tr
 Assert-OwnerFact 'Live-Befund, Datum im Kommentar darunter' $false @('tests', 'e.sql') ("-- Live-" + "Befund`n-- erste Periode 24.10.-31.12., dann 31.12.-31.03.")
 Assert-OwnerFact 'Live-Befund, Betrag darunter ist kein Kommentar' $false @('tests', 'f.sql') ("-- Live-" + "Befund`nSELECT 1,23;")
 Assert-OwnerFact 'V-Migration ist ausgenommen' $false @('packages', 'x', 'db', 'migrations', 'V001__a.sql') $marker
-Assert-OwnerFact 'generierte Datei ist ausgenommen' $false @('packages', 'x', 'workflows', 'a.json') $marker
-Assert-OwnerFact 'Quelle unter build/workflows: Marke zaehlt' $true @('packages', 'x', 'build', 'workflows', 'a.ps1') $marker
-Assert-OwnerFact 'Quelle unter build/workflows: Satz ueber den Betreiber zaehlt' $true @('packages', 'x', 'build', 'workflows', 'tools', 'b.ps1') $sentence
+Assert-OwnerFact 'generierte Datei ist ausgenommen' $false @('docs', 'fn_catalog.md') $marker
 # (9) Testnotizen nennen die Eigenschaft, nie den Betrieb als Anlass
 Assert-OwnerFact 'Testnotiz mit live' $true @('tests', 'agent', 'x', 'a_cases.json') ('    "notes": "Nachgebaut wie ' + 'live gesehen"')
 Assert-OwnerFact 'Testnotiz mit Live-Wort' $true @('tests', 'agent', 'x', 'b_cases.json') ('    "notes": "Fall aus dem ' + 'Live-System"')

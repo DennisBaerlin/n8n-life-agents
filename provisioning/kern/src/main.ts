@@ -317,7 +317,7 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       }
     }
     if (keys.length) await db.as('host').fn('core.fn_schedule_sync', { keys });
-    // So lange nach dem Start bleibt eine nicht abgeholte Antwort liegen: n8n fragt nach einem Neustart des Kerns noch danach.
+    // So lange nach dem Start bleibt eine nicht abgeholte Antwort liegen: Ihr Aufrufer fragt nach einem Neustart des Kerns noch danach.
     const wait = await db.as('host').one<{ s: number }>("SELECT core.fn_config_require('core', 'runtime', 'uncollected_after_s')::int AS s");
 
     port = await server.listen(config.port, config.host);

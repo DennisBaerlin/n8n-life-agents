@@ -93,13 +93,6 @@ test('Fehler-Codes der aufgezeichneten Antworten', () => {
   assert.equal(classifyModelError(529, 'kein json').code, 'overloaded');
 });
 
-test('Codes gleichen denen des Gateways', () => {
-  const src = readFileSync(join(REPO, 'provisioning/llm_gateway/server.js'), 'utf8');
-  for (const pattern of ['regain access on (\\d{4}-\\d{2}-\\d{2}) at (\\d{2}):(\\d{2}) UTC', 'You have reached your (specified )?(workspace )?API usage limits', 'credit balance is too low']) {
-    assert.equal(src.includes(pattern), true, pattern);
-  }
-});
-
 test('Adresse: nur Anthropic oder Loopback', () => {
   for (const good of ['https://api.anthropic.com', 'https://api.anthropic.com/', 'http://127.0.0.1:8099', 'http://localhost:1', 'http://[::1]:1']) setup(good);
   for (const bad of ['http://api.anthropic.com', 'https://api.anthropic.com.example.org', 'https://example.org', 'https://api.anthropic.com/v2', 'https://x@api.anthropic.com', 'http://127.0.0.1.example.org', 'ftp://127.0.0.1', 'kaputt', '']) {
@@ -222,10 +215,9 @@ for (const [name, code, status] of [['spend_limit', 'spend_limit', 400], ['credi
   });
 }
 
-test('Attrappe: Marken kommen an, 400 auf Marken und strict wird geheilt', async () => {
+test('Attrappe: Marken kommen an', async () => {
   const { model } = setup(repo.modelUrl);
   await model.create(request({ tools: [tool('a')] }));
-  for (const marker of ['cache_control', 'strict']) await model.create(request({ tools: [tool('a', true)], messages: [{ role: 'user', content: `__mock_400_${marker}__` }] }));
   assert.deepEqual(Object.values(repo.modelCalls().find((c) => (c.markers as JsonObject)?.system)!.markers as JsonObject).filter(Boolean).length, 3);
 });
 

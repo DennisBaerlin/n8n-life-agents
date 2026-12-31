@@ -2,15 +2,15 @@
 -- fn_monitor_evaluate (ATOMIC WRITE)
 --   Die eine Auswertung des Heartbeat-Crons: wertet alle faelligen, scharfen Trigger deterministisch aus (das LLM
 --   beschafft hoechstens Werte, entscheidet nie). Eine Transaktion; RAISE -> Auto-Rollback.
---   Ablauf je Trigger (FOR UPDATE, Cron laeuft parallel zum set-Tool = zwei n8n-Executions):
+--   Ablauf je Trigger (FOR UPDATE, Cron laeuft parallel zum set-Tool = zwei Laeufe):
 --     1. Due-Set wird hier unter Lock neu berechnet (TOCTOU-Guard: ein zwischenzeitlich
---        disabled/editierter Trigger wird mit Row-Wahrheit ausgewertet; die Workflow-
+--        disabled/editierter Trigger wird mit Row-Wahrheit ausgewertet; die
 --        Observation liefert nur value/unit/as_of/source)
 --     1b. Parken: Trigger einer Paket-Methode, die gerade nicht verfuegbar ist (Paket deinstalliert/
 --        inaktiv, Platzhalter ohne acquire_fn, fn_monitor_method_status), werden nicht ausgewertet: kein
 --        fail_streak, kein Problem-Alarm, next_check_at unberuehrt -> sie laufen von selbst wieder an, sobald
 --        das Paket aktiv ist (deckt `--keep-data`-Deinstall + deaktivierte Pakete; Spiegel in fn_monitor_due).
---     2. Beschaffung: web_search aus p.observations (Workflow); sql/none/Paket-Methoden via
+--     2. Beschaffung: web_search aus p.observations (Dienst); sql/none/Paket-Methoden via
 --        fn_monitor_acquire (sql unter core_ro_eval, strukturell read-only; Paket-Methoden ueber ihre acquire_fn)
 --     3. Validierungs-Kaskade fn_validate_observation (numerisch/Unit-Echo/Bounds/Jump)
 --     4. Observation-Log immer (agent.monitor_observations, Audit auch fuer dirty)

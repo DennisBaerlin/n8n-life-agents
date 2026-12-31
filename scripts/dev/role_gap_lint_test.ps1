@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # Fall-Tests der Rollen-Luecken-Pruefung (scripts/lib/role_call_pairs.ps1, Zweig D von role_test_lint.ps1) in einem
-# Wegwerf-Baum: Aufruf-Paare aus Workflows und aus Paketen im Dienst kern, Rollen-Segmente der Tests, Abgleich mit der schrumpfenden Liste, Katalog-Block.
+# Wegwerf-Baum: Aufruf-Paare aus dem Dienst kern, Rollen-Segmente der Tests, Abgleich mit der schrumpfenden Liste, Katalog-Block.
 # Kein Docker, kein git. Usage: .\scripts\dev\role_gap_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -11,21 +11,19 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green }
     else { Write-Host "  FAIL $Name $Detail" -ForegroundColor Red; $script:fails++ }
 }
-function Wf([string]$Cred, [string]$Query) {
-    return (@{ name = 'agent.x'; nodes = @(@{ name = 'n'; credentials = @{ postgres = @{ id = $Cred } }; parameters = @{ query = $Query } }) } | ConvertTo-Json -Depth 8)
-}
 
 $P = 'packages'; $TD = 'tests/db'
 $tree = New-TestTree @{
-    "$P/finance/workflows/a.json" = (Wf '__CRED_POSTGRES_FINANCE_RW__' "SELECT finance.fn_book_x(`$1::jsonb), core.fn_today() -- core.fn_kommentar(")
-    "$P/finance/workflows/b.json" = (Wf '__CRED_POSTGRES_WRITE__' 'SELECT finance.fn_owner_only()')
-    "$P/core/workflows/c.json" = (Wf '__CRED_POSTGRES_CORE_RO__' 'SELECT agent.fn_owner_person_id()')
+    "$P/finance/manifest.json" = '{ "runtime": "kern" }'; "$P/core/manifest.json" = '{ "runtime": "kern" }'
+    "$P/finance/kern/tools/a.ts" = "export const a = (ctx) => ctx.db.as('finance_rw').one('SELECT finance.fn_book_x(`$1::jsonb), core.fn_today() -- core.fn_kommentar(');"
+    "$P/finance/kern/tools/b.ts" = "export const b = (ctx) => ctx.db.as('host').one('SELECT finance.fn_owner_only()');"
+    "$P/core/kern/lib/c.ts" = "export const c = (ctx) => ctx.db.as('core_ro').one('SELECT agent.fn_owner_person_id()');"
     "$TD/cross/test_a.sql" = "BEGIN;`nDO `$`$ BEGIN`n  SET LOCAL ROLE finance_rw;`n  PERFORM finance.fn_book_x('{}'::jsonb);`n  RESET ROLE;`n  PERFORM agent.fn_owner_person_id();`nEND `$`$;`nROLLBACK;`n"
 }
 try {
     $pairs = @(Get-RoleCallPairs -Root $tree)
     $keys = @($pairs | ForEach-Object { "$($_.Role)|$($_.Fn)" } | Sort-Object)
-    Check 'Paare: Rolle und fn aus dem Postgres-Knoten, Owner-Rolle ausgenommen' (($keys -join ',') -eq 'core_ro|agent.fn_owner_person_id,finance_rw|core.fn_today,finance_rw|finance.fn_book_x') ($keys -join ',')
+    Check 'Paare: Rolle und fn aus dem Aufruf, Owner-Rolle ausgenommen' (($keys -join ',') -eq 'core_ro|agent.fn_owner_person_id,finance_rw|core.fn_today,finance_rw|finance.fn_book_x') ($keys -join ',')
 
     $tested = @(Get-RoleTestedFns -Root $tree)
     Check 'getestet = Name im Rollen-Segment, Aufruf nach RESET ROLE zaehlt nicht' (($tested -join ',') -eq 'finance.fn_book_x') ($tested -join ',')
@@ -55,7 +53,7 @@ try {
     Check 'Katalog-Block: sortiert, je Paar eine Zeile' (($blk -match "\('core_ro', 'agent.fn_owner_person_id'\)") -and ($blk -match "\('finance_rw', 'finance.fn_book_x'\)") -and ($blk.IndexOf('core_ro') -lt $blk.IndexOf('finance_rw')))
 } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
 
-# Paket im Dienst kern: Rolle aus db.as('<rolle>') und { fn, role }; ein Zwilling (ohne runtime kern) zaehlt nicht.
+# Rolle aus db.as('<rolle>') und { fn, role }; ein Paket ohne runtime kern zaehlt nicht.
 $code = @'
 // ctx.db.as('estate_rw').one('SELECT estate.fn_kommentar()')
 const SQL = `SELECT estate.fn_const($1) -- estate.fn_sql_kommentar(
@@ -78,7 +76,7 @@ export default defineWriteTool({
 });
 '@
 $want = 'estate_ro|estate.fn_pick_a,estate_ro|estate.fn_pick_b,estate_rw|core.fn_today,estate_rw|estate.fn_const,estate_rw|estate.fn_preview,estate_rw|estate.fn_second,estate_rw|estate.fn_set'
-foreach ($c in @(@{ n = 'Dienst: Rolle und fn aus db.as und write'; mf = '{ "runtime": "kern" }'; want = $want }, @{ n = 'Zwilling zaehlt nicht'; mf = '{}'; want = '' })) {
+foreach ($c in @(@{ n = 'Dienst: Rolle und fn aus db.as und write'; mf = '{ "runtime": "kern" }'; want = $want }, @{ n = 'ohne runtime kern zaehlt nicht'; mf = '{}'; want = '' })) {
     $tree = New-TestTree @{ "$P/estate/manifest.json" = $c.mf; "$P/estate/kern/tools/x.ts" = $code }
     try { $got = @(Get-RoleCallPairs -Root $tree | ForEach-Object { "$($_.Role)|$($_.Fn)" } | Sort-Object) -join ',' } finally { Remove-Item -Recurse -Force $tree -ErrorAction SilentlyContinue }
     Check $c.n ($got -eq $c.want) $got

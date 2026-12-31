@@ -13,7 +13,7 @@
       { "name": "estate_advisor", "router_description": "Estate/emergency-preparedness advisor (Nachlass & Vorsorge): the household emergency register (Vorsorge documents like Testament/Vorsorgevollmacht/Patientenverfügung, provider contracts with customer numbers, the digital estate, key contacts, funeral wishes, document storage places) AND the guided support when a household member has DIED or become INCAPACITATED (Todesfall, Pflegefall, Vorsorgefall). Route here for preparedness questions (\"Was passiert eigentlich, wenn mir etwas zustößt?\", \"Welche Vollmachten brauchen wir?\", \"Wo liegt unser Testament?\") AND for event messages, including emotional phrasings (\"Mein Mann ist gestorben. Was muss ich jetzt alles erledigen?\", \"Meine Frau liegt nach einem Unfall im Koma. Ich weiss nicht, an welche Unterlagen ich muss.\"). NOT for real-estate topics despite the English word estate (Immobilien-Bewertung/-Verkauf, Makler/\"estate agent\", property value updates) -> agent.finance (bookings/values) or agent.finance_advisor (advice). NOT for insurance/account/loan MASTER DATA (create/update policies, accounts, values) -> agent.finance. NOT for money/investment/affordability advice -> agent.finance_advisor. NOT for setting up value watchers/reminders -> agent.monitor.", "order": 5 }
     ],
     "onboarding": {
-      "_comment": "Generisches Paket-Onboarding (docs/package-contract.md §3.2, Muster career): deklariert NUR den erfassenden Agenten; die Sektionen kommen aus der KONVENTION packages/estate/onboarding/sections.json (Host-Seeder _seed_onboarding_sections; household-Form wie finance/guide - KEINE context_scopes-Zeile, anders als career per_user). build.ps1 generiert daraus den Orchestrator-Onboarding-Dispatch-Arm: onboarding:estate:<key> -> agent.estate_advisor (Self-Onboarding-Task). agent = bare Name; der Build prefixt agent.<agent>. KEIN estate-Pflicht-Onboarding-Gate am Agenten (arch-challenge P3, fail-open für den Notfall-Pfad).",
+      "_comment": "Generisches Paket-Onboarding (docs/package-contract.md §3.2, Muster career): deklariert NUR den erfassenden Agenten; die Sektionen kommen aus der KONVENTION packages/estate/onboarding/sections.json (Host-Seeder _seed_onboarding_sections; household-Form wie finance/guide - KEINE context_scopes-Zeile, anders als career per_user). provisioning/kern/src/ingress/manifest_view.ts leitet daraus das Ziel des Knopfs ab: onboarding:estate:<key> -> agent.estate_advisor (Self-Onboarding-Task). agent = bare Name. KEIN estate-Pflicht-Onboarding-Gate am Agenten (arch-challenge P3, fail-open für den Notfall-Pfad).",
       "agent": "estate_advisor"
     },
     "tools": [
@@ -38,7 +38,7 @@
     "est": { "handler_fn": "estate.fn_handle_case_task_callback", "member_permeable": true }
   },
   "commands": {
-    "_comment": "WS-5 Command-Registry (docs/package-contract.md §3.5 + docs/reference/packages.md Command-Registry): der ERSTE Nicht-Core-`commands`-Block. /notfall = deterministischer, LLM-unabhängiger Telegram-Einstieg für den Hinterbliebenen. dispatch {agent, task} = CODE-PFAD-Command -> build.ps1 $CommandDispatchList generiert einen '/notfall'-Switch-Case im Orchestrator-`Command router` + einen Run/Relay-Dispatch-Arm -> agent.estate_advisor INLINE (synthetischer Task). DISCRIMINANT: Code-Pfad-Command (startet Agenten) -> Build-Zeit-Switch; reiner Callback-Prefix (est:) -> Laufzeit-core.callback_handlers. command_lint prüft cmd<->Switch<->catalog.tail-Parität; visibility=all (der Hinterbliebene ist Member, nicht nur Owner). Menü-Text = Katalog-Key estate.cmd.notfall (§3.11).",
+    "_comment": "WS-5 Command-Registry (docs/package-contract.md §3.5 + docs/reference/packages.md Command-Registry): der ERSTE Nicht-Core-`commands`-Block. /notfall = deterministischer, LLM-unabhängiger Telegram-Einstieg für den Hinterbliebenen. dispatch {agent, task} = Befehl, der einen Agenten startet (agent.estate_advisor mit synthetischem Task; provisioning/kern/src/ingress/message.ts), im Unterschied zum Callback-Prefix (est:) aus core.callback_handlers. command_lint hält Dienst und catalog.tail gleich; visibility=all (der Hinterbliebene ist Member, nicht nur Owner). Menü-Text = Katalog-Key estate.cmd.notfall (§3.11).",
     "list": [
       { "cmd": "/notfall", "visibility": "all", "dispatch": { "agent": "estate_advisor", "task": "Der Nutzer hat /notfall getippt — den deterministischen Notfall-Einstieg für den Hinterbliebenen. Begrüße ihn einfühlsam und knapp, ohne Fachjargon (er ist möglicherweise trauernd oder überfordert). Biete konkret zwei Wege an: (1) die Notfallmappe als Dokument abrufen (Tool export_emergency_binder), oder (2) einen Ereignisfall starten (Todesfall/Vorsorgefall) und die geführte Fristen-Checkliste beginnen. Frage, was gerade gebraucht wird, und handle im Ereignisfall-Modus: erst Anteilnahme, dann EINE nächste Aufgabe nach der anderen." } }
     ]
@@ -90,40 +90,6 @@
       "estate_review_days": { "value": "365", "type": "integer", "minimum": 1, "description": "Staleness threshold (days) of the yearly preparedness review: estate.fn_advisor_review nudges each adult whose person_records.last_reviewed_at is older than this. fn_confirm_review stamps last_reviewed_at -> re-arms the latch. Read via core.fn_config_require('estate','advisor','estate_review_days'). Parity: core advisor.plan_stale_days / career advisor.career_plan_stale_days.", "summary": "Nach so vielen Tagen erinnert der Berater, die Angaben im Notfall-Register zu prüfen." }
     }
   },
-  "retired_workflows": {
-    "_comment": "Früher ausgelieferte, aus dem Baum entfernte Workflows (docs/package-contract.md §2); deploy_workflows.sh löscht sie auf Bestands-Instanzen.",
-    "list": [
-      { "id": "KWHcBHjHwr90hxtb", "name": "agent.estate.cron_review_register", "since": "2026-12-28" },
-      { "id": "1w8QBobuoKG5FxuF", "name": "agent.estate.tool_set_system_profile", "since": "2026-12-29" },
-      { "id": "BYCvjcwCLu7HEwUf", "name": "agent.estate.tool_set_case_task", "since": "2026-12-29" },
-      { "id": "M33X2T4hAtlVSB9Q", "name": "agent.estate.tool_export_emergency_binder", "since": "2026-12-29" },
-      { "id": "RSmaDzykyn4i0xyU", "name": "agent.estate.tool_set_case", "since": "2026-12-29" },
-      { "id": "RUDzUdFgGcwrx08r", "name": "agent.estate.tool_set_storage_place", "since": "2026-12-29" },
-      { "id": "RXZxPhy3REiEMZyq", "name": "agent.estate.tool_cancel_case", "since": "2026-12-29" },
-      { "id": "TgeDJsFxMvotKCrr", "name": "agent.estate_advisor", "since": "2026-12-29" },
-      { "id": "UKFpdCjOZwfTJL6x", "name": "agent.estate.tool_create_case", "since": "2026-12-29" },
-      { "id": "V7fRct7fO27ctJBs", "name": "agent.estate.tool_record_directive", "since": "2026-12-29" },
-      { "id": "XXOuHlRuTIjd5i29", "name": "agent.estate.tool_confirm_review", "since": "2026-12-29" },
-      { "id": "YPlQ5QKka19P0vz2", "name": "agent.estate.tool_set_funeral_preferences", "since": "2026-12-29" },
-      { "id": "YiUoIZDeuhf81UWa", "name": "agent.estate.tool_set_contact", "since": "2026-12-29" },
-      { "id": "biYqEdLEi7MFuTId", "name": "agent.estate.tool_set_person_record", "since": "2026-12-29" },
-      { "id": "bszBGZdWRj5wQqLn", "name": "agent.estate.tool_create_provider_contract", "since": "2026-12-29" },
-      { "id": "cYgM4THcXthooJcP", "name": "agent.estate.tool_set_provider_contract", "since": "2026-12-29" },
-      { "id": "fa4wE2Ao7INc2IOM", "name": "agent.estate.tool_delete_digital_account", "since": "2026-12-29" },
-      { "id": "hLRDvySCAk6IvfRp", "name": "agent.estate.tool_delete_provider_contract", "since": "2026-12-29" },
-      { "id": "iJT9B7zgcD3IxHNc", "name": "agent.estate.tool_set_digital_account", "since": "2026-12-29" },
-      { "id": "jpaHogv82HwpdsmO", "name": "agent.estate.tool_set_onboarding_section", "since": "2026-12-29" },
-      { "id": "lUvP3cFdaR28K2Gv", "name": "agent.estate_advisor.test_harness", "since": "2026-12-29" },
-      { "id": "sXtNSBHm41c25xbR", "name": "agent.estate.tool_create_storage_place", "since": "2026-12-29" },
-      { "id": "sez6jdGxw5P5zIjQ", "name": "agent.estate.tool_delete_contact", "since": "2026-12-29" },
-      { "id": "siLxCsEhDjoMakdD", "name": "agent.estate.tool_delete_special_asset", "since": "2026-12-29" },
-      { "id": "vKZERh1X2eL71YfJ", "name": "agent.estate.tool_create_case_task", "since": "2026-12-29" },
-      { "id": "vY8jQdpBbqj6ljv0", "name": "agent.estate.tool_create_digital_account", "since": "2026-12-29" },
-      { "id": "x0llftn4YZuTbsmf", "name": "agent.estate.cron_remind_case_tasks", "since": "2026-12-29", "kern_cron": "estate.remind_case_tasks" },
-      { "id": "xAu6lURYEnKIDYTS", "name": "agent.estate.tool_create_contact", "since": "2026-12-29" },
-      { "id": "xzGOOsWTe8Xooh4e", "name": "agent.estate.tool_create_special_asset", "since": "2026-12-29" }
-    ]
-  },
   "context_renderers": {
     "_comment": "Generische Render-Registry (docs/package-contract.md §3.3): bindet den EINEN estate-Lese-Kontext estate_overview an die Renderer-fn (render-at-fetch: baut das volle Haushalts-Notfall-Register aus den estate-Tabellen + den doppel-guardet konsumierten finance-Registern; NIE Publish-Ziel, arch-challenge P5). DEKLARATION (Paket) vs. AUSFÜHRUNG (Host): seed_data.sh upsertet die Zeile in core.context_renderers; core.fn_fetch_context dispatcht generisch + wrappt Banner/Prosa. render_fn MUSS ins eigene Schema (estate.*) zeigen, UNIFORME Signatur fn(text)->text. context_validators/context_scopes bleiben bewusst LEER: kein schreibbarer Facts-Sidecar (Register = Tabellen mit CHECKs), estate_overview ist household (Check-10-Parität: Scope-Zeilen nur je Validator-Context).",
     "estate_overview": "estate.fn_render_estate_overview"
@@ -150,7 +116,7 @@
   },
   "protected_contexts": ["estate_advisor_instructions", "estate_overview"],
   "read_surface": {
-    "_comment": "Paket-Lese-Vertrag (docs/package-contract.md §4.1): core.fn_provision_package_roles('estate') grantet core_ro UNBEDINGT SELECT auf Schema estate (System-Invariante, verifiziert in tests/db/estate/test_estate_isolation.sql B1). Einziges Feld preferred_views (build.ps1 -> SELECT-Knoten-Beschreibungen der Core-Agenten); folgt mit den Gap-/Overview-Views (WS-2).",
+    "_comment": "Paket-Lese-Vertrag (docs/package-contract.md §4.1): core.fn_provision_package_roles('estate') grantet core_ro UNBEDINGT SELECT auf Schema estate (System-Invariante, verifiziert in tests/db/estate/test_estate_isolation.sql B1). Einziges Feld preferred_views (packages/core/kern/lib/manifests.ts nennt sie den Core-Agenten); folgt mit den Gap-/Overview-Views (WS-2).",
     "preferred_views": []
   },
   "backup": {

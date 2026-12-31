@@ -1,5 +1,5 @@
 // Die offene Frage unter der Antwort: eine Karte, die der Lauf angelegt hat, die wartende eines Beraters, der schwieg, oder die eben angelegte
-// Auswahl. Welche dran ist, entscheidet core.fn_next_chat_prompt. Form und Grenzen wie core.sub_send_chat_prompt (Zwillings-Probe in test/ingress_deliver.test.ts).
+// Auswahl. Welche dran ist, entscheidet core.fn_next_chat_prompt.
 import { cardHtml, escapeHtml } from '../../../../packages/core/kern/lib/card_html.ts';
 import type { Card } from '../../../../packages/core/kern/lib/card_html.ts';
 import { sendPictures } from '../pictures.ts';

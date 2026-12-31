@@ -1,11 +1,11 @@
 # shell_trap_cases.sh — Faelle SH*: Fallen der Shell im Lib-Code, die kein Wrapper-Fall sieht (Geheimnis im argv eines
 # Hilfsprogramms, dauerhaft umgeleitetes stderr, offene Update-Sperre, stiller Abbruch unter pipefail); eingebunden von
 # cases.sh (dieselben Attrappen, $W, $STUB_LOG, pass/fail/eq).
-# real-path-test: scripts/dev/update_chat_test.ps1 (Runner und Sperre im echten Substrat); das Rendern von n8n.env faehrt jede Installation (scripts/dev/bootstrap_test_stack.ps1)
+# real-path-test: scripts/dev/update_chat_test.ps1 (Runner und Sperre im echten Substrat)
 # shellcheck shell=bash disable=SC2016,SC2030,SC2031,SC2034,SC2154,SC2329  # Attrappen-Funktionen ruft der Lib-Code; Pruef-Ausdruecke in einfachen Quotes; fails/W/ROOT setzt cases.sh
 
 # ---------------------------------------------------------------------------- SH-A: render_template ohne Hilfsprogramm
-# Die Werte (N8N_ENCRYPTION_KEY, Datenbank-Passwort) duerfen in keiner Befehlszeile stehen: /proc/<pid>/cmdline liest jeder Nutzer.
+# Die Werte duerfen in keiner Befehlszeile stehen: /proc/<pid>/cmdline liest jeder Nutzer.
 # Eine Attrappe vorn im PATH schreibt jede sed-Befehlszeile mit.
 mkdir -p "$W/shbin"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/sh.sed.argv"\nexec "%s" "$@"\n' "$W" "$(command -v sed)" > "$W/shbin/sed"
@@ -44,7 +44,7 @@ _sh_out="$( (
   rt_target_precheck "$W/sh.compose.yml" reg.example/master@sha256:aaaa; echo weiter
 ) 2>&1 )"
 case "$_sh_out" in *weiter) pass SH-D.pin-unlesbar-keine-aussage ;; *) fail SH-D.pin-unlesbar-keine-aussage "${_sh_out:-stiller Abbruch}" ;; esac
-case "$_sh_out" in *'pull postgres n8n gateway edge'*) pass SH-D.pin-unlesbar-laedt-trotzdem ;; *) fail SH-D.pin-unlesbar-laedt-trotzdem "${_sh_out:-nichts}" ;; esac
+case "$_sh_out" in *'pull postgres edge'*) pass SH-D.pin-unlesbar-laedt-trotzdem ;; *) fail SH-D.pin-unlesbar-laedt-trotzdem "${_sh_out:-nichts}" ;; esac
 # upgrade_rollback: ohne Merkzettel und ohne Sicherungs-Ordner (es gab nie ein Update) kommt der Satz, kein stiller Abbruch.
 _sh_out="$( (
   set -euo pipefail

@@ -1,29 +1,16 @@
 // mock_llm/server.js — lokaler LLM-Stub fuer die Test-Tiers (Teststrategie Phase 6 / 6b, Modell-Phase 2).
 //
-// ZWECK: deterministisches, GRATIS Testen des Agent-Tool-Pfads (ingress -> orchestrator -> agent ->
-//   tool -> gate -> DB) OHNE echtes LLM. Der Stub spielt den naechsten "Model-Turn" gescriptet:
-//   entweder einen Tool-Call oder eine finale Textantwort.
+// Zweck: deterministisches, kostenloses Testen des Agent-Tool-Pfads (Verteiler -> Agent -> Werkzeug -> Karte -> DB) ohne echtes LLM.
+//   Der Stub spielt den naechsten "Model-Turn" gescriptet: entweder einen Tool-Call oder eine finale Textantwort.
 //
-// DIALEKT: Anthropic (`/v1/messages`) — seit Modell-Phase 2 laufen ALLE Chat-Agenten auf Claude
-//   (Orchestrator Haiku, Finance/Guide/Monitor Sonnet, Berater Opus). Der lmChatAnthropic-Node liest
-//   `credentials.url` -> `anthropicApiUrl` (Node-Source Z.412/493); die Credential zeigt fest auf den lokalen
-//   LLM-Gateway (provisioning/llm_gateway), und enable_mock_llm.ps1 biegt dessen UPSTREAM auf diesen Stub ->
-//   der Stub sieht die Anfragen MIT den Cache-Haltepunkten des Gateways (aufgezeichnet als `markers`) und
-//   bekommt auch die direkten HTTP-Aufrufe (JSON-Schema -> Platzhalter, s. fromSchema). Recherche-verifiziert (Live-Probe gegen Wegwerf-Stub mit
-//   n8ns gebundeltem @langchain/anthropic: POST /v1/messages NON-streaming, `tools[].name` angeboten,
-//   Anthropic `tool_use`-Bloecke sauber zu LangChain-tool_calls geparst).
-//   GEMINI-TRANSKRIPTION (Credential-host biegt enable_mock_llm optional auf den Stub): der Stub spielt den
-//   Upload-+generateContent-Ablauf des n8n-Gemini-Audio-Knotens (helpers/utils.ts uploadFile, n8n 2.44.4) nach,
-//   aber NUR fuer Audio-Bytes mit Marker (der Telegram-Mock liefert 'mock-audio:<file_id>'; Marker-Liste =
-//   GEMINI_FILES unten); jede andere Datei -> HTTP 404 -> Fehlerweg (voice_unavailable). Jeder sonstige Pfad -> 404.
-//   Nie ein echter Google-Call.
-//
-// WARUM Endpunkt-Umbiegung (wie der Mock-Telegram-Server Phase 5): wir biegen nur den ENDPUNKT
-//   BEREITS in Prod existierender Nodes um -> KEIN neuer Node, KEINE ai_models-/Builder-Aenderung,
-//   Prod-Workflows zu 100% unangetastet.
+// Dialekt: Anthropic (`/v1/messages`); der Dienst kern ruft ihn ueber KERN_MODEL_URL, der Stub sieht seine Cache-Haltepunkte
+//   (aufgezeichnet als `markers`). Direkte JSON-Schema-Aufrufe bekommen Platzhalter (s. fromSchema).
+//   Gemini-Transkription: der Stub spielt den Upload-+generateContent-Ablauf nach, aber nur fuer Audio-Bytes mit Marker (der
+//   Telegram-Mock liefert 'mock-audio:<file_id>'; Marker-Liste = GEMINI_FILES unten); jede andere Datei -> HTTP 404 ->
+//   Fehlerweg (voice_unavailable). Jeder sonstige Pfad -> 404. Nie ein echter Google-Call.
 //
 // DETERMINISTISCHES MAPPING (Eingabe -> Tool-Call), zustandsfrei ueber Requests:
-//   - n8n schickt bei jedem Agent-Call die VOLLE History mit. Daraus leitet der Stub den Turn ab
+//   - Jeder Agent-Call traegt die VOLLE History. Daraus leitet der Stub den Turn ab
 //     (Anzahl bereits emittierter assistant-tool_use-Turns in DIESER Konversation = k).
 //   - Szenario-Auswahl: der Task-Text (alle user-text-Parts) gegen scenarios.json und scenarios_<teil>.json `match`
 //     (case-insensitive substring). Mehrere Treffer -> der laengste `match` gewinnt (spezifischster).
@@ -37,7 +24,7 @@
 //   - Szenario-Feld `parallel: true`: alle angebotenen Calls in EINEM Turn (mehrere tool_use unter einem Denkblock).
 //
 // Anthropic-tool_use.input ist ein OBJEKT (nicht stringified wie OpenAI).
-// Bewusst dependency-frei (nur Node-Core) und winzig: kein npm install, Node ist durch n8n garantiert.
+// Bewusst dependency-frei (nur Node-Core) und winzig: kein npm install, Node bringt das master-Abbild mit.
 'use strict';
 const http = require('http');
 const crypto = require('crypto');
@@ -225,7 +212,7 @@ function pickScenario(scenarios, task, taskRun) {
   return best;
 }
 
-// ---- Cache-Haltepunkte (der LLM-Gateway setzt sie; der Mock zeichnet sie auf und spiegelt sie in usage) ----
+// ---- Cache-Haltepunkte (der Dienst kern setzt sie; der Mock zeichnet sie auf und spiegelt sie in usage) ----
 function ttlOf(b) { return b && b.cache_control ? (b.cache_control.ttl || '5m') : null; }
 function cacheMarkers(body) {
   const tools = Array.isArray(body.tools) ? body.tools : [];
@@ -235,7 +222,7 @@ function cacheMarkers(body) {
   for (const s of sys) if (ttlOf(s)) system = ttlOf(s);
   return { top: body.cache_control ? (body.cache_control.ttl || '5m') : null, tool, system };
 }
-// Feste, plausible Zahlen: mit Haltepunkten Cache-Felder != 0 (der Gateway-Test prueft das Durchreichen/Messen).
+// Feste, plausible Zahlen: mit Haltepunkten Cache-Felder != 0 (kern/test/model.test.ts prueft das Zaehlen).
 function mockUsage(m) {
   if (!m.top && !m.tool && !m.system) return { input_tokens: 1, output_tokens: 1 };
   return { input_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 1,
@@ -350,7 +337,7 @@ function anthropicText(text) {
     usage: { input_tokens: 1, output_tokens: 1 } };
 }
 
-// Test-Ausloeser leere Antwort (llm_gateway_test (q), Faelle ri190/ri191):
+// Test-Ausloeser leere Antwort (kern/test/agent.test.ts und loop.test.ts, Faelle ri190/ri191):
 // __mock_empty_<once|always>[_blank|_thinking|_signal|_signalmood|_signaltext|_signalhand|_toolname|_maxtokens|_tooluse|_tooluse_other|_tooluse_text]__, nur in der letzten Nachricht
 // gelesen (im Verlauf spaeterer Anfragen steht der Marker noch). once = leer, ausser dieselbe Anfrage bekam eben erst (EMPTY_PAIR_MS)
 // die leere Antwort: das ist der Neuversuch. Ohne Frist ginge ein wiederholter Testlauf auch ohne Neuversuch gruen durch.
@@ -378,36 +365,6 @@ function emptyReply(payload, messages, raw) {
     tooluse_other: [think, MOCK_OTHER_BLOCK], tooluse_text: text('Ich schaue nach.') }[m[2]] || [];
   const stop = m[2] === 'maxtokens' ? 'max_tokens' : (/^tooluse/.test(m[2] || '') ? 'tool_use' : 'end_turn');
   return Object.assign({}, payload, { content, stop_reason: stop });
-}
-
-// Test-Ausloeser Zaehl-Fehler (llm_gateway_test (s7)): __mock_shape_poison__ in der letzten Nachricht -> ein Textblock, dessen text ein
-// Objekt ist, das sich nicht in einen Text wandeln laesst ({"toString":1,"valueOf":1}): String() wirft. So wirft der Zaehler der
-// Antwort-Form im Gateway (JSON und Stream), ohne dass der Gateway dafuer einen Test-Schalter braucht. Feste usage-Zahlen, damit die
-// Antwort direkt und ueber den Gateway Byte fuer Byte gleich ist. __mock_shape_unreadable__ -> Status 200 mit einem Body, der kein
-// JSON ist (der Gateway kann die Form nicht lesen); __mock_shape_array__ -> Status 200 mit dem Body [] (JSON, aber kein Objekt).
-const POISON_RE = /__mock_shape_(poison|unreadable|array)__/;
-function poisonReply(body) {
-  const messages = body && Array.isArray(body.messages) ? body.messages : [];
-  const m = POISON_RE.exec(JSON.stringify(messages[messages.length - 1] || ''));
-  if (!m) return null;
-  if (m[1] === 'unreadable') return { raw: 'mock: no json' };
-  if (m[1] === 'array') return { raw: '[]' };
-  return { id: 'msg_poison', type: 'message', role: 'assistant', model: 'claude-mock',
-    content: [{ type: 'text', text: { toString: 1, valueOf: 1 } }], stop_reason: 'end_turn', stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 1 } };
-}
-
-// Test-Ausloeser Werkzeug-Name (llm_gateway_test (r); die Verteiler-Faelle nutzen das Szenario-Feld router_unknown_tool): __mock_unknown_tool[<name>]__ in der letzten
-// Nachricht einer Router-Anfrage (bietet ein Call_*-Werkzeug an) -> tool_use mit genau diesem Namen, in jeder Runde, auch
-// wenn die Anfrage ihn nicht anbietet. So ruft das Modell ein Werkzeug, das n8n nicht kennt: n8n verwirft den Aufruf und
-// fragt erneut, bis maxIterations greift. Nur Router-Anfragen: der Spezialist bekommt dieselbe Nutzer-Nachricht und soll
-// normal antworten.
-const UNKNOWN_TOOL_RE = /__mock_unknown_tool\[([^\]]{1,200})\]__/;
-function unknownToolReply(body) {
-  const messages = Array.isArray(body.messages) ? body.messages : [];
-  if (!anthropicOffered(body).some((t) => /^Call_/.test(t))) return null;
-  const m = UNKNOWN_TOOL_RE.exec(JSON.stringify(messages[messages.length - 1] || ''));
-  return m ? anthropicToolUse([{ tool: m[1], args: {} }], 0, null) : null;
 }
 
 // Echtes Anthropic-SSE (message_start / content_block_* / message_delta / message_stop) aus einem Payload —
@@ -516,13 +473,6 @@ function logLine(entry) {
   catch (e) { /* Logging-Fehler nie den Response kippen */ }
 }
 
-// Je strengem Werkzeug "Name:Pflichtfelder:geschlossen" (llm_gateway_test (s11)).
-function strictTools(body) {
-  return ((body && body.tools) || []).filter((t) => t && t.strict === true)
-    .map((t) => t.name + ':' + (t.input_schema.required || []).join('+') + ':' + (t.input_schema.additionalProperties === false));
-}
-
-let connSeq = 0;
 const server = http.createServer((req, res) => {
   if (req.url === '/__health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
   if (typeof req.url === 'string' && req.url.indexOf('/__upstream_error') === 0) {
@@ -544,9 +494,6 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
-  // Verbindungs-Nummer je TCP-Verbindung (llm_gateway_test (o): frische vs. wiederverwendete Upstream-Verbindung).
-  if (!req.socket.mockConn) req.socket.mockConn = ++connSeq;
-  const conn = req.socket.mockConn;
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
   req.on('end', () => {
@@ -573,49 +520,14 @@ const server = http.createServer((req, res) => {
     const errName = errMark ? errMark[1] : upstreamErrorAll;
     const errRec = errName ? recordedError(errName) : null;
     if (errRec) {
-      logLine({ url: req.url, dialect: 'anthropic', conn, model: body ? body.model : null, decision: 'upstream-error:' + errName,
+      logLine({ url: req.url, dialect: 'anthropic', model: body ? body.model : null, decision: 'upstream-error:' + errName,
         max_tokens: body ? body.max_tokens : null, markers });
       sendRecordedError(res, errRec);
       return;
     }
-    // Test-Ausloeser (llm_gateway_test.ps1): Anthropic lehnt die Haltepunkte ab -> der Gateway muss EINMAL ohne
-    // Einfuegen wiederholen. Ohne Marker (die Wiederholung) normal weiter.
-    if (raw.indexOf('__mock_400_cache_control__') !== -1 && (markers.top || markers.tool || markers.system)) {
-      logLine({ url: req.url, dialect: 'anthropic', markers, decision: 'forced-400-cache_control', wf_tag_seen: raw.indexOf('<<la-wf:') !== -1 });
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'mock: cache_control rejected' } }));
-      return;
-    }
-    // Test-Ausloeser (llm_gateway_test (s11)): Anthropic lehnt ein strenges Werkzeug-Schema ab.
-    if (raw.indexOf('__mock_400_strict__') !== -1 && strictTools(body).length) {
-      logLine({ url: req.url, dialect: 'anthropic', markers, decision: 'forced-400-strict' });
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Schema is too complex for compilation.' } }));
-      return;
-    }
-    // Test-Ausloeser (llm_gateway_test (o)): still tote Keep-Alive-Verbindung. Die erste Anfrage mit Marker auf einer
-    // Verbindung wird beantwortet, jede weitere mit Marker auf DERSELBEN Verbindung bekommt nie ein Byte (kein FIN,
-    // kein RST) — wie ein Gegenueber, das die Verbindung verworfen hat, ohne es zu melden.
-    if (raw.indexOf('__mock_blackhole_reuse__') !== -1) {
-      if (req.socket.mockBlackhole) {
-        logLine({ url: req.url, dialect: 'anthropic', conn, decision: 'blackhole', max_tokens: body ? body.max_tokens : null });
-        setTimeout(() => req.socket.destroy(), 30000).unref();   // roter Lauf: nicht bis requestTimeout (300 s) offen lassen
-        return;
-      }
-      req.socket.mockBlackhole = true;
-      // Leerlauf-Schliessen des Node-Servers (keepAliveTimeout, Standard 5 s, setzt nach jeder Antwort den Socket-Timeout)
-      // fuer diese Verbindung aus: es schickte ein FIN, und der Gateway verwuerfe den Socket von selbst — der Fall waere
-      // nie rot. Das echte Gegenueber haelt Leerlauf-Verbindungen deutlich laenger.
-      res.on('finish', () => setImmediate(() => req.socket.setTimeout(0)));
-    }
-    // Test-Ausloeser (llm_gateway_test (o)): legitim langsame Antwort (__mock_delay_ms_<n>__), ohne Szenario-Datei.
-    const slow = /__mock_delay_ms_(\d{1,6})__/.exec(raw);
     let out;
     try { out = decide(body); }
     catch (e) { out = { payload: anthropicText('mock-error'), why: 'exception:' + (e && e.message), offered: [], task: '' }; }
-    if (slow) out.delay = Number(slow[1]);
-    const unknownTool = body ? unknownToolReply(body) : null;
-    if (unknownTool) { out.payload = unknownTool; out.why = 'unknown-tool'; }
     // Direkte JSON-Schema-Aufrufe (output_config.format) ohne gescriptete Antwort bekommen statt Freitext einen
     // schema-plausiblen Platzhalter (vorher auch MIT Szenario -> tc49/tc51 lasen nie ihre Szenario-Werte).
     const fmt = body && body.output_config && body.output_config.format;
@@ -628,31 +540,18 @@ const server = http.createServer((req, res) => {
     const empty = emptyReply(out.payload, (body && body.messages) || [], raw);
     if (empty) { out.payload = empty; out.why += '+empty'; }
     out.payload.usage = Object.assign(mockUsage(markers), { output_tokens: 1 });
-    const poison = poisonReply(body);
-    if (poison && poison.raw) { out.raw = poison.raw; out.why = 'shape-unreadable'; }
-    else if (poison) { out.payload = poison; out.why = 'shape-poison'; }
     // Aufzeichnung (eine JSON-Zeile je Call; der Harness liest sie via `docker exec cat`).
     // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags vor der Sprachregel, z. B.
     // "persona: butler"): damit laesst sich gratis pruefen, dass ein Flag das Modell erreicht.
     const sysText = systemTextOf(body);
-    logLine({ url: req.url, dialect: 'anthropic', conn, model: body ? body.model : null, offered: out.offered, task: out.task, decision: out.why, markers,
+    logLine({ url: req.url, dialect: 'anthropic', model: body ? body.model : null, offered: out.offered, task: out.task, decision: out.why, markers,
       replay_lost: out.replay_lost || [],                   // zurueckgespielte Aufrufe ohne Angaben
       system_tail: sysText.slice(-900),
-      // Workflow-Kennung des Gateways (Kosten-Report): darf upstream NIE ankommen, weder als Kennzeile im Body noch
-      // als Header -> llm_gateway_test + die Mock-Tiers pruefen beide Felder.
-      wf_tag_seen: raw.indexOf('<<la-wf:') !== -1,
-      wf_header_seen: req.headers['x-lifeagents-workflow'] !== undefined,
       has_system: !!(body && body.system !== undefined),
-      tool_choice: (body && body.tool_choice) || null,      // llm_gateway_test (j): ein Werkzeug je Antwort
-      strict_tools: strictTools(body),                      // llm_gateway_test (s11): strenge Werkzeug-Aufrufe
-      max_tokens: body ? body.max_tokens : null });          // llm_gateway_test (k): Keep-Alive = max_tokens 0
-    // Streaming (body.stream) -> echtes Anthropic-SSE; sonst JSON. Recherche-verifiziert: der Node ruft
-    // non-streaming (JSON) -> der JSON-Pfad ist der Live-Pfad; SSE deckt den Gateway-Test ab.
+      tool_choice: (body && body.tool_choice) || null,
+      max_tokens: body ? body.max_tokens : null });
     const send = () => {
-      if (out.raw) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(out.raw);
-      } else if (out.http_status) {
+      if (out.http_status) {
         res.writeHead(out.http_status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'mock: forced http ' + out.http_status } }));
       } else if (body && body.stream === true) {
@@ -663,8 +562,7 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify(out.payload));
       }
     };
-    if (body && body.max_tokens === 0 && raw.indexOf('__mock_keepalive_hang__') !== -1) return;   // llm_gateway_test (k2): nie eine Antwort
-    // Keep-Alive des Gateways (max_tokens 0) nie verzoegern.
+    // Keep-Alive (max_tokens 0) nie verzoegern.
     if (out.delay > 0 && !(body && body.max_tokens === 0)) setTimeout(send, out.delay); else send();
   });
 });

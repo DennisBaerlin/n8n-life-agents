@@ -2,7 +2,7 @@
 # test_stack_test.ps1 -- die Bausteine des Test-Verbunds (scripts/lib/test_stack.ps1) ohne Docker: Projektname, Namen, Ports,
 # Daten-Volumes aus runtime.sh, Schnappschuss-Schluessel, Vertrag der Kern-Ausgabe, TEST_*-Zuordnung, Zusatz-Zeilen der
 # Antwort-Datei, Abbau-Abgleich, Attrappen-Weichen; dazu der Suiten-Weg (Wegwerf-Container, Tick-Pause, Unterbau-Pruefung),
-# die Treiber-Bibliothek scripts/dev/test_n8n_state.ps1 (.env-Lesart, Ziel je Rolle, psql, Gateway-Cursor, Attrappen-Logs, HITL-Secret)
+# die Treiber-Bibliothek scripts/dev/test_n8n_state.ps1 (.env-Lesart, Ziel je Rolle, psql, usage-Cursor, Attrappen-Logs, HITL-Secret)
 # und statische Pruefungen der Suiten- und Linux-Skripte. Braucht git und bash (Syntax-Pruefung erzeugter sh-Skripte).
 # Den echten Weg (kalt, -Reset per Schnappschuss, -Down) beweist bootstrap_test_stack.ps1 selbst.
 # Usage:  .\scripts\dev\test_stack_test.ps1     Exit-Code = Anzahl Fehler.
@@ -40,7 +40,7 @@ foreach ($bad in @('', '57510', '57510-57510', '57519-57510', '57499-57501', 'a-
 # --- Daten-Volumes: aus runtime.sh gelesen, nicht abgeschrieben ----------------------------------------------------------
 $rt = [System.IO.File]::ReadAllText((Join-Path $repo 'provisioning\lib\runtime.sh'))
 $vols = Get-TestStackStateVolumes $rt
-Assert-That ($vols -contains 'pgdata' -and $vols -contains 'var_la' -and $vols -contains 'n8n_home' -and $vols.Count -ge 5) 'Daten-Volumes aus runtime.sh'
+Assert-That ($vols -contains 'pgdata' -and $vols -contains 'var_la' -and $vols -contains 'etc_la' -and $vols.Count -ge 5) 'Daten-Volumes aus runtime.sh'
 Assert-That (Test-Throws { Get-TestStackStateVolumes 'kein solcher text' }) 'fehlende LA_STATE_VOLUMES-Zeile = Abbruch'
 
 # --- Schnappschuss-Schluessel: jede Eingabe zaehlt, kein Wert im Klartext -------------------------------------------------
@@ -69,19 +69,19 @@ Assert-That (Test-Throws { Read-TestStackCoreResult @('{"v":2,"type":"result","o
 $map = Get-TestInstallEnvMap $repo
 Assert-That ($map['TEST_TELEGRAM_BOT_TOKEN'] -eq 'TELEGRAM_BOT_TOKEN' -and $map['TEST_TELEGRAM_CHAT_ID'] -eq 'OWNER_CHAT_ID') 'feste TEST_*-Zuordnung'
 Assert-That ($map['TEST_ADZUNA_APP_ID'] -eq 'ADZUNA_APP_ID') 'Paket-Zugang aus dem Manifest'
-$extra = ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = '1:invented'; TEST_GOOGLE_API_KEY = ''; UNRELATED = 'x' } -FullDeploy -SerialTools '0'
+$extra = ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = '1:invented'; TEST_GOOGLE_API_KEY = ''; UNRELATED = 'x' } -FullDeploy
 $lines = @($extra -split "`n" | Where-Object { $_ })
 Assert-That ($lines -contains 'TELEGRAM_BOT_TOKEN=1:invented') 'gesetzter TEST_*-Wert kommt als Kern-Schluessel'
 Assert-That (-not ($lines -match '^GOOGLE_API_KEY=') -and -not ($lines -match 'UNRELATED')) 'leere und fremde Werte fehlen'
-Assert-That ($lines -contains 'LIFEAGENTS_DEPLOY_FULL=1' -and $lines -contains 'LLM_GATEWAY_SERIAL_TOOLS=0') 'Schalter als Zeilen'
+Assert-That ($lines -contains 'LIFEAGENTS_DEPLOY_FULL=1') 'Schalter als Zeile'
 $plain = @((ConvertTo-TestStackExtra -Map $map -Values @{}) -split "`n" | Where-Object { $_ })
 $want = @('LIFEAGENTS_DEPLOY_FULL=0', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'BOT_PROFILE_PHOTO=0', 'TELEGRAM_WEBHOOK_TAKEOVER=1', 'CRON_DISABLE=refresh_fx_rates backup_telegram_copy')
 Assert-That (($plain -join '|') -eq ($want -join '|')) 'ohne Werte nur die Test-Schalter mit ihren Vorgaben, in fester Reihenfolge'
 
 # --- Eine Adresse fuer TEST_*-Zuordnung und Test-Schalter: der Bootstrap ruft scripts/lib/test_install_env.ps1 --------------
-$sw = Get-TestDevSwitches -FullDeploy -SerialTools '1'
-Assert-That ((@($sw.Keys) -join ',') -eq 'LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,LLM_GATEWAY_SERIAL_TOOLS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE') 'Test-Schalter: feste Reihenfolge, SerialTools nur wenn gesetzt'
-Assert-That ($sw['LIFEAGENTS_DEPLOY_FULL'] -eq '1' -and $sw['LLM_GATEWAY_SERIAL_TOOLS'] -eq '1') 'Schalter-Werte aus den Parametern'
+$sw = Get-TestDevSwitches -FullDeploy
+Assert-That ((@($sw.Keys) -join ',') -eq 'LIFEAGENTS_DEPLOY_FULL,LLM_GATEWAY_KEEPALIVE_HOURS,BOT_PROFILE_PHOTO,TELEGRAM_WEBHOOK_TAKEOVER,CRON_DISABLE') 'Test-Schalter: feste Reihenfolge'
+Assert-That ($sw['LIFEAGENTS_DEPLOY_FULL'] -eq '1') 'Schalter-Wert aus dem Parameter'
 # CRON_DISABLE nennt nur cron_enable-Schluessel, die genau ein Manifest deklariert: ein umbenannter Schluessel liesse den UPDATE des Seeds
 # still ins Leere laufen, und die Test-Installationen holten wieder echte Kurse oder schickten die Sicherungs-Kopie in den Chat.
 foreach ($k in @(([string]$sw['CRON_DISABLE']) -split '[ ,]+' | Where-Object { $_ })) {
@@ -96,7 +96,6 @@ Assert-That ($stackSrc -match 'ConvertTo-TestStackExtra' -and $stackSrc -match '
 Assert-That ($stackSrc -notmatch "'TEST_TELEGRAM_BOT_TOKEN'\s*=" -and $stackSrc -notmatch 'TELEGRAM_WEBHOOK_TAKEOVER=1') 'Bootstrap haelt keine eigene Kopie der Zuordnung oder der Schalter'
 $js = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\wizard\render_ci_answers.js'))
 Assert-That ($js -notmatch 'TELEGRAM_WEBHOOK_TAKEOVER') 'render_ci_answers.js haelt keine eigene Kopie der Test-Schalter'
-Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{} -SerialTools '2' }) 'SerialTools nur 0 oder 1'
 Assert-That (Test-Throws { ConvertTo-TestStackExtra -Map $map -Values @{ TEST_TELEGRAM_BOT_TOKEN = "a`nB=1" } }) 'Zeilenumbruch im Wert = Abbruch'
 
 # --- Abbau-Abgleich: nur Eigenes darf fehlen -----------------------------------------------------------------------------
@@ -222,7 +221,7 @@ foreach ($s in @('runtime_test', 'reachability_test', 'release_fetch_test', 'bot
     Assert-That ($res.Count -eq 1 -and $inFinally.Count -ge 1) "$s : ruft Resolve-TestSuiteContainer mit eigenem Namen und raeumt in finally mit Remove-TestSuiteScratch ab"
 }
 
-# --- Suiten im laufenden Verbund: Tick pausieren, Wegwerf-Einheiten neben dem echten Gateway --------------------------------
+# --- Suiten im laufenden Verbund: Tick pausieren, Wegwerf-Einheiten --------------------------------
 # Die Tick-Schleife des master (compose.yml) ruft jede Minute `lifeagents update --tick` und konkurriert mit den Suiten um
 # Auftraege und die Update-Sperre. Die Pause ist ein Merker (UPDATE_TICK_PAUSE_FILE, update_runner.sh), den nur `update --tick` prueft:
 # der Runner, der die CLI selbst aufruft, laeuft unberuehrt (ein `chmod a-x` oder Link-Tausch der CLI bremste auch ihn).
@@ -253,22 +252,7 @@ Assert-That (Test-Throws { Assert-TestSuiteStateRuntime -State ([pscustomobject]
 $un = Get-TestStackUnitName -Project 's4t3b' -Unit 'n8ntest-gwt-mock'
 Assert-That ($un -eq 's4t3b-n8ntest-gwt-mock') 'Einheit: <projekt>-<einheit>'
 Assert-That ((Test-Throws { Get-TestStackUnitName -Project 's4t3b' -Unit 'fremd' }) -and (Test-Throws { Get-TestStackUnitName -Project 'lifeagents' -Unit 'n8ntest-gwt' })) 'Einheit: nur n8ntest-gwt…-Namen, nie im Standard-Projekt'
-$gw = @(Get-TestStackGatewayUnitArgs -Project 's4t3b' -Unit 'n8ntest-gwt-dead' -Image 'node:24-alpine@sha256:x' -Env @('LLM_GATEWAY_PORT=8097') -RepoRoot 'C:/x')
-Assert-That ($gw[0] -eq 'run' -and $gw -contains '-d' -and $gw[($gw.IndexOf('--name') + 1)] -eq 's4t3b-n8ntest-gwt-dead') 'Gateway-Einheit: docker run -d mit Namen'
-Assert-That ($gw[($gw.IndexOf('--network') + 1)] -eq 'container:s4t3b-anchor') 'Gateway-Einheit: im Netz-Namensraum des anchor (127.0.0.1 wie der echte Gateway)'
-Assert-That ($gw[($gw.IndexOf('--user') + 1)] -eq '1000:1000' -and $gw -contains 's4t3b_gw_code:/gw:ro') 'Gateway-Einheit: Nutzer und Code-Volume wie compose.yml (gateway), Code nur lesbar'
-Assert-That ($gw -contains 'lifeagents.worktree=C:/x' -and $gw -contains 'lifeagents.substrate=n8n-suite' -and -not (@($gw | Where-Object { $_ -like 'io.lifeagents.install=*' }).Count)) 'Gateway-Einheit: Etiketten fuer den Session-Ende-Haken, kein Install-Etikett'
-Assert-That ($gw -contains 'LLM_GATEWAY_PORT=8097' -and ($gw -contains 'NODE_OPTIONS=--dns-result-order=ipv4first') -and -not (@($gw | Where-Object { $_ -like 'STATE_DIRECTORY=*' }).Count)) 'Gateway-Einheit: Umgebung der Suite + NODE_OPTIONS wie der echte Gateway, kein STATE_DIRECTORY (sonst schriebe sie in den echten Zaehler)'
-Assert-That ($gw[-3] -eq '--entrypoint' -or $gw[-4] -eq '--entrypoint') 'Gateway-Einheit: eigener Einstieg (node), nicht das Skript des echten Gateways'
-Assert-That ($gw[-1] -eq '/gw/server.js' -and $gw[-2] -eq 'node:24-alpine@sha256:x') 'Gateway-Einheit: gleicher Code /gw/server.js im Abbild des echten Gateways'
-$gwl = @(Get-TestStackGatewayUnitArgs -Project 's4t3b' -Unit 'n8ntest-gwt' -Image 'i' -Env @('LLM_GATEWAY_USAGE_DIR=/tmp/gwtest_usage') -RepoRoot 'C:/x')
-Assert-That ($gwl -contains '--tmpfs' -and $gwl[($gwl.IndexOf('--tmpfs') + 1)] -like '/tmp/gwtest_usage*') 'Gateway-Einheit mit Zaehler-Ordner in der Umgebung: tmpfs dafuer (Nutzer 1000 darf schreiben)'
-Assert-That (-not ($gw -contains '--tmpfs')) 'Gateway-Einheit ohne Zaehler-Ordner: kein tmpfs'
-$mk = @(Get-TestStackNodeUnitCreateArgs -Project 's4t3b' -Unit 'n8ntest-gwt-mock' -Image 's4t3b-master:wt' -Env @('MOCK_LLM_PORT=8096') -ScriptPath '/tmp/gwtest_mock.js' -RepoRoot 'C:/x')
-Assert-That ($mk[0] -eq 'create' -and $mk[($mk.IndexOf('--network') + 1)] -eq 'container:s4t3b-anchor' -and $mk -contains 'MOCK_LLM_PORT=8096') 'Attrappen-Einheit: docker create im Namensraum des anchor (danach docker cp, docker start)'
-Assert-That ($mk[-1] -eq '/tmp/gwtest_mock.js' -and $mk[-2] -eq 's4t3b-master:wt') 'Attrappen-Einheit: node + Skript im master-Abbild'
-
-foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test', 'llm_gateway_test')) {
+foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test')) {
     $p = Join-Path $repo "scripts\dev\$s.ps1"
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$null, [ref]$null)
     $sus = @(Get-SuiteCommands $p 'Suspend-TestTimers')
@@ -278,7 +262,7 @@ foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test', 'llm_gatewa
     $guarded = @($sus | Where-Object { $c = $_; @($inFinally | Where-Object { $c.Extent.StartOffset -ge $_.Body.Extent.StartOffset -and $c.Extent.EndOffset -le $_.Body.Extent.EndOffset }).Count -gt 0 })
     Assert-That ($sus.Count -ge 1 -and $guarded.Count -eq $sus.Count) "$s : legt den Tick im Rumpf eines try still und setzt ihn in finally fort (auch wenn die Pause selbst scheitert)"
 }
-foreach ($s in @('update_chat_test', 'bot_menu_test', 'llm_gateway_test', 'backup_test', 'n8n_patch_test')) {
+foreach ($s in @('update_chat_test', 'bot_menu_test', 'backup_test')) {
     $p = Join-Path $repo "scripts\dev\$s.ps1"
     Assert-That ((Get-SuiteCommands $p 'Assert-TestSuiteStateRuntime').Count -ge 1) "$s : prueft vor dem ersten docker exec, dass der Verbund laeuft (Assert-TestSuiteStateRuntime)"
 }
@@ -334,7 +318,7 @@ foreach ($s in @(
 }
 Remove-Item -Recurse -Force $envRoot -ErrorAction SilentlyContinue
 
-# --- Treiber-Bibliothek (scripts/dev/test_n8n_state.ps1): .env-Lesart, Ziel je Rolle, psql, Gateway, Attrappen-Logs, HITL -------
+# --- Treiber-Bibliothek (scripts/dev/test_n8n_state.ps1): .env-Lesart, Ziel je Rolle, psql, usage-Zeilen, Attrappen-Logs, HITL -------
 . (Join-Path $repo 'scripts\dev\test_n8n_state.ps1')
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 # Ein Karten-Tipp ist ein eigener Orchestrator-Lauf; er darf nie als Ergebnis des Falls gelten (sonst "tools=[]" je nach Zeitpunkt).
@@ -373,7 +357,7 @@ Assert-That ($own.Count -eq 0) "kein Skript liest .env-Zeilen selbst (Read-DotEn
 
 $probe = [pscustomobject]@{ url = 'http://127.0.0.1:57800'; container = 'probe-master'; api_key = 'k'; runtime = 'compose'; project = 'probe' }
 $tp = ConvertTo-TestN8nTarget -State $probe
-Assert-That ($tp.Master -eq 'probe-master' -and $tp.Postgres -eq 'probe-postgres' -and $tp.Gateway -eq 'probe-gateway') 'Ziel: master, postgres, gateway je eigener Container'
+Assert-That ($tp.Master -eq 'probe-master' -and $tp.Postgres -eq 'probe-postgres') 'Ziel: master, postgres je eigener Container'
 Assert-That ($tp.MockLogDir -eq (Join-Path (Get-TestStackLogDir 'probe') 'mocks')) 'Ziel: Attrappen-Logs im Log-Ordner des Verbunds (eine Adresse: Get-TestStackLogDir)'
 Assert-That (Test-Throws { ConvertTo-TestN8nTarget -State ([pscustomobject]@{ url = 'u'; container = 'c'; runtime = 'compose' }) }) 'Ziel: compose ohne project = Abbruch'
 Assert-That (Test-Throws { ConvertTo-TestN8nTarget -State ([pscustomobject]@{ url = 'u'; container = 'c' }) }) 'Ziel: Zustand ohne runtime = Abbruch'
@@ -381,20 +365,19 @@ Assert-That (Test-Throws { Get-TestN8nTarget -Container 'fremd' -State $probe })
 Assert-That ((Get-TestN8nTarget -Container 'probe-master' -State $probe).Postgres -eq 'probe-postgres') 'Ziel: Container des Zustands = Ziel aus dem Zustand'
 $a = Get-TestN8nPsqlDockerArgs -Target $tp -Database 'n8n' -PsqlArgs @('-tAc', 'SELECT 1')
 Assert-That (($a -join '|') -eq 'exec|-u|postgres|probe-postgres|psql|--no-psqlrc|-X|-v|ON_ERROR_STOP=1|-d|n8n|-tAc|SELECT 1') 'psql: docker exec -u postgres im Postgres-Container'
-Assert-That (((Get-TestLlmGatewayRestartArgs -Target $tp) -join '|') -eq 'restart|probe-gateway') 'Gateway: docker restart <p>-gateway'
 $gl = @(
-    '2026-11-20T10:00:00.100000000Z gateway listening on 127.0.0.1:8090',
+    '2026-11-20T10:00:00.100000000Z listening on 127.0.0.1:8090',
     '2026-11-20T10:00:01.000000000Z {"t":"x","ev":"usage","id":1,"model":"m","input_tokens":5}',
     '2026-11-20T10:00:02.000000000Z {"t":"x","ev":"usage","id":2,"model":"m","input_tokens":7}',
     '2026-11-20T10:00:03.000000000Z {"t":"x","ev":"other"}')
-Assert-That ((Get-LlmUsageCursorFromLogLines -Lines $gl) -eq '2026-11-20T10:00:03.000000000Z') 'Gateway: Cursor = neuester Zeitstempel'
+Assert-That ((Get-LlmUsageCursorFromLogLines -Lines $gl) -eq '2026-11-20T10:00:03.000000000Z') 'usage-Zeilen: Cursor = neuester Zeitstempel'
 # stdout und stderr kommen ueber 2>&1 ungeordnet an: eine aeltere stderr-Zeile zuletzt darf den Cursor nicht zurueckstellen.
-Assert-That ((Get-LlmUsageCursorFromLogLines -Lines ($gl + '2026-11-20T09:59:59.000000000Z warn: x')) -eq '2026-11-20T10:00:03.000000000Z') 'Gateway: Cursor = groesster, nicht letzter Zeitstempel'
-Assert-That ($null -eq (Get-LlmUsageCursorFromLogLines -Lines @())) 'Gateway: ohne Zeilen kein Cursor'
+Assert-That ((Get-LlmUsageCursorFromLogLines -Lines ($gl + '2026-11-20T09:59:59.000000000Z warn: x')) -eq '2026-11-20T10:00:03.000000000Z') 'usage-Zeilen: Cursor = groesster, nicht letzter Zeitstempel'
+Assert-That ($null -eq (Get-LlmUsageCursorFromLogLines -Lines @())) 'usage-Zeilen: ohne Zeilen kein Cursor'
 $u = @(Select-LlmUsageFromLogLines -Lines $gl -AfterCursor '2026-11-20T10:00:01.000000000Z')
-Assert-That ($u.Count -eq 1 -and $u[0].id -eq 2) 'Gateway: nur usage-Zeilen nach dem Cursor'
+Assert-That ($u.Count -eq 1 -and $u[0].id -eq 2) 'usage-Zeilen: nur die nach dem Cursor'
 $u = @(Select-LlmUsageFromLogLines -Lines $gl)
-Assert-That ($u.Count -eq 2 -and $u[0].id -eq 1) 'Gateway: ohne Cursor alle usage-Zeilen, aelteste zuerst'
+Assert-That ($u.Count -eq 2 -and $u[0].id -eq 1) 'usage-Zeilen: ohne Cursor alle usage-Zeilen, aelteste zuerst'
 Assert-That ((Resolve-TestMockLogPath -Target $tp -LogFile '/tmp/mock_telegram.jsonl') -eq (Join-Path $tp.MockLogDir 'mock_telegram.jsonl')) 'Attrappen-Log: gleicher Dateiname im Log-Ordner auf dem Rechner'
 $tmpLog = Join-Path ([System.IO.Path]::GetTempPath()) ('tnr_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force $tmpLog | Out-Null
@@ -437,62 +420,42 @@ Assert-That (Test-TestStackDockerLinux 0 @('linux')) 'Docker-Pruefung: Erfolg un
 Assert-That (-not (Test-TestStackDockerLinux 1 @('error during connect: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified.'))) 'Docker-Pruefung: Fehlermeldung mit dem Wort Linux gilt nicht als bereit'
 Assert-That (-not (Test-TestStackDockerLinux 0 @('windows'))) 'Docker-Pruefung: Windows-Container gelten nicht'
 
-# --- Mit und ohne n8n: Schalter, Bereitschaft, Kostenschutz (Docker als Attrappe) --------------------------------------------
-# Der Schalter wird in die echte compose.yml gesetzt bzw. aus ihr entfernt: Der Test gilt vor und nach dem Umschalten.
-$cy = [System.IO.File]::ReadAllText((Join-Path $repo 'provisioning\compose\compose.yml'), $utf8) -replace '(?m)^\s+KERN_APP:.*\r?\n', ''
-$cyLine = { param($Line) $new = $cy -replace '(?m)^(\s+)(KERN_INGRESS:.*)$', "`$1`$2`n`$1$Line"; if ($new -ceq $cy) { throw 'KERN_INGRESS nicht in compose.yml' }; $new }
-Assert-That (Test-TestStackNeedsN8n $cy) 'Schalter: ohne KERN_APP braucht der Verbund n8n'
-Assert-That (-not (Test-TestStackNeedsN8n (& $cyLine 'KERN_APP: "on"'))) 'Schalter: KERN_APP "on" = ohne n8n'
-foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { Assert-That (Test-TestStackNeedsN8n (& $cyLine $l)) "Schalter: '$l' schaltet n8n nicht ab" }
+# --- Bereitschaft, Kostenschutz (Docker als Attrappe) --------------------------------------------
 & {
-    $script:down = @(); $script:web = 200
+    $script:down = @()
     function Invoke-Native([string]$Exe, [string[]]$Arguments) {
         $a = $Arguments -join ' '
         $part = if ($a -match 'pg_isready') { 'db' } elseif ($a -match 'kern\.env') { 'kern' } elseif ($a -match '^exec s4t0-master ') { 'master' } else { throw "unerwartet: $a" }
         [pscustomobject]@{ Code = [int]($script:down -contains $part); Output = @() }
     }
-    function Get-FakeWeb { if ($script:web -ne 200) { throw 'keine Antwort' }; [pscustomobject]@{ StatusCode = 200 } }
-    Set-Alias Invoke-WebRequest Get-FakeWeb
     $names = Get-TestStackNames 's4t0'
-    Assert-That (@(Get-TestStackGap $names 'http://127.0.0.1:1').Count -eq 0) 'Bereitschaft: Datenbank, master, Dienst kern und n8n da = nichts fehlt'
+    Assert-That (@(Get-TestStackGap $names).Count -eq 0) 'Bereitschaft: Datenbank, master und Dienst kern da = nichts fehlt'
     foreach ($c in @(@{ D = 'db'; M = 'Datenbank' }, @{ D = 'master'; M = 'master' }, @{ D = 'kern'; M = 'kern' })) {
-        $script:down = @($c.D)
-        foreach ($u in 'http://127.0.0.1:1', '') { $g = @(Get-TestStackGap $names $u); Assert-That ($g.Count -eq 1 -and $g[0] -match $c.M) "Bereitschaft: $($c.D) fehlt = nicht bereit (mit n8n: $([bool]$u))" }
+        $script:down = @($c.D); $g = @(Get-TestStackGap $names); Assert-That ($g.Count -eq 1 -and $g[0] -match $c.M) "Bereitschaft: $($c.D) fehlt = nicht bereit"
     }
-    $script:down = @(); $script:web = 0
-    Assert-That ("$(Get-TestStackGap $names 'http://127.0.0.1:1')" -match '^n8n ') 'Bereitschaft: n8n gebraucht und stumm = nicht bereit'
-    Assert-That (@(Get-TestStackGap $names '').Count -eq 0) 'Bereitschaft: ohne n8n zaehlt n8n nicht'
-    $script:down = @('db'); $msg = ''; try { Wait-TestStackReady $names '' -TimeoutSec 0 } catch { $msg = "$_" }
+    $script:down = @('db'); $msg = ''; try { Wait-TestStackReady $names -TimeoutSec 0 } catch { $msg = "$_" }
     Assert-That ($msg -match 'Datenbank') 'Bereitschaft: die Meldung nach der Zeitgrenze nennt das Fehlende'
 }
 & {
-    $script:run = @(); $script:kern = ''; $script:gw = $null; $script:fail = ''
+    $script:kern = ''; $script:fail = $false
     function Get-TestN8nTarget { $tp }
-    function Get-LlmGatewayHealth { $script:gw }
     function Invoke-Native([string]$Exe, [string[]]$Arguments) {
-        $part = switch ($Arguments[0]) { 'ps' { 'ps' } 'exec' { 'exec' } default { throw "unerwartet: $Arguments" } }
-        if ($part -eq 'exec' -and $Arguments[1] -cne $tp.Master) { throw "falscher Container: $Arguments" }
-        if ($script:fail -eq $part) { return [pscustomobject]@{ Code = 1; Output = @('http://127.0.0.1:8088') } }
-        [pscustomobject]@{ Code = 0; Output = @($(if ($part -eq 'ps') { $script:run } else { $script:kern })) }
+        if ($Arguments[0] -ne 'exec' -or $Arguments[1] -cne $tp.Master) { throw "unerwartet: $Arguments" }
+        if ($script:fail) { return [pscustomobject]@{ Code = 1; Output = @('http://127.0.0.1:8088') } }
+        [pscustomobject]@{ Code = 0; Output = @($script:kern) }
     }
     function Get-Guard([string]$Expect) { try { Assert-LlmGatewayUpstream -Container 'probe-master' -Expect $Expect; '' } catch { "$_" } }
-    $m = 'http://127.0.0.1:8088'; $r = 'https://api.anthropic.com'; $old = @('probe-master', 'probe-n8n', 'probe-gateway'); $new = @('probe-master', 'probe-kern')
+    $m = 'http://127.0.0.1:8088'; $r = 'https://api.anthropic.com'
     foreach ($c in @(
-            @{ N = 'n8n laeuft, beide Ziele Attrappe'; Run = $old; Kern = $m; Gw = $m; Mock = ''; Real = 'Mock' }
-            @{ N = 'n8n laeuft, beide Ziele echt'; Run = $old; Kern = ''; Gw = $r; Mock = 'ECHTE'; Real = '' }
-            @{ N = 'n8n laeuft, nur der Dienst echt'; Run = $old; Kern = ''; Gw = $m; Mock = 'kern.*ECHTE'; Real = 'Gateway.*Mock' }
-            @{ N = 'n8n laeuft, nur das Gateway echt'; Run = $old; Kern = $m; Gw = $r; Mock = 'Gateway.*ECHTE'; Real = 'kern.*Mock' }
-            @{ N = 'n8n laeuft, Gateway stumm'; Run = $old; Kern = $m; Gw = $null; Mock = 'antwortet'; Real = 'antwortet' }
-            @{ N = 'n8n laeuft ohne Gateway'; Run = @('probe-master', 'probe-n8n'); Kern = $m; Gw = $null; Mock = 'antwortet'; Real = 'antwortet' }
-            @{ N = 'ohne n8n, Attrappe'; Run = $new; Kern = $m; Gw = $null; Mock = ''; Real = 'kern.*Mock' }
-            @{ N = 'ohne n8n, keine Angabe'; Run = $new; Kern = ''; Gw = $null; Mock = 'kern.*ECHTE'; Real = '' }
-            @{ N = 'ohne n8n, fremde Adresse mit gleichem Anfang'; Run = $new; Kern = 'http://127.0.0.1.example.com'; Gw = $null; Mock = 'ECHTE'; Real = '' }
-            @{ N = 'ohne n8n, zwei Angaben'; Run = $new; Kern = @($m, $r); Gw = $null; Mock = 'ECHTE'; Real = '' })) {
-        $script:run = $c.Run; $script:kern = $c.Kern; $script:gw = if ($c.Gw) { [pscustomobject]@{ upstream = $c.Gw } }
+            @{ N = 'Attrappe'; Kern = $m; Mock = ''; Real = 'kern.*Mock' }
+            @{ N = 'keine Angabe'; Kern = ''; Mock = 'kern.*ECHTE'; Real = '' }
+            @{ N = 'fremde Adresse mit gleichem Anfang'; Kern = 'http://127.0.0.1.example.com'; Mock = 'ECHTE'; Real = '' }
+            @{ N = 'zwei Angaben'; Kern = @($m, $r); Mock = 'ECHTE'; Real = '' })) {
+        $script:kern = $c.Kern
         foreach ($e in 'mock', 'real') { $said = Get-Guard $e; Assert-That ($(if ($c[$e]) { $said -cmatch $c[$e] } else { $said -eq '' })) "Kostenschutz ($($c.N)), erwartet $e`: $(if ($c[$e]) { 'Abbruch' } else { 'laeuft' }) ($said)" }
     }
-    $script:run = $new; $script:kern = $m
-    foreach ($f in 'ps', 'exec') { $script:fail = $f; foreach ($e in 'mock', 'real') { Assert-That ((Get-Guard $e) -ne '') "Kostenschutz: docker $f scheitert = Abbruch, nie still kostenlos (erwartet $e)" } }
+    $script:kern = $m; $script:fail = $true
+    foreach ($e in 'mock', 'real') { Assert-That ((Get-Guard $e) -ne '') "Kostenschutz: docker exec scheitert = Abbruch, nie still kostenlos (erwartet $e)" }
 }
 # Was im master laeuft, entscheidet ueber Kosten und Bereitschaft: dieselben Befehle in echter bash mit der echten Regel des Installers gegen
 # Wegwerf-Dateien; ersetzt sind nur die beiden festen Ordner und curl.
@@ -504,7 +467,7 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
         $a = $Arguments -join ' '
         if ($a -cmatch '^exec s4t0-(postgres pg_isready|master test) ') { return [pscustomobject]@{ Code = 0; Output = @() } }
         if ("$Exe $a" -cnotmatch '^docker exec s4t0-master (ba)?sh -c ' -or $Arguments.Count -ne 5) { throw "unerwartet: $Exe $a" }
-        $sh = "unset LIFEAGENTS_LLM_UPSTREAM LLM_GATEWAY_UPSTREAM; export LIFEAGENTS_DIR='$b/etc' LLM_GATEWAY_DIR='$b/gw'`n" +
+        $sh = "unset LIFEAGENTS_LLM_UPSTREAM; export LIFEAGENTS_DIR='$b/etc'`n" +
             "curl() { case `"`$*`" in *' http://127.0.0.1:8095/health') printf '%s' '$script:said'; return $script:curl ;; *) return 99 ;; esac; }`n" +
             $Arguments[4].Replace('/kern/kern.env', "$b/kern/kern.env").Replace('/opt/lifeagents/', "$repo/")
         [System.IO.File]::WriteAllText("$box/run.sh", $sh, $utf8)
@@ -512,18 +475,16 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
     }
     function Set-Box([hashtable]$Files) {
         Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue
-        foreach ($d in 'kern', 'etc', 'gw') { [void](New-Item -ItemType Directory -Force (Join-Path $box $d)) }
+        foreach ($d in 'kern', 'etc') { [void](New-Item -ItemType Directory -Force (Join-Path $box $d)) }
         foreach ($f in $Files.Keys) { [System.IO.File]::WriteAllText("$box/$f", "FREMD=x`n$($Files[$f])`n", $utf8) }
     }
     $m = 'http://127.0.0.1:8088'; $r = 'https://modell.example'
     try {
         foreach ($c in @(
                 @{ N = 'kern.env mit Attrappe'; F = @{ 'kern/kern.env' = "KERN_MODEL_URL=$m" }; Want = $m }
-                @{ N = 'kern.env ohne Ziel, Weichen in core.env und gateway.env'; F = @{ 'kern/kern.env' = 'KERN_SECRET=test-kern'; 'etc/core.env' = "LIFEAGENTS_LLM_UPSTREAM=$m"; 'gw/gateway.env' = "LLM_GATEWAY_UPSTREAM=$m" }; Want = '' }
+                @{ N = 'kern.env ohne Ziel, Weiche in core.env'; F = @{ 'kern/kern.env' = 'KERN_SECRET=test-kern'; 'etc/core.env' = "LIFEAGENTS_LLM_UPSTREAM=$m" }; Want = '' }
                 @{ N = 'ohne kern.env, Weiche in core.env'; F = @{ 'etc/core.env' = "LIFEAGENTS_LLM_UPSTREAM=$m" }; Want = $m }
-                @{ N = 'ohne kern.env, Weiche nur in gateway.env'; F = @{ 'etc/core.env' = ''; 'gw/gateway.env' = "LLM_GATEWAY_UPSTREAM=$m" }; Want = $m }
-                @{ N = 'ohne kern.env, core.env gilt vor gateway.env'; F = @{ 'etc/core.env' = "LIFEAGENTS_LLM_UPSTREAM=$r"; 'gw/gateway.env' = "LLM_GATEWAY_UPSTREAM=$m" }; Want = $r }
-                @{ N = 'ohne kern.env, Weiche nirgends'; F = @{ 'etc/core.env' = ''; 'gw/gateway.env' = '' }; Want = '' }
+                @{ N = 'ohne kern.env, Weiche nirgends'; F = @{ 'etc/core.env' = '' }; Want = '' }
                 @{ N = 'keine der Dateien'; F = @{}; Want = '' })) {
             Set-Box $c.F
             $got = try { Get-TestKernModelUrl 's4t0-master' } catch { "$_" }
@@ -531,13 +492,11 @@ foreach ($l in 'KERN_APP: "off"', '# KERN_APP: "on"', 'KERN_APP_PATH: "on"') { A
         }
         $names = Get-TestStackNames 's4t0'
         $env = @{ 'kern/kern.env' = '' }; $on = '{"ok":true,"app":{"listening":true}}'; $off = $on.Replace('true}', 'false}'); $none = '{"ok":true}'
-        foreach ($c in @(@{ F = @{}; Curl = 7; Said = ''; Gap = 0; Old = 0; N = 'ohne kern.env zaehlt er nicht' }, @{ F = $env; Curl = 0; Said = $on; Gap = 0; Old = 0; N = 'antwortet mit Uebersicht' }
-                @{ F = $env; Curl = 0; Said = $off; Gap = 1; Old = 0; N = 'Uebersicht lauscht nicht = nur mit n8n bereit' }, @{ F = $env; Curl = 0; Said = $none; Gap = 1; Old = 0; N = 'keine Uebersicht = nur mit n8n bereit' }
-                @{ F = $env; Curl = 7; Said = ''; Gap = 1; Old = 1; N = 'stumm = nicht bereit' })) {
+        foreach ($c in @(@{ F = @{}; Curl = 7; Said = ''; Gap = 0; N = 'ohne kern.env zaehlt er nicht' }, @{ F = $env; Curl = 0; Said = $on; Gap = 0; N = 'antwortet mit Uebersicht' }
+                @{ F = $env; Curl = 0; Said = $off; Gap = 1; N = 'Uebersicht lauscht nicht = nicht bereit' }, @{ F = $env; Curl = 0; Said = $none; Gap = 1; N = 'keine Uebersicht = nicht bereit' }
+                @{ F = $env; Curl = 7; Said = ''; Gap = 1; N = 'stumm = nicht bereit' })) {
             Set-Box $c.F; $script:curl = $c.Curl; $script:said = $c.Said
             Assert-That (@(Get-TestStackGap $names).Count -eq $c.Gap) "Bereitschaft: Dienst kern ueber /health, $($c.N)"
-            $old = & { function Get-FakeWeb { [pscustomobject]@{ StatusCode = 200 } }; Set-Alias Invoke-WebRequest Get-FakeWeb; @(Get-TestStackGap $names 'http://127.0.0.1:1').Count }
-            Assert-That ($old -eq $c.Old) "Bereitschaft: Dienst kern neben n8n, $($c.N)"
         }
     } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -571,28 +530,24 @@ $bs = Join-Path $repo 'scripts\dev\bootstrap_test_stack.ps1'
 $en = @(Get-SuiteCommands $bs 'Enable-ShippedKern'); $wt = @(Get-SuiteCommands $bs 'Wait-TestStackReady')
 Assert-That ($en.Count -eq 1 -and $wt.Count -eq 1 -and $en[0].Extent.StartOffset -lt $wt[0].Extent.StartOffset) 'Bootstrap: richtet den Dienst auf jedem Weg ein und wartet danach auf ihn'
 
-# --- Attrappen scharf schalten (enable_mock_*.ps1): ohne n8n reicht der Dienst kern, mit n8n bleiben Schluessel und Gateway Pflicht -------
-# Die Skripte laufen echt in einem Wegwerf-Ordner; ersetzt sind Docker, die REST-API und der Zustand des Verbunds.
+# --- Attrappen scharf schalten (enable_mock_*.ps1) -------------------------------------------------------------
+# Die Skripte laufen echt in einem Wegwerf-Ordner; ersetzt sind Docker und der Zustand des Verbunds.
 & {
     $box = Join-Path ([System.IO.Path]::GetTempPath()) ('enablemock_' + [guid]::NewGuid().ToString('N')); $mk = @{}; Set-Variable LaMk $mk -Scope Global   # global: "script:" waere im gerufenen Skript dessen eigener Bereich
-    [void](New-Item -ItemType Directory -Force "$box/scripts/dev", "$box/provisioning/compose", "$box/logs")
+    [void](New-Item -ItemType Directory -Force "$box/scripts/dev", "$box/logs")
     function git { $box }
     [System.IO.File]::WriteAllText("$box/scripts/dev/test_n8n_state.ps1", @"
 . '$repo/scripts/lib/test_stack.ps1'
 "@ + @'
 
 function Enter-TestSubstrateLock { }
-function Get-TestN8nConnection { [pscustomobject]@{ Container = 's4t0-master'; Url = 'http://127.0.0.1:1'; ApiKey = $global:LaMk.Key } }
+function Get-TestN8nConnection { [pscustomobject]@{ Container = 's4t0-master'; Url = 'http://127.0.0.1:1' } }
 function Get-TestN8nStateFile { "$RepoRoot/state.json" }
 function Get-TestN8nTarget { [pscustomobject]@{ Project = 's4t0'; Master = 's4t0-master' } }
-function Get-TestEnvValue { 'test-fake-google' }
 function Get-TestStackLogDir { "$RepoRoot/logs" }
 function Start-TestStackMocks { param($Names, $RepoRoot, $LogDir, $Which, $Env) $global:LaMk.Log += "start $Which" }
 function Resolve-TestMockLogPath { 'log' }
 function Set-TestN8nStateBlock { param($Name, $Block) $global:LaMk.Log += "block $Name $(if ($Block) { $Block.url } else { 'weg' })" }
-function Get-LlmGatewayHealth { $global:LaMk.Log += 'gateway'; if ($global:LaMk.Gateway) { [pscustomobject]@{ upstream = $global:LaMk.Gateway[0]; telegram = [pscustomobject]@{ upstream = $global:LaMk.Gateway[1] } } } }
-function Invoke-RestMethod { param($Uri, $Headers, $Method, $ContentType, $Body) $global:LaMk.Log += "n8n $Method"
-    [pscustomobject]@{ data = @(@('googlePalmApi', 'Google Gemini(PaLM) Api account'), @('telegramApi', 'Telegram account'), @('httpHeaderAuth', "$CredName") | ForEach-Object { [pscustomobject]@{ id = 'c1'; type = $_[0]; name = $_[1] } }) } }
 function Invoke-TestN8nPsql { param($Container, $PsqlArgs) [pscustomobject]@{ Code = 0; Output = @($(if ("$PsqlArgs" -match 'core\.config') { $script:TestStackMockAnswers.Values -match '^http' } else { '2026-01-02' })) } }
 function Invoke-Native([string]$Exe, [string[]]$Arguments) {
     $a = $Arguments -join ' '
@@ -604,31 +559,26 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments) {
 '@, $utf8)
     $sw = $script:TestStackMockSwitches; $ok = @($sw.LIFEAGENTS_LLM_UPSTREAM, $sw.LIFEAGENTS_TELEGRAM_API); $third = @(Get-ChildItem (Join-Path $PSScriptRoot 'enable_mock_*.ps1') | ForEach-Object { $_.BaseName -replace '^enable_mock_', '' } | Where-Object { $_ -notin 'llm', 'telegram' })
     # -> Ablauf in einem Text, oder die Meldung, mit der das Skript abbricht
-    function Invoke-EnableMock([string]$Name, [string]$Compose, [hashtable]$World, [hashtable]$Params = @{}) {
-        [System.IO.File]::WriteAllText("$box/provisioning/compose/compose.yml", $Compose, $utf8)
+    function Invoke-EnableMock([string]$Name, [hashtable]$World, [hashtable]$Params = @{}) {
         [System.IO.File]::WriteAllText("$box/state.json", '{"mock_llm":{}}', $utf8)
         Copy-Item (Join-Path $PSScriptRoot "enable_mock_$Name.ps1") "$box/scripts/dev" -Force
-        $mk.Key = ''; $mk.Kern = $ok; $mk.Gateway = $null; $mk.Log = @(); foreach ($k in $World.Keys) { $mk[$k] = $World[$k] }
+        $mk.Kern = $ok; $mk.Log = @(); foreach ($k in $World.Keys) { $mk[$k] = $World[$k] }
         try { & (Join-Path $box 'scripts/dev' "enable_mock_$Name.ps1") @Params 6>$null | Out-Null } catch { return "Abbruch: $_" }
         return ($mk.Log -join ', ')
     }
-    $new = & $cyLine 'KERN_APP: "on"'
     Assert-That ($third.Count -eq 1) "drei Attrappen-Skripte, ein neues braucht hier einen Fall ($third)"
     try {
         foreach ($c in @(@('llm', 'llm', $ok[0], 'mock-llm'), @('telegram', 'tg', $ok[1], 'tgmock'), @($third[0], 'pl', @($script:TestStackMockAnswers.Values -match '^http')[0], 'mock-pl'))) {
-            $got = Invoke-EnableMock $c[0] $new @{}
-            Assert-That ($got -ceq "start $($c[1]), block mock_$($c[0]) $($c[2])") "enable_mock_$($c[0]) ohne n8n: kein Schluessel, keine REST-API, kein Gateway ($got)"
-            $got = Invoke-EnableMock $c[0] $new @{} @{ Down = $true }
-            Assert-That ($got -ceq "rm -fv s4t0-$($c[3]), block mock_$($c[0]) weg") "enable_mock_$($c[0]) -Down ohne n8n ($got)"
-            Assert-That ((Invoke-EnableMock $c[0] $cy @{}) -cmatch '^Abbruch: Kein N8N_API_KEY') "enable_mock_$($c[0]) mit n8n: ohne Schluessel Abbruch"
-            $got = Invoke-EnableMock $c[0] $cy @{ Key = 'test-fake-key'; Gateway = $ok }
-            Assert-That ($got -cmatch '^n8n Get, start ' -and $got -cmatch 'block mock_' -and ($c[0] -in $third -or $got -cmatch 'gateway')) "enable_mock_$($c[0]) mit n8n: Credential und Gateway geprueft ($got)"
+            $got = Invoke-EnableMock $c[0] @{}
+            Assert-That ($got -ceq "start $($c[1]), block mock_$($c[0]) $($c[2])") "enable_mock_$($c[0]): Start und Block, sonst nichts ($got)"
+            $got = Invoke-EnableMock $c[0] @{} @{ Down = $true }
+            Assert-That ($got -ceq "rm -fv s4t0-$($c[3]), block mock_$($c[0]) weg") "enable_mock_$($c[0]) -Down ($got)"
         }
         # Falsches oder fehlendes Ziel kostete Credits bzw. schriebe an echte Chats: Abbruch, und der Zustand meldet die Attrappe nicht als aktiv.
         foreach ($bad in '', 'https://modell.example') {
             foreach ($c in @(@('llm', @($bad, $ok[1])), @('telegram', @($ok[0], $bad)))) {
-                $got = Invoke-EnableMock $c[0] $new @{ Kern = $c[1] }
-                Assert-That ($got -cmatch '^Abbruch: Der Dienst kern' -and "$($mk.Log)" -cnotmatch 'block') "enable_mock_$($c[0]) ohne n8n: Ziel '$bad' = Abbruch ($got)"
+                $got = Invoke-EnableMock $c[0] @{ Kern = $c[1] }
+                Assert-That ($got -cmatch '^Abbruch: Der Dienst kern' -and "$($mk.Log)" -cnotmatch 'block') "enable_mock_$($c[0]): Ziel '$bad' = Abbruch ($got)"
             }
         }
     } finally { Remove-Item $box -Recurse -Force -ErrorAction SilentlyContinue; Remove-Variable LaMk -Scope Global }
@@ -655,7 +605,7 @@ Assert-That ($null -eq (Get-TestStackSnapshotKeyStored $snapNames @('pgdata', 'v
 
 # --- verbundfaehige Treiber ----------------------------------------------------------------------------------------------
 # Die Treiber laufen im Verbund: dort gibt es weder systemd noch /opt/mock_llm.
-foreach ($f in @('enable_mock_llm.ps1', 'enable_mock_telegram.ps1', 'enable_mock_paperless.ps1', 'llm_gateway_test.ps1')) {
+foreach ($f in @('enable_mock_llm.ps1', 'enable_mock_telegram.ps1', 'enable_mock_paperless.ps1')) {
     $t = [System.IO.File]::ReadAllText((Join-Path $repo "scripts\dev\$f"))
     Assert-That ($t -notmatch '/opt/mock_llm|systemctl|journalctl|systemd-run') "$f ohne systemd-Sonderweg (/opt/mock_llm, systemctl)"
 }

@@ -49,24 +49,23 @@ if ($Fingerprint) {
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 # Quelle von ps-lint (179) und privacy-lint-test (212): ci-Laeufe 50347365841, 50347384499, 50347391283 am Stand 12158e11d95a (163/179/241 s und 187/212/241 s).
 # Quelle von approval-request-test (101): ci-Laeufe 50373654158, 50375256694, 50375268110, 50379049614 an drei Staenden (121/104/69/99 s, Median 101,5 abgerundet), die Testdatei in allen unveraendert.
-# capabilities-catalog (19) und workflow-verify (24) sind geschaetzt: zusammen waren sie ein Haken mit 43, geteilt nach der Zeit an einem Rechner (3,6 und 4,5 s).
 # Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
 # ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{
     'privacy-review-hook-test' = 258; 'privacy-lint-test' = 212; 'privacy-review-stamp-test' = 143
     'ratchet-guard-test' = 146; 'ps-lint' = 179; 'ui-text-review-stamp-test' = 140
-    'workflow-drift-test' = 160; 'process-test' = 145
+    'process-test' = 145
     'main-push-guard-test' = 142; 'guard-gate-test' = 81
     'owner-window-hook-test' = 117; 'release-pin-guard-test' = 116
     'ci-suite-paths-lint-test' = 96; 'no-push-hook-test' = 80; 'shellcheck' = 2; 'hook-path-lint' = 93
     'ps-edition-lint-test' = 63; 'app-window-hook-test' = 93; 'push-branch-test' = 93
     'pr-merge-test' = 83; 'approval-request-test' = 101; 'ci-images-test' = 64
     'bounded-process-test' = 40; 'rule-changes-test' = 47
-    'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 19; 'workflow-verify' = 24
+    'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 19
     'live-update-test' = 45; 'config-fallback-lint-test' = 38; 'ci-download-lint-test' = 45; 'layout-lint' = 24
     'size-lint-test' = 39; 'substrate-reservation-test' = 65; 'account-label-lint-test' = 38
     'rule-guards-test' = 24; 'workflow-run-test' = 40; 'standin-lint-test' = 27
-    'session-hook-test' = 29; 'workflow-lint' = 27
+    'session-hook-test' = 29
     'owner-rules-hook-test' = 33; 'skill-ref-lint-test' = 46; 'privacy-lint' = 6; 'contract-lint' = 28
     'threshold-literal-lint-test' = 35; 'app-window-commit-guard-test' = 25
     'core-literal-lint' = 19; 'git-sandbox-test' = 21; 'secret-stdin-lint-test' = 25
@@ -82,7 +81,7 @@ $Weight = @{
     'release-text-test' = 9; 'run-free-gates-filter-test' = 6
     'threshold-literal-lint' = 6; 'ci-wait-test' = 12; 'cron-toggle-lint-test' = 8; 'github-public-test' = 10
     'hook-filter-lint' = 11; 'pwsh-traps-test' = 13; 'reset-dev-guard-test' = 8; 'secret-stdin-test' = 10
-    'size-lint' = 7; 'derived-input-lint-test' = 10; 'test-iban-lint-test' = 8
+    'size-lint' = 7; 'test-iban-lint-test' = 8
     'doc-lint' = 7; 'inline-allowlist-lint' = 4; 'installer-shell-lint' = 2; 'prop-test-lint-test' = 7
     'ci-download-lint' = 6; 'ci-prek-shard-test' = 12; 'comment-lint' = 2; 'lint-git-fail-test' = 15
     'date-placeholder-test' = 11; 'prop-test-lint' = 7; 'role-test-lint' = 4
@@ -95,11 +94,11 @@ $Weight = @{
     'config-test' = 4; 'role-gap-lint-test' = 2; 'paid-guard-test' = 3; 'version-pin-lint-test' = 3
     'precondition-lint-test' = 2; 'choices-marker-test' = 2; 'case-teardown-test' = 2; 'chat-sender-test' = 2
     'tool-call-order-test' = 2; 'judge-prompt-test' = 2; 'router-history-test' = 3; 'lay-metrics-test' = 2
-    'judge-card-text-test' = 3; 'suite-cases-test' = 2; 'native-process-test' = 4; 'workflow-lint-node-refs-test' = 2
+    'judge-card-text-test' = 3; 'suite-cases-test' = 2; 'native-process-test' = 4
     'hitl-card-lint-test' = 2; 'github-app-test' = 4; 'ci-required-run-test' = 3; 'db-test-parallel-test' = 3
-    'test-capacity-test' = 2; 'db-test-full-run-test' = 2; 'n8n-workflows-test' = 2; 'gate-timing-test' = 3
+    'test-capacity-test' = 2; 'db-test-full-run-test' = 2; 'gate-timing-test' = 3
     'ci-download-test' = 2; 'live-read-test' = 2; 'probe-window-test' = 2; 'docker-volume-static' = 2
-    'devenv-test' = 2; 'release-tag-test' = 6; 'js-json-escape-test' = 3; 'gen-config-catalog-test' = 7
+    'devenv-test' = 2; 'release-tag-test' = 6; 'gen-config-catalog-test' = 7
     'shellcheck-full-test' = 3; 'release-ready-test' = 6; 'release-overview-test' = 16
 }
 if ($Weights) { $Weight | ConvertTo-Json -Compress; exit 0 }

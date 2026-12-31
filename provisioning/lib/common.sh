@@ -190,8 +190,7 @@ _env_swap_in() {
 }
 
 # read_env_value <file> <key>  → value on stdout, or non-zero if absent. Used to
-# PRESERVE generated secrets across re-runs (the encryption key must never change once
-# n8n has booted, or all stored credentials become undecryptable).
+# PRESERVE generated secrets across re-runs.
 read_env_value() {
   local file="$1" key="$2" line
   [ -f "$file" ] || return 1
@@ -228,11 +227,11 @@ env_remove_key() {
 }
 
 # ---- /etc/lifeagents secret namespace --------------------------------------------------------------
-# Installer-eigener Secret-Namespace (FHS §3.7: ein Installer besitzt sein /etc-Verzeichnis, nicht
-# n8ns). `core.env` = Host/Core-Secrets (API-Key, core_ro/context_ro-PW) + Nutzer-Eingaben (Domain,
+# Installer-eigener Secret-Namespace (FHS §3.7: ein Installer besitzt sein
+# /etc-Verzeichnis). `core.env` = Host/Core-Secrets (core_ro/context_ro-PW) + Nutzer-Eingaben (Domain,
 # Owner-Identitaet, LLM-/Telegram-Keys); `<pkg>.env` = Secrets eines Pakets (<pkg>_rw/_ro-PW) — install
-# legt an, `uninstall --purge` loescht (`rm`), ein Schreiber pro Datei. n8n.env bleibt n8n-eigen in
-# /etc/n8n (n8n liest es selbst). Nie im Repo; 640 root:<n8n-Gruppe>.
+# legt an, `uninstall --purge` loescht (`rm`), ein Schreiber pro Datei. n8n.env in
+# /etc/n8n stammt von einer Version mit n8n: nur gelesen, nie geschrieben. Nie im Repo; 640 root:<n8n-Gruppe>.
 LIFEAGENTS_DIR="${LIFEAGENTS_DIR:-/etc/lifeagents}"
 
 # lifeagents_env_file <pkg>  -> Pfad der per-Paket-env-Datei (core -> /etc/lifeagents/core.env).
@@ -250,7 +249,7 @@ PROVISION_GH_API="${PROVISION_GH_API:-https://api.github.com}"   # Override nur 
 # install_cli, _is_first_install, run_installed_release und den Uninstall.
 lifeagents_runtime_dir()    { printf '%s' "${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}"; }
 # db_env_value <DB_POSTGRESDB_DATABASE|_USER|_PASSWORD> -> der Zugang zur Datenbank; rc 1 = nirgends hinterlegt. Die eine Lese-Stelle: erst
-#   core.env, dann n8n.env (Geraete vor der Uebernahme, prepare_n8n_env). Nie wegen einer leeren core.env neu erzeugen.
+#   core.env, dann n8n.env (Geraete vor der Uebernahme). Nie wegen einer leeren core.env neu erzeugen.
 db_env_value() {
   local f v
   for f in "$(lifeagents_env_file core)" "${N8N_ENV_FILE:-/etc/n8n/n8n.env}"; do
@@ -726,7 +725,7 @@ ui_choose() {
 
 # --- Ruhige Ausgabe: Schritte + Logdatei -----------------------------------------------------------
 # Interaktiv (TTY) zeigt der Installer eine Zeile je Schritt (Spinner -> ✓/✗); die komplette
-# technische Ausgabe (apt/dpkg, npm, psql, n8n-CLI, log/ok-Zeilen) landet in einer Logdatei. Bei
+# technische Ausgabe (psql, docker, log/ok-Zeilen) landet in einer Logdatei. Bei
 # einem Fehler zeigt er die letzten Log-Zeilen + den Pfad (clig.dev "print the logs on error").
 # Mechanik: `exec >>log 2>&1`, fd3 = Terminal, EXIT-Trap mit Log-Ende. Non-TTY/--unattended/--verbose:
 # kein Quiet -> volle Ausgabe.
@@ -903,21 +902,6 @@ curl_cfg() {
 # und Request-Bodies mit Passwoertern stehen so nie in der Prozessliste (/proc/<pid>/cmdline ist fuer
 # jeden lokalen Nutzer lesbar). Aufrufer: `{ curl_cfg url "…"; curl_cfg header "…"; } | curl_secret -fsS`.
 curl_secret() { curl -K - "$@"; }
-
-# --- n8n-Gesundheit ------------------------------------------------------------------------------
-# wait_n8n_health [versuche] — /healthz/readiness pollen (2 s Takt, Default 60 Versuche = 2 Min). 0 = bereit.
-# Readiness statt /healthz: /healthz meldet schon, wenn der Prozess lauscht; /healthz/readiness erst, wenn die
-# DB verbunden und migriert ist (n8n-Doku hosting/logging-monitoring/monitoring) — nach einem Versionssprung
-# laufen die Migrationen minutenlang, REST-Aufrufe davor scheitern. Ein Helfer fuer alle Warteschleifen
-# (install_n8n, bootstrap_owner, deploy_workflows, pkg_teardown). URL-Fallback fuer install_n8n (laeuft vor N8N_URL).
-wait_n8n_health() {
-  local n="${1:-60}" url="${N8N_URL:-http://127.0.0.1:${N8N_PORT:-5678}}" _
-  for _ in $(seq 1 "$n"); do
-    curl -fsS --max-time 3 -o /dev/null "${url}/healthz/readiness" 2>/dev/null && return 0
-    sleep 2
-  done
-  return 1
-}
 
 # --- Sicherungs-Verschluesselung (eine Adresse: `lifeagents backup` + Upgrade-Sicherung) -----------------------
 # Schluessel = core.backup_key('backup_encryption_key') — der Installer setzt ihn out-of-band
@@ -1185,12 +1169,6 @@ _backup_key_parse_old() {
     *) printf 'err:length\n' ;;
   esac
 }
-# n8n_api_curl <api-key> <url> [curl-args...] — REST-Call gegen n8n mit X-N8N-API-KEY im curl-Config-
-# Kanal (stdin) statt im argv (nie `curl … -H "X-N8N-API-KEY: $KEY"`).
-n8n_api_curl() {
-  local key="$1" url="$2"; shift 2
-  { curl_cfg url "$url"; curl_cfg header "X-N8N-API-KEY: ${key}"; } | curl_secret "$@"
-}
 # _owner_chat_id_db — Owner-chat_id nur aus der DB (family-Facts role=owner.telegram_user_id; leer =
 #   noch nicht gepairt). Das Pairing-Warten (owner_connect.sh) braucht genau dieses Praedikat ohne den
 #   OWNER_CHAT_ID-Env-Fallback — ein gesetzter Env-Wert (Substrat/Dev) taeuschte sonst sofort Erfolg vor.
@@ -1204,8 +1182,8 @@ _owner_chat_id_db() {
       "SELECT pp->>'telegram_user_id' FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp WHERE c.name='family' AND pp->>'role'='owner' AND jsonb_typeof(pp->'telegram_user_id') <> 'null' ${only} LIMIT 1;" \
       2>/dev/null | head -n1 || true)"
   fi
-  # Nur reine Ziffern (Telegram-uid): der Wert landet in einem root-sed-Ausdruck (deploy_workflows) — ein anderer
-  # DB-Inhalt wird verworfen statt ausgefuehrt.
+  # Nur reine Ziffern (Telegram-uid): der Wert landet in Env-Dateien und Aufrufen — ein anderer
+  # DB-Inhalt wird verworfen.
   if [ -n "$v" ] && ! printf '%s' "$v" | grep -qE '^[0-9]+$'; then
     warn "Owner-chat_id in der DB ist keine Zahl — ignoriert (family-Facts pruefen)."
     v=''
@@ -1213,69 +1191,6 @@ _owner_chat_id_db() {
   printf '%s' "$v"
 }
 
-# _wf_live_pages <query> <jq-filter> — GET /workflows?<query> ueber alle Seiten (limit <= 250, nextCursor), jede Seite
-#   durch <jq-filter> (auf das Seiten-Objekt). rc1 bei jedem Fehler. _WF_KEY/_WF_URL/_WF_MAXTIME: anderer Schluessel, Adresse, Zeitgrenze.
-_wf_live_pages() {
-  local query="$1" filter="$2" cursor='' page
-  while :; do
-    page="$(n8n_api_curl "${_WF_KEY:-$N8N_API_KEY}" "${_WF_URL:-$N8N_URL}/api/v1/workflows?${query}&limit=250${cursor:+&cursor=$cursor}" -fsS ${_WF_MAXTIME:+--max-time "$_WF_MAXTIME"} 2>/dev/null)" || return 1
-    printf '%s' "$page" | jq -r "$filter" 2>/dev/null || return 1
-    cursor="$(printf '%s' "$page" | jq -r '.nextCursor // empty | @uri' 2>/dev/null)" || return 1
-    [ -n "$cursor" ] || return 0
-  done
-}
-
-# n8n_set_published <publish|unpublish> <id> [curl-args...] — der Veroeffentlichen-/Abmelden-Aufruf (Public API seit
-#   n8n 2.33; /activate + /deactivate sind veraltet und fallen mit n8n 3 weg). Body {} + Content-Type sind Pflicht
-#   (sonst 415). Fehler-/Ausgabe-Modus (-fsS -o … -w …) waehlt der Aufrufer.
-n8n_set_published() {
-  local action="$1" id="$2"; shift 2
-  n8n_api_curl "$N8N_API_KEY" "$N8N_URL/api/v1/workflows/$id/$action" -X POST \
-    -H 'Content-Type: application/json' --data '{}' "$@"
-}
-# n8n_delete_workflow <id> — REST-DELETE eines Workflows; 0 = geloescht oder schon weg (404), 1 = Fehler
-# (Netz/Auth/5xx). Der HTTP-Code wird ausgewertet (-fsS allein machte 404 und einen Auth-Fehler ununter-
-# scheidbar). Geteilt von pkg_teardown (Paket-Uninstall) und deploy_workflows (retire_workflows).
-n8n_delete_workflow() {
-  local code body i
-  # Seit n8n 2.4x lehnt DELETE einen veroeffentlichten Workflow ab (409 "Unpublish it before deleting")
-  # -> erst unpublish (meldet im n8n-Prozess auch den Ausloeser ab); best effort: schon
-  # unveroeffentlicht/weg (404) ist kein Fehler, das DELETE danach entscheidet.
-  n8n_set_published unpublish "$1" -sS -o /dev/null 2>/dev/null || true
-  # unpublish antwortet 200, bevor die Abmeldung fertig ist -> DELETE kurz danach = 409 "Workflow is still
-  # being unpublished. Please try again in a few moments." (zufaellig je Workflow) -> 409 bis ~30 s
-  # wiederholen; jeder andere Code entscheidet sofort.
-  body="$(mktemp)"
-  for i in $(seq 1 30); do
-    code="$(n8n_api_curl "$N8N_API_KEY" "$N8N_URL/api/v1/workflows/$1" -sS -o "$body" -w '%{http_code}' -X DELETE 2>/dev/null || true)"
-    [ "$code" = 409 ] && [ "$i" -lt 30 ] || break
-    sleep 1
-  done
-  case "$code" in 200|204|404) rm -f "$body"; return 0 ;; esac
-  warn "Workflow $1: DELETE HTTP ${code:-?} $(head -c 200 "$body" 2>/dev/null)"
-  rm -f "$body"
-  return 1
-}
-# n8n_list_credentials — alle n8n-Credentials als 'id<TAB>name<TAB>type'-Zeilen (cursor-paginiert); rc 1 bei
-# GET-Fehler (der Aufrufer entscheidet: warn+skip bzw. fail-closed). Eine Paginierung fuer pkg_teardown (Uninstall),
-# deploy_workflows (retire_credentials) und inject_credentials::_list_existing_creds (wandelt nur in JSON).
-n8n_list_credentials() {
-  local url="$N8N_URL/api/v1/credentials?limit=250" resp cursor
-  while :; do
-    resp="$(n8n_api_curl "$N8N_API_KEY" "$url" -fsS -H 'accept: application/json' 2>/dev/null)" || return 1
-    jq -r '(.data // [])[] | [.id, .name, .type] | @tsv' <<<"$resp" 2>/dev/null || true
-    cursor="$(jq -r '.nextCursor // empty' <<<"$resp" 2>/dev/null || true)"
-    [ -n "$cursor" ] || break
-    url="$N8N_URL/api/v1/credentials?limit=250&cursor=$cursor"
-  done
-}
-# n8n_delete_credential <id> — REST-DELETE einer Credential; 0 = geloescht oder schon weg (404), 1 = Fehler
-# (Muster n8n_delete_workflow).
-n8n_delete_credential() {
-  local code
-  code="$(n8n_api_curl "$N8N_API_KEY" "$N8N_URL/api/v1/credentials/$1" -sS -o /dev/null -w '%{http_code}' -X DELETE 2>/dev/null || true)"
-  case "$code" in 200|204|404) return 0 ;; *) return 1 ;; esac
-}
 # tg_api_curl <bot-token> <methode> [curl-args...] — Telegram-Bot-API-Call; der Token steckt in der URL
 # und geht darum ebenfalls nur ueber den Config-Kanal. LIFEAGENTS_TELEGRAM_API (nur Test-Substrat:
 # scripts/dev/bot_menu_test.ps1 zeigt ihn auf den Mock-Telegram im selben Container) ersetzt die Basis-URL;
@@ -1295,9 +1210,8 @@ loopback_url() {
 # keepalive_hours_ok <wert> — LLM_GATEWAY_KEEPALIVE_HOURS: 0 (aus) bis 48. Mit einem anderen Wert startete der Dienst kern nicht (kern/src/config.ts).
 keepalive_hours_ok() { [[ "$1" =~ ^[0-9]{1,2}$ ]] && [ "$1" -le 48 ]; }
 
-# _ingress_uuid <key> <seed> -> UUID (Version-4-Form), deterministisch je Instanz aus sha256(key:seed). Fuer die
-#   telegramTrigger-ids (s. deploy_workflows): stabil ueber Deploys (Fingerprint/Only-changed), aber ohne den
-#   Instanz-Schluessel nicht aus dem oeffentlichen Repo ableitbar. printf ist ein Builtin -> der Schluessel steht in
+# _ingress_uuid <key> <seed> -> UUID (Version-4-Form), deterministisch je Instanz aus sha256(key:seed). Stabil ueber
+#   Updates, aber ohne den Instanz-Schluessel nicht aus dem oeffentlichen Repo ableitbar. printf ist ein Builtin -> der Schluessel steht in
 #   keiner Prozess-Argumentliste.
 _ingress_uuid() {
   local h; h="$(printf '%s:%s' "$1" "$2" | sha256sum | cut -c1-32)"
@@ -1305,9 +1219,9 @@ _ingress_uuid() {
 }
 
 # _app_path -> Pfad der Mini-App „Übersicht“ unter /webhook/ (docs/package-contract.md §3.12), je Instanz aus
-#   INGRESS_ID_KEY abgeleitet wie die Telegram-Eingangs-ids: das Repo nennt nur den Platzhalter __APP_PATH__, die echte
+#   INGRESS_ID_KEY abgeleitet: die echte
 #   Adresse kennt nur diese Instanz (Verteidigung in der Tiefe; den Zugriff schuetzt die initData-Pruefung in der DB).
-#   Leer, wenn der Schluessel fehlt. Eine Adresse fuer den Workflow-Patch und den Menue-Knopf.
+#   Leer, wenn der Schluessel fehlt. Eine Adresse fuer den Dienst kern und den Menue-Knopf.
 _app_path() {
   local k; k="$(read_env_value "${N8N_OWNER_ENV_FILE:-/etc/lifeagents/core.env}" INGRESS_ID_KEY || true)"
   [ -n "$k" ] || return 0
@@ -1409,7 +1323,7 @@ https_code() {
 }
 
 # --- Internet-Adresse (Domain): eine Regel fuer alle Eingabewege ----------------------------------------------------
-# normalize_domain <eingabe> -> die Adresse, wie Installer, core.env und n8n sie fuehren: Rand-Leerzeichen, Gross-
+# normalize_domain <eingabe> -> die Adresse, wie Installer und core.env sie fuehren: Rand-Leerzeichen, Gross-
 #   schreibung, http(s)://, Pfad/Query/Fragment, Schluss-Slash, :443 und Schluss-Punkt weg (eingefuegt wird oft die
 #   ganze URL aus dem Browser). Ein anderer Port bleibt stehen -> domain_problem meldet ihn. Ein Leerzeichen innen
 #   bleibt stehen (ungueltig, kein stilles Zusammenziehen).
@@ -1423,8 +1337,8 @@ normalize_domain() {
   printf '%s' "$d"
 }
 
-# public_url -> die Internet-Adresse mit Schluss-Slash aus DOMAIN (Umgebung vor core.env); leer = keine. Nie als WEBHOOK_URL in core.env: Der
-#   n8n-Container liest core.env nach n8n.env, nach Rueckweg und Domain-Wechsel gaelte dort sonst die alte Adresse.
+# public_url -> die Internet-Adresse mit Schluss-Slash aus DOMAIN (Umgebung vor core.env); leer = keine. Nie als WEBHOOK_URL in core.env:
+#   Nach Rueckweg und Domain-Wechsel gaelte dort sonst die alte Adresse.
 public_url() {
   local d; d="$(normalize_domain "${DOMAIN:-$(read_env_value "$(lifeagents_env_file core)" DOMAIN || true)}")"
   if [ -n "$d" ]; then printf 'https://%s/' "$d"
@@ -1439,7 +1353,7 @@ public_url_applied() {
   if [ "$n" -nt "$m" ]; then read_env_value "$n" WEBHOOK_URL || true
   elif [ -r "$m" ]; then head -n1 "$m"; fi
 }
-# public_url_changed -> 0, wenn dieser Lauf eine andere Adresse einspielt als der letzte. Vor prepare_n8n_env, danach public_url_mark.
+# public_url_changed -> 0, wenn dieser Lauf eine andere Adresse einspielt als der letzte. Danach public_url_mark.
 public_url_changed() {
   local a b; a="$(public_url_applied)"; b="$(public_url)"
   [ -n "$a" ] && [ -n "$b" ] && [ "$a" != "$b" ]
@@ -1582,20 +1496,12 @@ reach_assess() {
 }
 
 # Die eine Liste oeffentlicher Pfade (contract_lint 34): Vorlage templates/Caddyfile.tpl, die Hilfetexte fuer einen eigenen
-# Proxy (owner_connect.sh, lifeagents proxy show) und der Rand des Docker-Verbunds
-# (lib/reach.sh schreibt denselben Baustein fuer edge). /webhook-waiting/* ist Pflicht fuer die Bestaetigungs-Knoepfe.
+# Proxy (owner_connect.sh, lifeagents proxy show) und der Rand des Docker-Verbunds (lib/reach.sh schreibt denselben Baustein
+# fuer edge). Gebraucht wird nur /webhook/* (Uebersicht); auf den /webhook-waiting-Pfaden antwortet der App-Eingang mit 404.
 LA_PUBLIC_PATHS='/webhook/* /webhook-waiting/* /webhook-waiting-telegram'
 # caddy_webhook_block <template-dir> <upstream> -> der Einfuege-Baustein aus Caddyfile.tpl (Block zwischen den
 #   lifeagents-webhooks-Markern, ohne Einrueckung): Pfad-Matcher + Weiterleitung an <upstream>.
 caddy_webhook_block() {
   render_template "$1/Caddyfile.tpl" SITE_ADDRESS=_ N8N_UPSTREAM="$2" PUBLIC_PATHS="$LA_PUBLIC_PATHS" \
     | sed -n '/>>> lifeagents-webhooks/,/<<< lifeagents-webhooks/p' | sed '1d;$d' | sed 's/^\t//'
-}
-
-# n8n_orchestrator_state <api-key> <base-url> -> "<id><TAB><true|false>" des Orchestrator-Workflows
-# (Telegram-Trigger) oder leer (API nicht erreichbar / Workflow fehlt). Alle Seiten (_wf_live_pages), je Seite hoechstens
-# 5 s; `.active|tostring`, damit ein JSON-false als Text ankommt.
-n8n_orchestrator_state() {
-  _WF_KEY="$1" _WF_URL="$2" _WF_MAXTIME=5 _wf_live_pages 'excludePinnedData=true' \
-    '.data[]? | select(.name | test("orchestrator")) | "\(.id)\t\(.active | tostring)"' 2>/dev/null | head -n 1 || true
 }

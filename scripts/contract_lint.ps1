@@ -1,30 +1,17 @@
 ﻿#Requires -Version 7.6
 # Cross-Layer-Kontrakt-Lint: hartes Pre-Push-Gate.
 #
-# Der Feld-Kontrakt eines Write-Tools lebt in mehreren Schichten (fn-SQL, Tool-Trigger,
-# Agent-InputSpec); Laufzeit-Tests sehen Drift erst spaet. Dieser Lint prueft die Schichten
-# statisch gegeneinander, auf den getrackten Workflow-JSONs (robuster als PS1-Parsing), den
-# fn-SQL-Dateien und den Paket-Manifesten:
+# Prueft die Vertraege zwischen Paket-Manifesten, fn-SQL, den Quellen im Dienst kern (packages/*/kern/,
+# provisioning/kern) und dem Installer statisch gegeneinander; Laufzeit-Tests sehen Drift erst spaet.
+# Vergebene Nummern bleiben stehen, eine Luecke ist eine Pruefung, die ein Test des Dienstes uebernommen hat (Block unten).
 #
-#   (1) TOTE fn-REFERENZEN: jeder agent./core.fn_*-Aufruf in einem Workflow-JSON muss eine
+#   (1) TOTE fn-REFERENZEN: jede in einer Quelle des Dienstes genannte <schema>.fn_* muss eine
 #       definierte Function treffen (packages/*/db/migrations/R__fn_*.sql ODER CREATE FUNCTION in packages/*/db/**/*.sql).
-#   (2) TOOL->fn PAYLOAD-KEYS: jeder Key im JSON.stringify({...})-queryReplacement eines Postgres-Nodes wird entweder in der Query
-#       selbst (->>'key') oder in einer der aufgerufenen fn-Dateien gelesen. Einen nie gelesenen Key ignoriert Postgres still.
-#   (3) AGENT->TOOL INPUTS: jeder Input, den ein toolWorkflow-/executeWorkflow-Node bindet,
-#       ist im executeWorkflowTrigger des Ziel-Workflows deklariert; nicht deklarierte
-#       Felder verwirft n8n still (Build-Gotcha "Neuer Tool-Input muss an ZWEI Stellen rein").
-#   (4) $fromAI-HYGIENE: (a) ein $fromAI-Ausdruck, der nicht dem kanonischen Muster entspricht
-#       (z. B. Apostroph in der Description -> "Unbalanced parentheses"), (b) *_id-Felder mit
-#       Typ 'number' (LLM quotet IDs -> Schema-Reject; Gotcha: IDs immer als 'string').
-#   (5) jsonb-STANDARD: queryReplacement, das nicht ={{ JSON.stringify({...}) }} ist, ist
-#       Altlast (positionale Parameter -> Leer-Drop/Parameter-Shift-Klasse).
 #   (6) SERVICE-ALIAS (D9/SC1): provides/consumes.services-Integritaet (jeder provides.services-Wert
-#       trifft einen Workflow; consumes ⊆ provides) + Referenz-Scan der Build-Defs (jedes Nicht-Core-Paket
-#       nutzt nur Aliase aus seiner consumes.services). Paket eines Defs = physischer Ort (packages/<pkg>/build/).
-#       Scannt .ps1 (Tokens werden build-time aufgeloest).
+#       trifft ein Werkzeug im Dienst; consumes ⊆ provides).
 #   (6b) CROSS-PACKAGE READS: consumes.reads (nicht core.*) braucht ein passendes provides.reads im Provider-Paket.
 #   (7) CRON-ENABLE: jeder Schalter, den ein Gate liest, steht im Manifest (.config.cron_enable.<key>), und umgekehrt (ORPHAN).
-#       Gates = die Postgres-Knoten der Workflows, die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter) und
+#       Gates = enableKey und core.fn_config_get(.., 'cron_enable', ..) im Dienst, die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Host-Schalter) und
 #       core.fn_reminder_allowed('<key>') in den Quellen der Morgen-Nachricht (Get-ReminderSwitchKeys).
 #   (8) BACKUP-BLOCK-HYGIENE (arch-3 Obj 3 + M4): der manifest-`backup`-Block darf den
 #       Backup-Key und Code-Seeds nie in ein Bundle ziehen. (8a) Schema `core` nie in einem backup-Block
@@ -33,14 +20,13 @@
 #       eine code-geseedete Tabelle (agent.ai_models/core.config) gehoert in kein Bundle -> der Installer
 #       seedet sie neu; im Dump wuerde ein Restore Code mit altem Stand ueberschreiben (M4, --no-seed-Vertrag).
 #   (9) CRON-CONTEXT-WRITE (M1): ein Cron schreibt nie agent.core_contexts, weder direkt (INSERT/UPDATE/DELETE) noch ueber eine fn,
-#       die es transitiv tut. Einziger Schreibpfad ist die owner-gegatete Approve-fn (Orchestrator-Callback learn:ok).
-#   (9b) CALLBACK-PREFIX-KOLLISION: ein Manifest-callback_handlers-Prefix doppelt keinen hartkodierten Switch-Arm (Ausnahme member_permeable).
+#       die es transitiv tut. Einziger Schreibpfad ist die owner-gegatete Approve-fn (Knopf learn:ok).
+#   (9b) CALLBACK-PREFIX-KOLLISION: ein Manifest-callback_handlers-Prefix doppelt keinen festen Arm des Dienstes (Ausnahme member_permeable).
 #   (10) CONTEXT-SCOPE-PARITAET: facts-Context mit context_validators braucht context_scopes (bidirektional; ein Plan-Kontext mit advisors.*.plan_validate_fn gilt nicht als ORPHAN).
 #   (11) ONBOARDING-PARITAET: provides.onboarding.agent <-> onboarding/sections.json (bidirektional, Core ausgenommen).
-#   (12) CREDENTIALS-BLOCK (docs/package-contract.md §3.8): (a) Schema + type-/validator-Enum + env-Key-Bezeichner-
-#       Pin (^[A-Z_][A-Z0-9_]*$ — der Name fliesst in eval/grep) + httpHeaderAuth=genau-1-env-Key,
-#       (b) bidirektionale Paritaet manifest-credentials <-> __CRED_*__-Referenzen der Paket-Workflows
-#       (Host-Map + Rollen-Konvention allowlisted), (c) NAHT-GUARD (kein Paket-Credential-Literal/-env-Key
+#   (12) CREDENTIALS-BLOCK (docs/package-contract.md §3.8): (a) Schema + validator-Enum + env-Key-Bezeichner-
+#       Pin (^[A-Z_][A-Z0-9_]*$ — der Name fliesst in eval/grep),
+#       (b) bidirektionale Paritaet credentials.*.env <-> ctx.secret('<NAME>') im Dienst, (c) NAHT-GUARD (kein __CRED_*__ und kein Paket-env-Key
 #       im provisioning-Host-Code), (d) PROMPT-GATE-GUARD (Eingabe-Primitive nur sanktioniert,
 #       jede read-Form mit /dev/tty-Redirect + ui_interactive/UNATTENDED-Gate-Asserts),
 #       (e) CONFIG-FRAGE, (f) OWNER-ANZEIGE, (g) LAUFZEIT-FRAGE (s. die Bloecke unten).
@@ -58,14 +44,12 @@
 #       Konventions-Hook <pkg>.fn_clear_e2e_data(text) (der Core-Dispatcher RAISEt sonst zur Laufzeit).
 #   (18) MONITOR-METHODEN-BLOCK (docs/package-contract.md §3.9): monitor_acquisition_methods — Methoden-Name (Form, kein Builtin,
 #       global eindeutig), acquire_fn/validate_fn im eigenen Schema und in den Paket-R__ definiert, label +
-#       params_description nicht leer, keine Backticks/'${' (beides wird in Workflow-Texte gebacken).
-#   (19) AGENTEN-ROUTING: provides.agents aller Manifeste inkl. core ueber die mit build.ps1 geteilte
-#       Funktion scripts/build/lib/agent_routing.ps1 — Pflicht-router_description (kein Agent ausser orchestrator
-#       ohne Routing-Wissen), agent.<x>-Verweise in Beschreibungen sind deklarierte Agenten, fallback_for
-#       (Liste, erlaubte Art, nicht am orchestrator, je Art hoechstens ein Agent), runtime fehlt oder kern; mit kern liegt kein
-#       Ablauf des Pakets mehr in n8n, bei core genau die aus doubleForm (scripts/build/layout_lint_allowlist.json). Selbst-Asserts.
-#   (19b) ONBOARDING-REIHENFOLGE: die aus consumes abgeleitete Paket-Reihenfolge (Get-OnboardingPackageOrder, geteilt mit
-#       build.ps1) laesst sich bilden (kein Zyklus). Selbst-Asserts (Konsument nach Lieferant, Tie-Break, Zyklus).
+#       params_description nicht leer, keine Backticks/'${'.
+#   (19) AGENTEN-ROUTING: provides.agents aller Manifeste inkl. core ueber scripts/build/lib/agent_routing.ps1 — Pflicht-router_description
+#       (kein Agent ausser orchestrator ohne Routing-Wissen), agent.<x>-Verweise in Beschreibungen sind deklarierte Agenten, fallback_for
+#       (Liste, erlaubte Art, nicht am orchestrator, je Art hoechstens ein Agent), runtime ist kern. Selbst-Asserts.
+#   (19b) ONBOARDING-REIHENFOLGE: die aus consumes abgeleitete Paket-Reihenfolge (Get-OnboardingPackageOrder) laesst sich
+#       bilden (kein Zyklus). Selbst-Asserts (Konsument nach Lieferant, Tie-Break, Zyklus).
 #   (20) UTF-8-PFLICHT BEI DB-ANLAGE: jede createdb / CREATE DATABASE / pg_createcluster / initdb-Anweisung
 #       in provisioning/ + packages/ + scripts/ (Test-DBs = Prod-Paritaet) nennt UTF8 ausdruecklich — sonst erbt sie
 #       die Systemsprache (Proxmox: LANG="C" -> SQL_ASCII). SQL-Anweisungen bis `;`, Shell mit `\`-Fortsetzung.
@@ -74,14 +58,12 @@
 #       summary, cron_labels.*, commands.list[].description, catalog.categories[].description, catalog.tail[].title/body,
 #       config.*.*.summary), onboarding/sections.json-Labels und die SQL-String-Literale der R__-fns (ausserhalb von
 #       Kommentaren; nur Literale mit Leerzeichen oder Grossbuchstabe = Text, nicht Identifier/Enum-Wert) tragen keine
-#       Ersatzschreibweise (scripts/build/lib/umlaut.ps1 + umlaut_allowlist.json). Workflow-Texte prueft workflow_lint,
-#       den Katalog locale_lint.
+#       Ersatzschreibweise (scripts/build/lib/umlaut.ps1 + umlaut_allowlist.json). Den
+#       Katalog prueft locale_lint.
 #   (22) JQ-BOOL-DEFAULT: kein `// true` in provisioning/scripts-Shell (ersetzt ein gesetztes false).
 #   (25) PERSONA-STIL-PARITAET: je Persona aus personas.list (ausser neutral) genau ein '### <code>'-Abschnitt in
 #       packages/core/contexts/persona_styles.md und umgekehrt.
-#   (26) LLM-RECHNET-HINWEIS (Warnung): $fromAI-Descriptions mit Rechen-Verben (compute/calculate/convert/...) — das
-#       Modell soll Roh-Werte liefern, die fn rechnet (.claude/rules/sql.md "Keine ableitbaren Spalten").
-#   (27) ROHER DATUMS-CAST IM TOOL-SQL: kein Tool-Build (packages/*/build/workflows/**/*.ps1) castet ein Feld des
+#   (27) ROHER DATUMS-CAST IM TOOL-SQL: keine Quelle unter packages/*/kern/ castet ein Feld des
 #       Tool-Payloads ($1::jsonb->>'k') direkt nach date — das Feld kann relativ sein ("yesterday"); aufloesen ueber
 #       core.fn_resolve_date bzw. die Write-fn (core.fn_resolve_input_dates). Spiegel des DB-Guards
 #       tests/db/finance/test_fn_relative_dates.sql fuer Inline-SQL. Selbst-Asserts.
@@ -94,17 +76,14 @@
 #   (32) BETRIEBSART-WRAPPER: rohe runuser/systemctl und jedes docker nur in provisioning/lib/runtime.sh, dort Docker nur
 #       laut Positivliste (fester Projektname, nie prune/--all/ps -q ...). Lexer erkennt die Befehls-Stellung. Selbst-Asserts.
 #       Einzige Ausnahme: provisioning/setup.sh (eigenstaendiges Asset ohne lib/) mit eigener, enger Positivliste.
-#   (33) COMPOSE-PINS: compose.yml/master.Dockerfile per Digest, n8n, Postgres und Node = Pins aus provision.sh, mem_limit +
-#       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES, genau ein Patch-Mount je n8n-Korrektur (subpath <id>@<N8N_VERSION>), keiner ohne. Selbst-Asserts.
+#   (33) COMPOSE-PINS: compose.yml/master.Dockerfile per Digest, Postgres und Node = Pins aus provision.sh, mem_limit +
+#       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES. Selbst-Asserts.
 #   (34) RAND-PFADE: eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS) fuer CLI und Rand, keine zweite; Editor/Wizard aus
 #       dem eigenen Namensraum gesperrt, `admin off` in jeder Caddy-Konfiguration. Selbst-Asserts.
 #   (35) KNOPF-STUFE: ein Registry-Prefix bzw. eine Prompt-Art, die per Knopf ohne HITL-Gate schreibt (rsug, price_up), bleibt
 #       an die Freigabe-Stufe (approval_matrix) der gekoppelten Einzel-Werkzeuge gebunden. Selbst-Asserts.
-#   (36) WERKZEUG BRAUCHT TESTFALL: jedes Schreib-Werkzeug (approval_matrix oder fn mit WRITE-Tag) hat einen expected_tool-Fall in tests/agent; Ausnahmeliste scripts/build/tool_case_allowlist.json (Ratchet). Selbst-Asserts.
 #   (37) APP-BEFEHLE EXISTIEREN: jeder `lifeagents <verb> <sub>` der Start-App (provisioning/desktop/**/*.rs) existiert im CLI-Dispatcher (lifeagents.tpl + *_cli.sh). Selbst-Asserts.
-#   (38) WERKZEUG-EINGABEN STIMMEN: die Input-Zeile einer Tool-Description nennt genau die $fromAI-Felder. Selbst-Asserts.
 #   (39) Telegram nur ueber die Helfer: Bot-API-URLs in provisioning/ nur in tg_api_curl/_tg_post; Ausnahmeliste scripts/build/telegram_direct_allowlist.json (Ratchet). Selbst-Asserts.
-#   (40) Lese-Knoten ohne Zeile: ein Werkzeug-Lese-Knoten mit WHERE braucht alwaysOutputData (New-RequiredRowGate); Ausnahmeliste scripts/build/read_gate_allowlist.json (Ratchet). Selbst-Asserts.
 #   (41) Pruef-fn ohne Registry: jede <pkg>.fn_validate_<x>(p_facts jsonb) ist im context_validators-Block oder als advisors.*.plan_validate_fn
 #       ihres Manifests gebunden; ein Kontext hat nur eine der beiden Pruefungen;
 #       Ausnahmeliste scripts/build/validator_registry_allowlist.json (Ratchet). Selbst-Asserts.
@@ -115,16 +94,11 @@
 #   (44) KNOPF-AUSGANG: kein Knopf-Handler ersetzt den Text der getippten Nachricht (edit.text), jeder Tipp-Weg im Dienst markiert, Gegenproben (scripts/lib/contract_lint_button_exit.ps1).
 #   (45) PROMPT-ARTEN: prompt_kinds-Eintraege gueltig, answer_fn im eigenen Schema mit R__-Datei, on_reply resend|supersede, Art eindeutig (scripts/lib/contract_lint_manifest_fn.ps1).
 #   (46) WECHSELKURS-ANBIETER: rate_providers-Block gueltig, rate_fn im eigenen Schema mit R__-Datei (scripts/lib/contract_lint_manifest_fn.ps1).
-#   (47) VERTRAUENSGRENZE-SCHLUESSEL (Fortsetzung von (4)): kein $fromAI-Schluessel package/p_package/*_slug/*_person_id; (48) kein reset_*-Werkzeug; (49) kein docker prune und kein --all/-a beim Loeschen in scripts/ (Fortsetzung von (32)); alle in scripts/lib/contract_lint_gate.ps1.
+#   (48) kein reset_*-Werkzeug; (49) kein docker prune und kein --all/-a beim Loeschen in scripts/ (Fortsetzung von (32)); beide in scripts/lib/contract_lint_gate.ps1.
 #
-# PAKETE IM DIENST KERN (Manifest "runtime": "kern"): (1), (7), (9), (12b), (12g), (27), (48) lesen packages/<pkg>/kern/, (6) und (9b) bei core im Dienst auch.
-#   Dort uebernehmen der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) (3), (6) und die Form der Felder aus (4), die Tests des
-#   Dienstes (2) (keyWatch in tool_bench.ts), in coverage.test.ts *_id, Rechen-Auftrag (26) und Identitaet aus (4), (38), (40) als Zeile hinter one()!,
-#   (47) und LOAD-CONTEXT-CHAT, in twin_coverage.test.ts (36).
-#
-# Gerichtete Checks (Payload SUBSET-OF fn-Reads), bewusst keine Gleichheit: fns lesen auch
-# berechnete/aufgeloeste Keys, die kein Tool sendet. Umgekehrte Luecken (deklarierter
-# Trigger-Input, den kein Aufrufer liefert) sind nur Warnung (mehrere Aufrufer, optionale Felder).
+# IM DIENST GEPRUEFT: der Lader (provisioning/kern/src/loader.ts, rot in coverage.test.ts) haelt (3), (6) und die Form der Felder aus (4), die Tests des
+#   Dienstes (2) (keyWatch in tool_bench.ts), coverage.test.ts *_id, Rechen-Auftrag (26) und Identitaet aus (4), (38), (40) als Zeile hinter one()!,
+#   (47) und den Chat beim Kontext-Laden, twin_coverage.test.ts (36).
 #
 # Voraussetzungen: git im PATH (Repo-Wurzel per rev-parse, Dateilisten per ls-files); sonst nur der
 # Quellbaum, kein Container, keine .env.
@@ -144,20 +118,9 @@ $warns  = New-Object System.Collections.Generic.List[string]
 # ---------------------------------------------------------------
 # Quellen laden
 # ---------------------------------------------------------------
-# Paket-bewusst: jedes Paket besitzt seine Workflows unter packages/<pkg>/workflows/.
-$wfGlobs = @((Join-Path $RepoRoot 'packages\*\workflows\*.json'))
-$wfFiles = Get-ChildItem $wfGlobs -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '_*' }
-$workflows = @{}   # id -> @{ Name; Json; File }
-$wfIdDupes = @()   # Check 16(d): dieselbe id in zwei Dateien (z. B. Rename ohne git mv) -> import:workflow nimmt eine still
-foreach ($f in $wfFiles) {
-    $j = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom) | ConvertFrom-Json
-    if ($j.id -and $workflows.ContainsKey($j.id)) { $wfIdDupes += "$($j.id): $($workflows[$j.id].File) + $($f.Name)" }
-    if ($j.id) { $workflows[$j.id] = @{ Name = $j.name; Json = $j; File = $f.Name; Package = $f.Directory.Parent.Name } }
-}
-
 # Bekannte Functions: eine Datei pro fn (packages/*/db/migrations/R__fn_*.sql, Flyway-Repeatable) +
 # CREATE FUNCTION in allen packages/*/db/**/*.sql.
-# fnBodies: nur fuer fns mit EIGENER Datei (1 fn = 1 Datei -> Datei-Inhalt = Read-Quelle).
+# fnBodies: nur fuer fns mit eigener Datei (fuer die Huelle der Schreib-fns in (9)).
 # Key = fn_<name> (R__-Praefix abgestreift), damit fn-in-fn-Aufrufe (fn_x(…)) matchen.
 $fnKnown  = New-Object System.Collections.Generic.HashSet[string]
 $fnBodies = @{}
@@ -176,8 +139,8 @@ foreach ($f in (Get-ChildItem $sqlScanDirs -Recurse -Filter '*.sql' -ErrorAction
     }
 }
 
-# Schema-Praefixe fuer die fn-Referenz- (1) und Cron-Context-Write-Regexes (9): Host-Schemas agent/core plus die
-# manifest.schema der Domaenen-Pakete, sonst waeren deren fn-Aufrufe unsichtbar. Vorab, weil (1) im ersten Workflow-Loop laeuft.
+# Schema-Praefixe fuer die fn-Referenzen (1): Host-Schemas agent/core plus die
+# manifest.schema der Domaenen-Pakete, sonst waeren deren fn-Aufrufe unsichtbar.
 $schemaSet = New-Object System.Collections.Generic.HashSet[string]
 [void]$schemaSet.Add('agent'); [void]$schemaSet.Add('core')
 foreach ($pdir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory -ErrorAction SilentlyContinue)) {
@@ -188,78 +151,10 @@ foreach ($pdir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory -Er
     }
 }
 $schemaPrefixAlt = (@($schemaSet) -join '|')   # z. B. agent|core|finance|career
-# Konkatenation (nicht String-Interpolation): PSScriptAnalyzer erkennt die $schemaPrefixAlt-Nutzung so verlaesslich.
-$fnRefRe = '(?:' + $schemaPrefixAlt + ')\.(fn_[a-z0-9_]+)\s*\('
 
 # ---------------------------------------------------------------
 # Helper
 # ---------------------------------------------------------------
-# Top-Level-Keys aus dem Inneren von JSON.stringify({ ... }) extrahieren.
-# Depth-/String-aware Scan: Werte sind JS-Ausdruecke (enthalten :, Klammern, Strings).
-function Get-StringifyKey([string]$Inner) {
-    $keys = @()
-    $depth = 0; $inStr = $null; $token = ''
-    for ($i = 0; $i -lt $Inner.Length; $i++) {
-        $c = $Inner[$i]
-        if ($inStr) {
-            if ($c -eq '\') { $i++; continue }
-            if ($c -eq $inStr) { $inStr = $null }
-            continue
-        }
-        switch -regex ([string]$c) {
-            "[`"'``]"   { $inStr = $c; $token = ''; continue }
-            '[\(\[\{]'  { $depth++; $token = ''; continue }
-            '[\)\]\}]'  { $depth--; $token = ''; continue }
-        }
-        if ($depth -gt 0) { continue }
-        if ($c -eq ',') { $token = ''; continue }
-        if ($c -eq ':') {
-            $t = $token.Trim()
-            if ($t -match '^[A-Za-z_][A-Za-z0-9_]*$') { $keys += $t }
-            $token = ''
-            continue
-        }
-        $token += $c
-    }
-    return $keys
-}
-
-# Alle in einem SQL-/Query-Text GELESENEN jsonb-Keys (Ueberapproximation ist ok: der Check ist
-# gerichtet, mehr erkannte Reads koennen nur False-Negatives ergeben, nie False-Positives).
-function Get-JsonbReadKey([string]$Text) {
-    $r = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($m in [regex]::Matches($Text, "->>?\s*'([A-Za-z0-9_]+)'"))   { [void]$r.Add($m.Groups[1].Value) }
-    foreach ($m in [regex]::Matches($Text, "\?\s*'([A-Za-z0-9_]+)'"))     { [void]$r.Add($m.Groups[1].Value) }
-    return ,$r   # Komma-Operator: ein HashSet wird beim Return sonst enumeriert (auch unter pwsh 7)
-}
-
-# Reads eines SQL-Texts INKLUSIVE transitiv aufgerufener fn_*-Bodies (fn delegiert p oft an
-# Helper-fns, z. B. fn_create_savings_goal -> fn_savings_rate_schedule). $null = nicht
-# entscheidbar (eine beteiligte fn hat keine eigene Datei in packages/*/db/migrations/R__fn_*.sql).
-function Get-TransitiveReadKey([string]$Text) {
-    $reads = Get-JsonbReadKey $Text
-    $visited = New-Object System.Collections.Generic.HashSet[string]
-    $queue = New-Object System.Collections.Generic.Queue[string]
-    foreach ($m in [regex]::Matches($Text, '\b(fn_[a-z0-9_]+)\s*\(')) { $queue.Enqueue($m.Groups[1].Value) }
-    while ($queue.Count -gt 0) {
-        $fn = $queue.Dequeue()
-        if (-not $visited.Add($fn)) { continue }
-        if (-not $fnBodies.ContainsKey($fn)) { return $null }   # Body unbekannt (init.sql/UI) -> Check ueberspringen
-        $body = $fnBodies[$fn]
-        # Dynamischer Payload-Forwarder (z. B. core.fn_dispatch_callback: EXECUTE format('... %s($1)', v_fn) USING p):
-        # reicht das ganze jsonb an einen registry-aufgeloesten Handler weiter; welche Keys der liest, ist statisch nicht
-        # entscheidbar (Handler-Name ist Daten) -> Check ueberspringen wie bei unbekanntem Body ($null).
-        # Signal: dyn. `EXECUTE format(...)` + `USING p` (das Payload-jsonb heisst per Konvention exakt `p`;
-        # \bp\b trifft `p_domain` o. Ae. nicht).
-        if ($body -match 'EXECUTE\s+format\s*\(' -and $body -match '\bUSING\s+p\b') { return $null }
-        $reads.UnionWith((Get-JsonbReadKey $body))
-        foreach ($m in [regex]::Matches($body, '\b(fn_[a-z0-9_]+)\s*\(')) {
-            if (-not $visited.Contains($m.Groups[1].Value)) { $queue.Enqueue($m.Groups[1].Value) }
-        }
-    }
-    return ,$reads
-}
-
 # Paket-Tool-Service '<pkg>:<alias>' -> Objekt-Form-Spezifikation aus packages/<pkg>/manifest.json provides.services
 # ({workflow, description, permission, inputs}) oder $null (fehlt / String-Form / kein Manifest). Gecacht.
 $script:svcSpecCache = @{}
@@ -279,154 +174,15 @@ function Get-ServiceSpec([string]$Ref) {
     return $spec
 }
 
-function Get-TriggerInput($WfJson) {
-    $trig = $WfJson.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.executeWorkflowTrigger' } | Select-Object -First 1
-    if (-not $trig) { return $null }
-    return @($trig.parameters.workflowInputs.values | ForEach-Object { $_.name })
-}
-
-# ---------------------------------------------------------------
-# Checks je Workflow
-# ---------------------------------------------------------------
-# Caller-Abdeckung sammeln fuer die Reverse-Warnung: targetId -> Set gelieferter Input-Keys
-$supplied = @{}
 . (Join-Path $RepoRoot 'scripts\build\lib\agent_routing.ps1')
-$kernAgents = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\kern\agents\*.ts') | ForEach-Object { "$($_.Directory.Parent.Parent.Name)/$($_.BaseName)" })
-
-foreach ($id in $workflows.Keys) {
-    $wf = $workflows[$id].Json
-    $wfName = $workflows[$id].Name
-    foreach ($n in $wf.nodes) {
-        if ($n.type -eq 'n8n-nodes-base.stickyNote') { continue }
-
-        # --- Postgres-Nodes: (1) tote fn-Refs, (2) Payload-Keys, (5) jsonb-Standard ---
-        if ($n.type -in @('n8n-nodes-base.postgres', 'n8n-nodes-base.postgresTool')) {
-            $query = "$($n.parameters.query)"
-            foreach ($m in [regex]::Matches($query, $fnRefRe)) {
-                $fn = $m.Groups[1].Value
-                if (-not $fnKnown.Contains($fn)) {
-                    $errors.Add("TOTE fn-REFERENZ: $wfName :: $($n.name) ruft '$fn' -- keine Definition in packages/*/db/ gefunden.")
-                }
-            }
-            $qr = "$($n.parameters.options.queryReplacement)"
-            if ($qr) {
-                if ($qr -match '(?s)^=\{\{\s*JSON\.stringify\(\{(.*)\}\)\s*\}\}\s*$') {
-                    $payloadKeys = Get-StringifyKey $Matches[1]
-                    $reads = Get-TransitiveReadKey $query
-                    if ($null -ne $reads) {
-                        foreach ($k in $payloadKeys) {
-                            if (-not $reads.Contains($k)) {
-                                $errors.Add("UNGELESENER PAYLOAD-KEY: $wfName :: $($n.name) sendet '$k', aber weder Query noch aufgerufene fn (transitiv) liest ihn (still ignoriert).")
-                            }
-                        }
-                    }
-                } else {
-                    $errors.Add("jsonb-STANDARD VERLETZT: $wfName :: $($n.name) hat queryReplacement, das kein ={{ JSON.stringify({...}) }} ist (positionale Parameter = Leer-Drop/Shift-Klasse).")
-                }
-            }
-        }
-
-        # --- Aufrufer-Nodes: (3) Inputs gegen Ziel-Trigger, (4) $fromAI-Hygiene ---
-        $isToolWf = ($n.type -eq '@n8n/n8n-nodes-langchain.toolWorkflow')
-        $isExecWf = ($n.type -eq 'n8n-nodes-base.executeWorkflow')
-        if ($isToolWf -or $isExecWf) {
-            $targetId = "$($n.parameters.workflowId.value)"
-            $bind = $n.parameters.workflowInputs.value
-            $bindKeys = @()
-            if ($bind) { $bindKeys = @($bind.PSObject.Properties | ForEach-Object { $_.Name }) }
-
-            # Vermittler-Kante: Das echte Ziel eines agent.sub_dispatch_agent-Aufrufs ist der Agent in workflow_id; der Ausdrucks-Aufruf im
-            # Vermittler zeigt es nicht. Eine workflow_id als Ausdruck (Test-Eingang, Netz) ist statisch nicht aufloesbar -> uebersprungen.
-            if ($targetId -and $workflows.ContainsKey($targetId) -and $workflows[$targetId].Name -eq 'agent.sub_dispatch_agent' -and -not "$($bind.workflow_id)".StartsWith("=")) {
-                $realId = "$($bind.workflow_id)"
-                $targetIssue = Get-DispatchTargetIssue $bind @($workflows.Keys) $kernAgents
-                if ($targetIssue) { $errors.Add("VERMITTLER-ZIEL FEHLT: $wfName :: $($n.name) $targetIssue") }
-                elseif ($realId) {
-                    $rtin = Get-TriggerInput $workflows[$realId].Json
-                    foreach ($k in @('task', 'chat_id', 'call_depth')) {
-                        if ($null -ne $rtin -and $rtin -notcontains $k) {
-                            $errors.Add("VERMITTLER-INPUT GEHT INS LEERE: $wfName :: $($n.name) -> '$($workflows[$realId].Name)' deklariert '$k' nicht im Start-Trigger (der Vermittler reicht es durch).")
-                        }
-                    }
-                }
-            }
-            if ($wfName -eq 'agent.sub_dispatch_agent' -and $n.name -eq 'Run agent') { $targetId = '' }   # Ausdrucks-Ziel: geprueft ueber die Vermittler-Kante oben
-
-            if ($targetId -and $workflows.ContainsKey($targetId)) {
-                $tin = Get-TriggerInput $workflows[$targetId].Json
-                if ($null -ne $tin) {
-                    foreach ($k in $bindKeys) {
-                        if ($tin -notcontains $k) {
-                            $errors.Add("INPUT GEHT INS LEERE: $wfName :: $($n.name) bindet '$k', aber Ziel '$($workflows[$targetId].Name)' deklariert es nicht im Start-Trigger (n8n verwirft es still).")
-                        }
-                    }
-                    if (-not $supplied.ContainsKey($targetId)) { $supplied[$targetId] = New-Object System.Collections.Generic.HashSet[string] }
-                    foreach ($k in $bindKeys) { [void]$supplied[$targetId].Add($k) }
-                }
-            } elseif ($targetId) {
-                $warns.Add("ZIEL NICHT IM STATE: $wfName :: $($n.name) -> Workflow-Id '$targetId' nicht im State packages/*/workflows (UI-only/Infra?).")
-            }
-
-            if ($bind) {
-                foreach ($p in $bind.PSObject.Properties) {
-                    $v = "$($p.Value)"
-                    if ($v -notmatch '\$fromAI\(') { continue }
-                    # Identitaets-/Trusted-only-Felder nie als $fromAI-Tool-Input: sonst koennte das LLM eine fremde
-                    # person_id spoofen. person_id loest die fn immer server-seitig auf (fn_resolve_sender aus chat_id oder
-                    # trusted Cron, R__fn_record_job_match "-- TRUSTED CRON ONLY"), nie das Modell.
-                    if ($p.Name -in @('person_id')) {
-                        $errors.Add("SPOOFBARES IDENTITAETS-FELD: $wfName :: $($n.name) exponiert '$($p.Name)' als \$fromAI-Tool-Input -- Identitaet wird server-seitig aufgeloest (chat_id/trusted cron), NIE vom LLM. Feld aus dem Tool-Schema entfernen.")
-                        continue
-                    }
-                    # Description darf '...'-quoted (Builder) ODER backtick-quoted (n8n-UI-Override) sein.
-                    if ($v -notmatch "\`$fromAI\('(?<key>[A-Za-z0-9_]+)',\s*('(?<desc>[^']*)'|``[^``]*``),\s*'(?<type>[a-z]+)'") {
-                        $errors.Add("\$fromAI NICHT KANONISCH: $wfName :: $($n.name) Feld '$($p.Name)' -- vermutlich Apostroph in der Description (bricht den \$fromAI-Parser).")
-                        continue
-                    }
-                    $key = $Matches['key']; $type = $Matches['type']; $desc = "$($Matches['desc'])"
-                    if ($key -ne $p.Name) {
-                        $errors.Add("\$fromAI-KEY-MISMATCH: $wfName :: $($n.name) Feld '$($p.Name)' nutzt \$fromAI-Key '$key'.")
-                    }
-                    # (26) LLM-RECHNET-HINWEIS (nur Warnung, Ratchet-Kandidat): eine Description, die das Modell zum Rechnen/
-                    # Umrechnen auffordert, verletzt "Das LLM rechnet nicht" (.claude/rules/sql.md) -> Roh-Wert nehmen, die fn rechnet.
-                    # Verneinte Form ("never compute a date yourself", Get-DateParamHint) ist das Gegenteil -> keine Warnung.
-                    if ($desc -match '(?i)(?<!\b(?:never|not|don''t|do not)\s+)\b(compute|calculate|convert|multiply|annuali[sz]e|work out|sum up|add up)\b') {
-                        $warns.Add("LLM-RECHNET?: $wfName :: $($n.name) Feld '$key' -- Description fordert das Modell zum Rechnen auf ('$($Matches[1])'); Roh-Wert annehmen und in der fn ableiten.")
-                    }
-                    if ($key -match '_id$' -and $type -eq 'number') {
-                        $errors.Add("ID ALS NUMBER: $wfName :: $($n.name) Feld '$key' ist \$fromAI-Typ 'number' -- LLM-quotierte IDs werden vom Schema rejected; IDs immer als 'string' (fn castet).")
-                    }
-                }
-            }
-        }
-    }
-}
-
-# --- Reverse-Warnung: deklarierte Trigger-Inputs, die KEIN Aufrufer liefert ---
-foreach ($targetId in $supplied.Keys) {
-    $tin = Get-TriggerInput $workflows[$targetId].Json
-    if ($null -eq $tin) { continue }
-    foreach ($t in $tin) {
-        if ($t -eq 'chat_id') { continue }   # wird strukturell immer mitgefuehrt (Build-Trigger)
-        if (-not $supplied[$targetId].Contains($t)) {
-            $warns.Add("UNBELIEFERTER TRIGGER-INPUT: '$($workflows[$targetId].Name)' deklariert '$t', kein getrackter Aufrufer bindet es (kommt als undefined an, falls genutzt).")
-        }
-    }
-}
 
 # ---------------------------------------------------------------
-# (6) SERVICE-ALIAS (D9 / SC1): Pakete referenzieren Core-Dienste ueber den logischen Alias
-#     'core:<name>'. Der Build-Resolver (Resolve-CoreServiceAlias) loest ihn aus dem core-Manifest
-#     (provides.services) auf. Statisch geprueft:
-#       - Provider-Integritaet: jeder provides.services-Wert trifft einen existierenden Core-Workflow.
+# (6) SERVICE-ALIAS (D9 / SC1): Pakete referenzieren Core-Dienste ueber den logischen Alias 'core:<name>'. Statisch geprueft:
+#       - Provider-Integritaet: jeder provides.services-Wert trifft ein Werkzeug des core im Dienst.
 #       - Consumer-Integritaet: jeder consumes.services-Eintrag (Form 'core:<alias>') ist ein realer Dienst.
-#       - Referenz-Scan: jedes 'core:<alias>'-Token in den Build-Defs ist deklariert; ein Nicht-Core-Paket darf
-#         nur Aliase nutzen, die sein manifest.json consumes.services fuehrt (Allow-Liste; Paket = physischer Ort).
-#     Anders als (1)-(5) scannt dies die .ps1-Build-Defs (die core:-Tokens werden build-time aufgeloest,
-#     stehen also nicht im generierten JSON).
 #     Paket-Tool-Services: ein Nicht-Core-Paket deklariert Werkzeuge in Objekt-Form, Konsumenten
-#     abonnieren '<paket>:<alias>' (gegen das Provider-Manifest geprueft, nie das eigene Paket). Es gibt sie nur im Dienst
-#     kern: Dort fragt jeder fremde Aufruf core.fn_resolve_service (provisioning/kern/src/services.ts), ein Umgehen gibt es nicht.
+#     abonnieren '<paket>:<alias>' (gegen das Provider-Manifest geprueft, nie das eigene Paket). Im Dienst fragt jeder fremde Aufruf
+#     core.fn_resolve_service (provisioning/kern/src/services.ts), ein Umgehen gibt es nicht.
 # ---------------------------------------------------------------
 $pkgDir = Join-Path $RepoRoot 'packages'
 function Read-Manifest([string]$Pkg) {
@@ -439,38 +195,20 @@ $coreMf = Read-Manifest 'core'
 if ($null -eq $coreMf) {
     $errors.Add("SERVICE-ALIAS: packages/core/manifest.json nicht lesbar -- D9-Lint kann nicht laufen.")
 } else {
-    # Provider-Aliase + ihre Workflow-Namen aus provides.services.
-    $providerAliases = @{}   # alias -> workflow-name
+    # Provider-Aliase + ihre Ziele aus provides.services.
+    $providerAliases = @{}   # alias -> agent.tool_<name>
     if ($coreMf.provides.PSObject.Properties.Name -contains 'services') {
         foreach ($p in $coreMf.provides.services.PSObject.Properties) { $providerAliases[$p.Name] = $p.Value }
     }
-    # Zaehlung der Workflow-Namen (roh, per .name) fuer die Provider-Integritaet. Nicht dedupliziert, damit ein
-    # doppelter .name auffaellt (_seed_services loest provides.services-Wert -> .name -> .id auf; Mehrdeutigkeit = id-Kollision).
-    $wfNameCounts = @{}
-    foreach ($w in $workflows.Values) {
-        if ($w.Name) { if ($wfNameCounts.ContainsKey($w.Name)) { $wfNameCounts[$w.Name]++ } else { $wfNameCounts[$w.Name] = 1 } }
-    }
-
-    # Provider-Integritaet: jeder deklarierte Dienst zeigt auf genau einen Core-Workflow.
-    #   0 Treffer = tote Referenz; >1 = mehrdeutige name->id-Aufloesung (core.services-Seed waere nicht eindeutig).
     foreach ($alias in $providerAliases.Keys) {
-        $wn = $providerAliases[$alias]
-        $cnt = if ($wfNameCounts.ContainsKey($wn)) { $wfNameCounts[$wn] } else { 0 }
-        if ($cnt -eq 0) {
-            if (Test-KernService $wn @($kernSources['core'] | ForEach-Object { $_.Rel })) { continue }
-            $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' trifft keinen getrackten Workflow$(if ($kernSources['core'].Count) { ' und kein Werkzeug unter packages/core/kern/tools/' }).")
-        } elseif ($cnt -gt 1) {
-            $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$wn' ist MEHRDEUTIG ($cnt Workflows gleichen Namens) -- _seed_services-Aufloesung waere nicht eindeutig.")
-        }
+        if (Test-KernService $providerAliases[$alias] @($kernSources['core'] | ForEach-Object { $_.Rel })) { continue }
+        $errors.Add("SERVICE-ALIAS Provider: core provides.services['$alias'] -> '$($providerAliases[$alias])' trifft kein Werkzeug unter packages/core/kern/tools/.")
     }
 
     # Consumer-Integritaet: jeder consumes.services-Eintrag jedes Pakets ist 'core:<alias>' mit realem alias.
-    # Zugleich je Paket die erlaubte Alias-Menge (Allow-Liste) fuer den Referenz-Scan aufbauen.
-    $consumesByPkg = @{}   # pkg -> HashSet der erlaubten 'core:<alias>'-Tokens
     foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
         $pkg = $pdir.Name
         $mf  = Read-Manifest $pkg
-        $allow = New-Object System.Collections.Generic.HashSet[string]
         if ($null -ne $mf -and $mf.consumes -and ($mf.consumes.PSObject.Properties.Name -contains 'services')) {
             foreach ($entry in @($mf.consumes.services)) {
                 if ($entry -notmatch '^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$') {
@@ -487,10 +225,8 @@ if ($null -eq $coreMf) {
                 } elseif ($null -eq (Get-ServiceSpec $entry)) {
                     $errors.Add("SERVICE-ALIAS Consumer: $pkg consumes.services fuehrt '$entry', aber packages/$prov/manifest.json provides.services deklariert '$alias' nicht in Objekt-Form.")
                 }
-                [void]$allow.Add($entry)
             }
         }
-        $consumesByPkg[$pkg] = $allow
     }
 
     # Paket-Tool-Services (Nicht-Core, Objekt-Form; docs/package-contract.md §5): Provider-Integritaet je Eintrag —
@@ -524,49 +260,6 @@ if ($null -eq $coreMf) {
                 if ($t -notin @('string', 'number')) { $errors.Add("SERVICE-PROVIDER: $ref inputs.$($ip.Name): type '$t' (erlaubt string|number).") }
                 if ($ip.Name -match '_id$' -and $t -eq 'number') { $errors.Add("ID ALS NUMBER: $ref inputs.$($ip.Name) -- IDs immer als string.") }
                 if ($ip.Name -in @('person_id', 'chat_id')) { $errors.Add("SPOOFBARES IDENTITAETS-FELD: $ref inputs.$($ip.Name) -- Identitaet kommt aus der chat_id, nie vom LLM.") }
-            }
-        }
-    }
-
-    # Ein Agent, der auf eine Freigabe wartet, liefert dem aufrufenden executeWorkflow [null]; n8n 2.49.8 scheitert dann an
-    # output.length (ExecuteWorkflow.node.ts), obwohl der Lauf schon parkt. Nur onError=continueRegularOutput laesst ihn
-    # parken; beim Tipp ersetzt n8n das Fehler-Item durch das Agent-Ergebnis. Tragfaehiger Weg: agent.sub_dispatch_agent.
-    foreach ($wid in $workflows.Keys) {
-        $callerName = $workflows[$wid].Name
-        foreach ($n in $workflows[$wid].Json.nodes) {
-            if ($n.type -ne 'n8n-nodes-base.executeWorkflow') { continue }
-            $tid = "$($n.parameters.workflowId.value)"
-            if (-not $workflows.ContainsKey($tid) -or "$($n.onError)" -eq 'continueRegularOutput') { continue }
-            if (@($workflows[$tid].Json.nodes | Where-Object { $_.type -eq '@n8n/n8n-nodes-langchain.agent' }).Count) {
-                $errors.Add("AGENT DIREKT GERUFEN: $callerName :: $($n.name) ruft den Agenten '$($workflows[$tid].Name)' ohne agent.sub_dispatch_agent -- wartet er auf eine Freigabe, stuerzt der Knoten ab.")
-            }
-        }
-    }
-
-    # Referenz-Scan der Build-Defs: 'core:<alias>'-Tokens als gequotetes String-Argument. Gescannt werden die Engine
-    # (scripts/build/: build.ps1 nutzt core:-Aliase als Orchestrator) und die paket-eigenen Build-Defs
-    # (packages/*/build/...). Die Resolver-Definitionsdatei faellt aus (ihre Regex-/Fehlertext-Literale sind keine Referenzen).
-    $buildScanDirs = @((Join-Path $RepoRoot 'scripts\build')) +
-                     @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory -ErrorAction SilentlyContinue |
-                       ForEach-Object { Join-Path $_.FullName 'build' } | Where-Object { Test-Path $_ })
-    foreach ($f in (Get-ChildItem $buildScanDirs -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
-        if ($f.Name -eq 'workflow_lifecycle.ps1') { continue }
-        $txt = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
-        # Paket eines Build-Defs = sein physischer Ort (packages/<pkg>/build/... -> <pkg>; Engine in
-        # scripts/build/ -> core, unconstrained).
-        $pkg = if (($f.FullName -replace '\\','/') -match 'packages/([^/]+)/build/') { $Matches[1] } else { 'core' }
-        foreach ($m in [regex]::Matches($txt, "['""]core:([a-z][a-z0-9_]*)['""]")) {
-            $alias = $m.Groups[1].Value
-            $token = "core:$alias"
-            if (-not $providerAliases.ContainsKey($alias)) {
-                $errors.Add("SERVICE-ALIAS Referenz: $($f.Name) nutzt '$token', aber core provides.services kennt den Dienst nicht.")
-                continue
-            }
-            if ($pkg -ne 'core') {
-                $allow = $consumesByPkg[$pkg]
-                if ($null -eq $allow -or -not $allow.Contains($token)) {
-                    $errors.Add("SERVICE-ALIAS SC1: $($f.Name) ($pkg) nutzt '$token', aber $pkg/manifest.json consumes.services deklariert ihn nicht.")
-                }
             }
         }
     }
@@ -617,25 +310,14 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 }
 
 # ---------------------------------------------------------------
-# (7) CRON-ENABLE INTEGRITY: das Cron-Gate liest sein Enable-Flag build-time als
-#     Literal core.fn_config_get('<pkg>','cron_enable','<key>'); der Seeder legt die Zeile nur an,
-#     wenn das Paket-Manifest den Key deklariert (.config.cron_enable.<key>). Drift in eine Richtung
-#     (Gate liest nicht-deklariertes Flag) -> stiller fail-closed; Drift andersrum (deklariertes Flag,
-#     das kein Gate liest) -> tote Config. Scannt die Postgres-Node-Queries der getrackten Workflows
-#     (das Literal ist eingebacken, die provides.crons<->config-Namensentkopplung ist hier egal), dazu die
-#     Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Schalter, die der Host-Teil selbst liest: Kopie der Sicherung).
+# (7) CRON-ENABLE INTEGRITY: ein Zeitplan im Dienst nennt seinen Schalter als enableKey oder liest ihn mit
+#     core.fn_config_get('<pkg>','cron_enable','<key>'); der Seeder legt die Zeile nur an, wenn das Paket-Manifest den Key deklariert
+#     (.config.cron_enable.<key>). Drift in eine Richtung (gelesen, nicht deklariert) -> stiller fail-closed; andersrum
+#     (deklariert, nie gelesen) -> tote Config. Dazu die Nicht-Kommentar-Zeilen von provisioning/lib/*.sh (Schalter, die der
+#     Host-Teil selbst liest: Kopie der Sicherung).
 # ---------------------------------------------------------------
-$cronEnableRefs = $kernUse.Switches   # "<pkg>|<key>", dazu die aus den Gate-Queries
+$cronEnableRefs = $kernUse.Switches   # "<pkg>|<key>"
 $cronEnableRx = "fn_config_get\(\s*'([a-z][a-z0-9_]*)'\s*,\s*'cron_enable'\s*,\s*'([a-z][a-z0-9_]*)'\s*\)"
-foreach ($w in $workflows.Values) {
-    foreach ($n in $w.Json.nodes) {
-        if ($n.type -notin @('n8n-nodes-base.postgres', 'n8n-nodes-base.postgresTool')) { continue }
-        $q = "$($n.parameters.query)"
-        foreach ($m in [regex]::Matches($q, $cronEnableRx)) {
-            [void]$cronEnableRefs.Add("$($m.Groups[1].Value)|$($m.Groups[2].Value)")
-        }
-    }
-}
 foreach ($sh in (Get-ChildItem (Join-Path $RepoRoot 'provisioning\lib') -Filter '*.sh' -ErrorAction SilentlyContinue)) {
     foreach ($line in [System.IO.File]::ReadAllLines($sh.FullName, [System.Text.Encoding]::UTF8)) {
         if ($line -match '^\s*#') { continue }
@@ -669,18 +351,14 @@ foreach ($decl in $cronEnableDeclared) {
 }
 
 # ---------------------------------------------------------------
-# (9b) CALLBACK-PREFIX-KOLLISION: ein Manifest-callback_handlers-Prefix darf keinen der
-#     hartkodierten 'Callback action'-Switch-Arme doppeln -- sonst faengt der Switch-Arm zuerst und die
-#     core.callback_handlers-Zeile feuert nie (tote Handler-Bindung, da der generische Dispatch nur die
-#     extra-Fallback-Ausgabe sieht). Quelle der hartkodierten Arme = der gebaute Orchestrator-Switch (rightValue
-#     je Bedingung, wie command_lint den Command-Router liest), Quelle der Registry-Prefixes = die Manifest-
-#     callback_handlers-Bloecke. Zusaetzlich: das Schema { "<prefix>": { handler_fn, member_permeable } }
-#     validieren (member_permeable steuert die Member-Callback-Route). Steht core im Dienst kern, sind die Arme FIXED in
-#     provisioning/kern/src/ingress/callbacks/fixed.ts und die Vorsilben in dispatch.ts.
+# (9b) CALLBACK-PREFIX-KOLLISION: ein Manifest-callback_handlers-Prefix darf keinen festen Arm des Dienstes doppeln (FIXED in
+#     provisioning/kern/src/ingress/callbacks/fixed.ts, Vorsilben in dispatch.ts): Der feste Arm faengt den Tipp zuerst, die
+#     core.callback_handlers-Zeile feuerte nie (tote Bindung). Zusaetzlich: das Schema { "<prefix>": { handler_fn, member_permeable } }
+#     validieren (member_permeable steuert den Weg der Mitglieder).
 # ---------------------------------------------------------------
 #     Ausnahme (Mitglieder-Pfad): eine Kollision ist erlaubt, wenn die Registry-Zeile member_permeable=true traegt --
-#     dann ist sie nicht tot: der Owner nimmt den Switch-Arm, aufgeloeste Mitglieder gehen am Switch vorbei direkt in
-#     den Registry-Dispatch (Orchestrator 'Callback member?'). Beispiel: 'onboarding' (core.fn_handle_onboarding_cb).
+#     dann ist sie nicht tot: der Owner nimmt den festen Arm, aufgeloeste Mitglieder gehen daran vorbei direkt in
+#     den Registry-Dispatch. Beispiel: 'onboarding' (core.fn_handle_onboarding_cb).
 function Test-CbCollisionAllowed($Value) {
     return ($Value -is [System.Management.Automation.PSCustomObject]) -and ($Value.member_permeable -is [bool]) -and $Value.member_permeable
 }
@@ -691,26 +369,8 @@ foreach ($sa in @(@{ v = ('{"handler_fn":"core.x","member_permeable":true}' | Co
     if ((Test-CbCollisionAllowed $sa.v) -ne $sa.want) { $errors.Add("CALLBACK-PREFIX-KOLLISION SELBST-ASSERT: Test-CbCollisionAllowed defekt fuer $($sa.v | ConvertTo-Json -Compress)") }
 }
 $hardcodedCbPrefixes = New-Object System.Collections.Generic.HashSet[string]
-$cbSwitchCount = 0
-foreach ($id in $workflows.Keys) {
-    foreach ($n in $workflows[$id].Json.nodes) {
-        if ($n.type -eq 'n8n-nodes-base.switch' -and [string]$n.name -eq 'Callback action') {
-            $cbSwitchCount++
-            foreach ($r in $n.parameters.rules.values) {
-                foreach ($cond in $r.conditions.conditions) {
-                    $rv = [string]$cond.rightValue
-                    if ($rv) { [void]$hardcodedCbPrefixes.Add($rv) }
-                }
-            }
-        }
-    }
-}
-if ($kernSources['core'].Count) {
-    foreach ($p in @(Get-KernTapPrefixes $kernSources['core'])) { [void]$hardcodedCbPrefixes.Add($p) }
-    if (-not $hardcodedCbPrefixes.Count) { $errors.Add("CALLBACK-DISPATCH: keine festen Knoepfe in provisioning/kern/src/ingress/callbacks/fixed.ts (FIXED) gefunden (umbenannt? -- Prefix-Kollisionscheck kann nicht laufen).") }
-} elseif ($cbSwitchCount -ne 1) {
-    $errors.Add("CALLBACK-DISPATCH: genau EIN 'Callback action'-Switch erwartet, $cbSwitchCount gefunden (Rename/Build-Drift -- Prefix-Kollisionscheck kann nicht laufen).")
-}
+foreach ($p in @(Get-KernTapPrefixes $kernSources['core'])) { [void]$hardcodedCbPrefixes.Add($p) }
+if (-not $hardcodedCbPrefixes.Count) { $errors.Add("CALLBACK-DISPATCH: keine festen Knoepfe in provisioning/kern/src/ingress/callbacks/fixed.ts (FIXED) gefunden (umbenannt? -- Prefix-Kollisionscheck kann nicht laufen).") }
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
     $pkg = $pdir.Name
     $mf  = Read-Manifest $pkg
@@ -718,7 +378,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
     foreach ($p in $mf.callback_handlers.PSObject.Properties) {
         if ($p.Name -eq '_comment') { continue }
         if ($hardcodedCbPrefixes.Contains($p.Name) -and -not (Test-CbCollisionAllowed $p.Value)) {
-            $errors.Add("CALLBACK-PREFIX-KOLLISION: packages/$pkg/manifest.json deklariert callback_handlers-Prefix '$($p.Name)', der bereits ein fester Arm ist ('Callback action'-Switch, im Dienst kern callbacks/fixed.ts und dispatch.ts) -- der faengt ihn zuerst, die Registry-Zeile feuert NIE (tote Bindung). Anderes Prefix waehlen (oder bewusst member_permeable=true: Owner nimmt den Switch, Mitglieder die Registry).")
+            $errors.Add("CALLBACK-PREFIX-KOLLISION: packages/$pkg/manifest.json deklariert callback_handlers-Prefix '$($p.Name)', der bereits ein fester Arm ist (callbacks/fixed.ts und dispatch.ts) -- der faengt ihn zuerst, die Registry-Zeile feuert NIE (tote Bindung). Anderes Prefix waehlen (oder bewusst member_permeable=true: Owner nimmt den festen Arm, Mitglieder die Registry).")
         }
         # Schema { handler_fn, member_permeable } erzwingen (ein flacher String liesse seed_data
         # .value.handler_fn=null lesen; member_permeable steuert die fail-closed Member-Route).
@@ -789,10 +449,10 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
 }
 
 # ---------------------------------------------------------------
-# (9) CRON-CONTEXT-WRITE (M1): ein Cron (scheduleTrigger-Workflow) darf nie agent.core_contexts
+# (9) CRON-CONTEXT-WRITE (M1): ein Cron (packages/*/kern/crons/) darf nie agent.core_contexts
 #     schreiben -- weder direkt (INSERT/UPDATE/DELETE) noch ueber eine fn, die es (transitiv) tut. Strukturelle
 #     Leitplanke gegen Auto-Memory-Writes: der einzige core_contexts-Schreibpfad
-#     ist die owner-gegatete Approve-fn, ausgeloest vom Orchestrator-Callback (learn:ok), nie von einem Cron.
+#     ist die owner-gegatete Approve-fn, ausgeloest vom Knopf (learn:ok), nie von einem Cron.
 #     Zweite Schicht: BEFORE-UPDATE-Trigger auf agent.core_contexts.
 # ---------------------------------------------------------------
 $ctxWriteRe = '(?im)(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+agent\.core_contexts\b'
@@ -812,25 +472,6 @@ while ($ctxChanged) {
 }
 foreach ($i in (Get-KernDeadFnIssues $kernFiles $schemaPrefixAlt $fnKnown)) { $errors.Add($i) }
 foreach ($c in $kernCrons) { foreach ($i in (Get-KernContextWriteIssues $c.Rel (Get-KernImportClosure @($c) $kernLoad) $ctxWriteRe $ctxWriters)) { $errors.Add($i) } }
-foreach ($w in $workflows.Values) {
-    # Cron = aktivierter scheduleTrigger und kein telegramTrigger (der Orchestrator schreibt ueber seine Pairing/Knock-Callbacks legitim
-    # core_contexts). Ein executeWorkflowTrigger daneben zaehlt mit: die Crons mit Nachhol-Lauf haben ihn.
-    $hasEnabledSchedule = @($w.Json.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.scheduleTrigger' -and -not ($_.disabled -eq $true) }).Count -gt 0
-    $hasOtherTrigger    = @($w.Json.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.telegramTrigger' }).Count -gt 0
-    if (-not $hasEnabledSchedule -or $hasOtherTrigger) { continue }
-    foreach ($n in $w.Json.nodes) {
-        if ($n.type -notin @('n8n-nodes-base.postgres', 'n8n-nodes-base.postgresTool')) { continue }
-        $q = "$($n.parameters.query)"
-        if ($q -match $ctxWriteRe) {
-            $errors.Add("CRON-CONTEXT-WRITE (M1): $($w.Name) :: $($n.name) schreibt DIREKT agent.core_contexts -- ein Cron darf das NIE (einziger Schreibpfad = owner-gegatete Approve-fn via Orchestrator-Callback).")
-        }
-        foreach ($m in [regex]::Matches($q, $fnRefRe)) {
-            if ($ctxWriters.Contains($m.Groups[1].Value)) {
-                $errors.Add("CRON-CONTEXT-WRITE (M1): $($w.Name) :: $($n.name) ruft '$($m.Groups[1].Value)', die (transitiv) agent.core_contexts schreibt -- ein Cron darf das NIE (einziger Schreibpfad = owner-gegatete Approve-fn).")
-            }
-        }
-    }
-}
 
 # ---------------------------------------------------------------
 # (10) CONTEXT-SCOPE PARITAET: jeder facts-Context mit einem context_validators-Eintrag braucht eine
@@ -889,7 +530,7 @@ if (-not $planCtxScope.Contains('career|career_planning') -or $validatorCtx.Cont
 #     braucht eine nicht-leere packages/<pkg>/onboarding/sections.json — und umgekehrt (bidirektional,
 #     fail-closed). Der Sektions-Pfad ist abgeleitet (Konvention statt sections_file, arch-challenge D3, kein
 #     Manifest-Feld) -> dieser Lint sichert, dass die Konvention nicht still bricht. Plus: der deklarierte
-#     onboarding.agent ist ein provides.agents-Name desselben Pakets (der Orchestrator-Dispatch ruft
+#     onboarding.agent ist ein provides.agents-Name desselben Pakets (der Verteiler ruft
 #     agent.<agent>; Tippfehler-Schutz). Core ausgenommen: der Core-Haushalt onboardet
 #     ueber agent.guide_onboarding_state (kein packages/core/onboarding, kein provides.onboarding) = Sonderfall.
 # ---------------------------------------------------------------
@@ -907,13 +548,13 @@ foreach ($mf in (Get-ChildItem (Join-Path $pkgDir '*\manifest.json'))) {
         $errors.Add("ONBOARDING PARITAET: packages/$pkg/manifest.json deklariert provides.onboarding.agent, aber packages/$pkg/onboarding/sections.json fehlt/ist leer/ungueltig -- Menue-Builder + Seeder finden keine Sektionen (fail-closed).")
     }
     if ($hasSecs -and -not $hasOnb) {
-        $errors.Add("ONBOARDING PARITAET: packages/$pkg/onboarding/sections.json existiert, aber packages/$pkg/manifest.json deklariert kein provides.onboarding.agent -- die Sektionen werden geseedet, aber der Knopf-Tap ist nicht routbar (kein Orchestrator-Dispatch-Arm).")
+        $errors.Add("ONBOARDING PARITAET: packages/$pkg/onboarding/sections.json existiert, aber packages/$pkg/manifest.json deklariert kein provides.onboarding.agent -- die Sektionen werden geseedet, aber der Knopf-Tap ist nicht routbar (kein Ziel im Verteiler).")
     }
     if ($hasOnb) {
         $onbAgent   = [string]$mj.provides.onboarding.agent
         $agentNames = @($mj.provides.agents | ForEach-Object { if ($_ -is [string]) { $_ } else { [string]$_.name } })
         if ($agentNames -notcontains $onbAgent) {
-            $errors.Add("ONBOARDING AGENT: packages/$pkg/manifest.json provides.onboarding.agent='$onbAgent' ist kein provides.agents-Name dieses Pakets ($($agentNames -join ', ')) -- der Orchestrator-Dispatch riefe agent.$onbAgent ins Leere (Tippfehler?).")
+            $errors.Add("ONBOARDING AGENT: packages/$pkg/manifest.json provides.onboarding.agent='$onbAgent' ist kein provides.agents-Name dieses Pakets ($($agentNames -join ', ')) -- der Verteiler riefe agent.$onbAgent ins Leere (Tippfehler?).")
         }
     }
 }
@@ -921,51 +562,25 @@ foreach ($mf in (Get-ChildItem (Join-Path $pkgDir '*\manifest.json'))) {
 # ---------------------------------------------------------------
 # (12) CREDENTIALS-BLOCK (docs/package-contract.md §3.8) — Absicherung gegen ein Paket-Secret als
 #     Host-Sonderlocke (der Installationsprozess bleibt generisch). Teil-Checks (12e/12f = Manifest-`.config`-Eintraege, s. dort):
-#     (12a) SCHEMA: jeder manifest-`credentials`-Eintrag traegt placeholder (__CRED_*__-Form), name, type
-#           (∈ Assembler-Enum aus inject_credentials.sh::_cred_assemble_data — Fail beim Commit statt
-#           Install-die) + >=1 env-Key; validator ∈ geschlossenem Enum (none|url|email|live_check:<name>);
+#     (12a) SCHEMA: jeder manifest-`credentials`-Eintrag traegt name (doctor zeigt ihn) + >=1 env-Key;
+#           validator ∈ geschlossenem Enum (none|url|email|live_check:<name>);
 #           optionales requires_setting nennt eine fragbare `.config`-Einstellung und nur an einem optionalen Zugang.
-#     (12b) PARITAET (bidirektional, Vorlage Check 7): jedes __CRED_*__-Token in den gebauten Workflows
-#           eines Pakets ist Host-Map ∪ Rollen-Konvention (__CRED_POSTGRES_<PKG>_RW/RO__) ∪ deklariert
-#           (FEHLT = inject legt die Cred nie an -> dangling Platzhalter beim Deploy); jeder deklarierte
-#           placeholder wird von >=1 Paket-Workflow referenziert (ORPHAN = tote Deklaration).
-#     (12c) NAHT-GUARD: provisioning/ traegt keine Paket-Credential-Literale — kein __CRED_*__ ausserhalb
-#           der Host-Map-Quelle und keinen deklarierten Paket-env-Key als Wort (inject_credentials
-#           Stufen 8/9 + _INSTALL_ENV_KEYS duerfen keinen Paket-Schluessel nennen).
+#     (12b) PARITAET (bidirektional, Vorlage Check 7): Get-KernCredentialIssues in lib/contract_lint_manifest_fn.ps1.
+#     (12c) NAHT-GUARD: provisioning/ traegt keine Paket-Credential-Literale — kein __CRED_*__ und keinen
+#           deklarierten Paket-env-Key als Wort (_INSTALL_ENV_KEYS darf keinen Paket-Schluessel nennen).
 #     (12d) PROMPT-GATE-GUARD: die interaktiven Eingabe-Primitive (ui_input/_read_tty + rohe
 #           read</dev/tty) leben nur an den sanktionierten Stellen (Datei-Allowlist), und
 #           _prompt_validated/ui_input tragen das ui_interactive-Gate (TTY ∧ ¬UNATTENDED) — kein neuer
-#           Prompt kann den unattended-Pfad erreichen. Selbst-Asserts: Map/Enum/Gate nicht extrahierbar
+#           Prompt kann den unattended-Pfad erreichen. Selbst-Asserts: Gate nicht extrahierbar
 #           -> harter Fail (nie still gruen).
 #     (12e) CONFIG-FRAGE: Typisierung der fragbaren `.config`-Eintraege (prompt/help/validator/choices).
 #     (12f) OWNER-ANZEIGE: jeder `.config`-Eintrag traegt ein einzeiliges deutsches `summary` (<= 100 Zeichen).
-#     (12g) LAUFZEIT-FRAGE: ein `.config`-Eintrag, den ein Workflow zur Laufzeit liest (core.fn_config_get) und der leer
+#     (12g) LAUFZEIT-FRAGE: ein `.config`-Eintrag, den der Dienst zur Laufzeit liest (core.fn_config_get) und der leer
 #           ausgeliefert wird, traegt `prompt` (Installer fragt ihn) — dazu: jeder credentials.env-Key traegt `prompt`.
 # ---------------------------------------------------------------
 $provDir    = Join-Path $RepoRoot 'provisioning'
-$injectFile = Join-Path $provDir 'lib\inject_credentials.sh'
-$hostPlaceholders = New-Object System.Collections.Generic.HashSet[string]
-$assemblerTypes   = New-Object System.Collections.Generic.HashSet[string]
-if (-not (Test-Path $injectFile)) {
-    $errors.Add("CREDENTIALS Selbst-Assert: provisioning/lib/inject_credentials.sh fehlt -- Check 12 kann nicht laufen.")
-} else {
-    $injTxt = [System.IO.File]::ReadAllText($injectFile, $Utf8NoBom)
-    if ($injTxt -match '(?s)_cred_host_placeholder_names\(\)\s*\{(.*?)\r?\n\}') {
-        foreach ($m in [regex]::Matches($Matches[1], '__CRED_[A-Z0-9_]+__')) { [void]$hostPlaceholders.Add($m.Value) }
-    }
-    if ($hostPlaceholders.Count -eq 0) {
-        $errors.Add("CREDENTIALS Selbst-Assert: Host-Platzhalter-Map (_cred_host_placeholder_names) nicht extrahierbar -- Regex/Struktur-Drift in inject_credentials.sh.")
-    }
-    if ($injTxt -match '(?s)_cred_assemble_data\(\)\s*\{(.*?)\r?\n\}') {
-        foreach ($m in [regex]::Matches($Matches[1], '(?m)^\s*([A-Za-z][A-Za-z0-9]*)\)')) { [void]$assemblerTypes.Add($m.Groups[1].Value) }
-    }
-    if ($assemblerTypes.Count -eq 0) {
-        $errors.Add("CREDENTIALS Selbst-Assert: Assembler-Typ-Enum (_cred_assemble_data case-Labels) nicht extrahierbar -- Regex/Struktur-Drift in inject_credentials.sh.")
-    }
-}
 
 # (12a) Schema + Deklarations-Sammlung je Paket.
-$credDeclared   = @{}   # pkg -> HashSet placeholder
 $credEnvKeys    = New-Object System.Collections.Generic.HashSet[string]   # alle deklarierten env-Keys (12c)
 $validatorEnumRe = '^(none|url|email|live_check:(telegram|google|anthropic))$'
 # (12e) `.config`-Eintraege mit `prompt` fragt der Paket-Wizard (pkg_lifecycle.sh
@@ -1033,18 +648,10 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
         }
     }
 }
-# (12g) ein `.config`-Eintrag, den ein gebauter Workflow zur Laufzeit liest
+# (12g) ein `.config`-Eintrag, den der Dienst zur Laufzeit liest
 #       (core.fn_config_get/fn_config_require('<pkg>','<cat>','<key>')) und der leer ausgeliefert wird, muss fragbar sein (`prompt`) —
 #       sonst liefe das Feature nach jeder Installation ins Leere, bis jemand die Konsole bemueht.
 $runtimeCfg = $kernUse.Config
-foreach ($w in $workflows.Values) {
-    foreach ($n in $w.Json.nodes) {
-        $q = "$($n.parameters.query)"
-        foreach ($m in [regex]::Matches($q, "fn_config_(?:get|require)\(\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'\s*,\s*'([a-z_]+)'")) {
-            $runtimeCfg["$($m.Groups[1].Value)|$($m.Groups[2].Value)|$($m.Groups[3].Value)"] = $w.Name
-        }
-    }
-}
 foreach ($rk in $runtimeCfg.Keys) {
     $rp, $rc, $rkey = $rk.Split('|')
     $mf = Read-Manifest $rp
@@ -1058,28 +665,15 @@ foreach ($rk in $runtimeCfg.Keys) {
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
     $pkg = $pdir.Name
     $mf  = Read-Manifest $pkg
-    $decl = New-Object System.Collections.Generic.HashSet[string]
     if ($null -ne $mf -and ($mf.PSObject.Properties.Name -contains 'credentials') -and $null -ne $mf.credentials) {
         foreach ($c in $mf.credentials.PSObject.Properties) {
             if ($c.Name -eq '_comment') { continue }
             $v = $c.Value
-            if ([string]::IsNullOrEmpty([string]$v.placeholder) -or ([string]$v.placeholder) -notmatch '^__CRED_[A-Z0-9_]+__$') {
-                $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).placeholder fehlt/hat nicht die __CRED_*__-Form.")
-            } else { [void]$decl.Add([string]$v.placeholder) }
-            if ([string]::IsNullOrEmpty([string]$v.name)) { $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).name fehlt (n8n-Credential-Name = Deploy-NAME-Aufloesung).") }
-            if ([string]::IsNullOrEmpty([string]$v.type)) {
-                $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).type fehlt.")
-            } elseif ($assemblerTypes.Count -gt 0 -and -not $assemblerTypes.Contains([string]$v.type)) {
-                $errors.Add("CREDENTIALS TYPE-ENUM: packages/$pkg credentials.$($c.Name).type='$($v.type)' ist nicht im Assembler-Enum ($(@($assemblerTypes) -join '|')) von _cred_assemble_data -- wuerde erst beim Install sterben (die).")
-            }
+            if ([string]::IsNullOrEmpty([string]$v.name)) { $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).name fehlt (doctor nennt den Zugang so).") }
             $envProps = @()
             if ($null -ne $v.env) { $envProps = @($v.env.PSObject.Properties) }
             if ($envProps.Count -eq 0) {
                 $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).env ist leer (mindestens ein env-Key noetig).")
-            }
-            if (([string]$v.type) -eq 'httpHeaderAuth' -and $envProps.Count -gt 1) {
-                # Der Assembler nimmt to_entries[0]; ein 2. env-Key ginge still verloren.
-                $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name) (httpHeaderAuth) deklariert $($envProps.Count) env-Keys — der Typ traegt genau EIN Name/Value-Paar, weitere Keys wuerden still verworfen.")
             }
             if ($v.PSObject.Properties.Name -contains 'requires_setting') {
                 # Der Wizard (flow.js steps) laesst den Zugang weg, wenn diese Einstellung leer bleibt; ein Tippfehler liesse ihn nie weg.
@@ -1093,17 +687,14 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
                 }
             }
             foreach ($e in $envProps) {
-                # Der Key-Name fliesst in bash-`eval` + grep-Regex (inject/wizard/env_has_key)
+                # Der Key-Name fliesst in bash-`eval` + grep-Regex (Wizard, env_has_key)
                 # -> beim Commit auf Bash-Identifier-Form pinnen (Env-Konvention UPPER_SNAKE), sonst wird ein
                 # Sonderzeichen erst als kryptischer Laufzeit-/eval-Fehler sichtbar.
                 if ($e.Name -notmatch '^[A-Z_][A-Z0-9_]*$') {
-                    $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).env-Key '$($e.Name)' ist kein gueltiger Env-Bezeichner (^[A-Z_][A-Z0-9_]*$) — er fliesst in eval/grep (inject/wizard).")
+                    $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).env-Key '$($e.Name)' ist kein gueltiger Env-Bezeichner (^[A-Z_][A-Z0-9_]*$) — er fliesst in eval/grep (Wizard).")
                     continue
                 }
                 [void]$credEnvKeys.Add($e.Name)
-                if ([string]::IsNullOrEmpty([string]$e.Value.field)) {
-                    $errors.Add("CREDENTIALS SCHEMA: packages/$pkg credentials.$($c.Name).env.$($e.Name).field fehlt (Binding-Slot je Typ).")
-                }
                 $val = [string]$e.Value.validator
                 if (-not [string]::IsNullOrEmpty($val) -and $val -notmatch $validatorEnumRe) {
                     $errors.Add("CREDENTIALS VALIDATOR-ENUM: packages/$pkg credentials.$($c.Name).env.$($e.Name).validator='$val' ist nicht im geschlossenen Enum none|url|email|live_check:(telegram|google|anthropic).")
@@ -1116,54 +707,25 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
             }
         }
     }
-    $credDeclared[$pkg] = $decl
 }
 
-# (12b) Paritaet Manifest <-> gebaute Paket-Workflows (Platzhalter in node.credentials.*.id).
+# (12b) Paritaet Manifest <-> ctx.secret im Dienst.
 foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue)) {
-    $pkg = $pdir.Name
-    $up  = $pkg.ToUpperInvariant()
-    $refs = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($f in (Get-ChildItem (Join-Path $pdir.FullName 'workflows\*.json') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '_*' })) {
-        $txt = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
-        foreach ($m in [regex]::Matches($txt, '__CRED_[A-Z0-9_]+__')) { [void]$refs.Add($m.Value) }
-    }
-    $allowed = New-Object System.Collections.Generic.HashSet[string]
-    foreach ($h in $hostPlaceholders) { [void]$allowed.Add($h) }
-    [void]$allowed.Add("__CRED_POSTGRES_${up}_RW__"); [void]$allowed.Add("__CRED_POSTGRES_${up}_RO__")
-    foreach ($d in $credDeclared[$pkg]) { [void]$allowed.Add($d) }
-    if ($pkg -ne 'core') {
-        foreach ($r in $refs) {
-            if (-not $allowed.Contains($r)) {
-                $errors.Add("CREDENTIALS FEHLT: packages/$pkg/workflows referenziert '$r', aber weder Host-Map noch Rollen-Konvention noch packages/$pkg/manifest.json credentials deklarieren ihn -- inject legt die Credential NIE an, der Platzhalter bleibt beim Deploy dangling. Den Key im credentials-Block von packages/$pkg/manifest.json deklarieren.")
-            }
-        }
-    }
-    if ($kernSources[$pkg]) { foreach ($i in (Get-KernCredentialIssues $pkg (Read-Manifest $pkg).credentials $kernUse.Secrets[$pkg] @($refs))) { $errors.Add($i) }; continue }
-    foreach ($d in $credDeclared[$pkg]) {
-        if (-not $refs.Contains($d)) {
-            $errors.Add("CREDENTIALS ORPHAN: packages/$pkg/manifest.json deklariert credentials-placeholder '$d', aber kein Paket-Workflow referenziert ihn (tote Deklaration -- Workflow umgebaut/entfernt?).")
-        }
-    }
+    foreach ($i in (Get-KernCredentialIssues $pdir.Name (Read-Manifest $pdir.Name).credentials $kernUse.Secrets[$pdir.Name])) { $errors.Add($i) }
 }
 
-# (12c) NAHT-GUARD: provisioning/ ohne Paket-Credential-Literale. __CRED_*__ ausserhalb der Host-Map nur
-#       aus der Host-Map selbst (inject_credentials.sh ist die Quelldatei und darf sie tragen); deklarierte
-#       Paket-env-Keys duerfen nirgends in provisioning/ als Wort auftauchen (Wizard/Inject lesen sie
+# (12c) NAHT-GUARD: provisioning/ ohne Paket-Credential-Literale: kein __CRED_*__, und deklarierte
+#       Paket-env-Keys duerfen nirgends als Wort auftauchen (der Wizard liest sie
 #       generisch aus dem Manifest -- ein Literal waere eine Paket-Sonderlocke im Host-Code).
 foreach ($f in (Get-ChildItem $provDir -Recurse -Include '*.sh','*.tpl' -File -ErrorAction SilentlyContinue)) {
     $txt = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
     $rel = $f.FullName.Substring($RepoRoot.Length + 1) -replace '\\','/'
-    if ($f.Name -ne 'inject_credentials.sh') {
-        foreach ($m in [regex]::Matches($txt, '__CRED_[A-Z0-9_]+__')) {
-            if (-not $hostPlaceholders.Contains($m.Value)) {
-                $errors.Add("CREDENTIALS NAHT-GUARD: $rel traegt Nicht-Host-Platzhalter '$($m.Value)' -- Paket-Creds sind manifest-deklariert (§3.8), Host-Code bleibt paket-literal-frei.")
-            }
-        }
+    foreach ($m in [regex]::Matches($txt, '__CRED_[A-Z0-9_]+__')) {
+        $errors.Add("CREDENTIALS NAHT-GUARD: $rel traegt den Platzhalter '$($m.Value)' -- Paket-Creds sind manifest-deklariert (§3.8), Host-Code bleibt paket-literal-frei.")
     }
     foreach ($k in $credEnvKeys) {
         if ($txt -match "\b$([regex]::Escape($k))\b") {
-            $errors.Add("CREDENTIALS NAHT-GUARD: $rel referenziert den paket-deklarierten Secret-Key '$k' -- paket-deklarierte Secrets gehoeren nicht in die inject-Stufen/_INSTALL_ENV_KEYS; der Key gehoert nur ins Paket-Manifest + /etc/lifeagents/<pkg>.env.")
+            $errors.Add("CREDENTIALS NAHT-GUARD: $rel referenziert den paket-deklarierten Secret-Key '$k' -- er gehoert nicht in _INSTALL_ENV_KEYS, nur ins Paket-Manifest + /etc/lifeagents/<pkg>.env.")
         }
     }
 }
@@ -1572,12 +1134,6 @@ function Test-HandoffToolSpec([string]$Pkg, [string]$PkgDir, $Adv) {
 #         handoff_tools (Pflicht mit handoff_agent): je Vormerkungs-Art die Werkzeuge, die sie abschliessen (Test-HandoffTools).
 #         handoff_check_fn/handoff_diff_fn/entry_effects_fn/handoff_item_fn: nur mit handoff_agent, eigene Paket-fn in fester Signatur (Test-HandoffFnField).
 #         <pkg>.fn_handoff_tool_spec(): Werkzeuge, kinds und inputs passen zu handoff_tools und Werkzeug-Feldern (Test-HandoffToolSpec).
-#     (d) keine Workflow-id in zwei Dateien (Rename ohne git mv -> import:workflow nimmt eine der beiden still).
-#     (e) retired_workflows: eine stillgelegte id liegt nicht mehr im Baum und kein getrackter Workflow verweist
-#         auf sie (sonst loeschte retire_workflows einen lebenden Pfad).
-#     (f) retired_credentials: jeder Eintrag traegt name + type (Typ-Abgleich beim Loeschen) + env_keys-Liste; ein
-#         stillgelegter Name steht NICHT im aktuellen credentials-Block und ein stillgelegter env-Key gehoert keinem
-#         aktuellen Credential (sonst loeschte retire_credentials eine lebende Credential / einen lebenden Schluessel).
 #     (Der Ratchet "Core nennt keinen Paket-Kontext-Namen" lebt in scripts/core_literal_lint.ps1; dessen Literal-Set
 #      enthaelt die manifest-deklarierten Kontext-Namen, kein zweiter Mechanismus.)
 # ---------------------------------------------------------------
@@ -1621,8 +1177,8 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
             if ($p.Value.PSObject.Properties.Name -contains 'plan_step' -and $p.Value.plan_step -isnot [bool]) {
                 $errors.Add("PLAN-STEP: packages/$pkg/manifest.json advisors '$($p.Name)'.plan_step muss boolean sein (true/false), nicht '$($p.Value.plan_step)' -- der Seeder wertet sonst still false.")
             }
-            # plan_step braucht ein Router-Ziel (der Orchestrator-Arm startet advisor_agent) und Onboarding-Abschnitte im
-            # Paket (der Plan-Schritt steht hinter ihnen; sonst bricht erst build.ps1 in Get-AdvisorPlanStepList).
+            # plan_step braucht ein Router-Ziel (der Knopf startet advisor_agent) und Onboarding-Abschnitte im
+            # Paket (der Plan-Schritt steht hinter ihnen).
             if ($p.Value.plan_step -eq $true) {
                 if ([string]$p.Value.advisor_agent -cnotmatch '^agent\.[a-z][a-z0-9_]*$') {
                     $errors.Add("PLAN-STEP: packages/$pkg/manifest.json advisors '$($p.Name)' hat plan_step=true, aber kein gueltiges advisor_agent (agent.<name>) -- der Plan-Knopf haette kein Ziel.")
@@ -1631,8 +1187,8 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
                     $errors.Add("PLAN-STEP: packages/$pkg/manifest.json advisors '$($p.Name)' hat plan_step=true, aber packages/$pkg/onboarding/sections.json fehlt -- der Plan-Schritt steht hinter den Onboarding-Abschnitten des Pakets.")
                 }
             }
-            # Uebergabe Berater -> Buchhalter: handoff_agent ist Build-Datum (Orchestrator-Arm 'Handoff route?',
-            # Parameter handoff_tasks am Plan-Tool) und muss ein Agent DIESES Pakets sein (provides.agents) -- sonst startete
+            # Uebergabe Berater -> Buchhalter: handoff_agent (Ziel des Knopfs [Durchgehen],
+            # Parameter handoff_tasks am Plan-Tool) muss ein Agent DIESES Pakets sein (provides.agents) -- sonst startete
             # [Durchgehen] einen fremden oder nicht existierenden Agenten. Nur mit plan_step (der Arm haengt am Plan-Weg).
             if ($p.Value.PSObject.Properties.Name -contains 'handoff_agent') {
                 $ha = [string]$p.Value.handoff_agent
@@ -1703,47 +1259,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
             }
         }
     }
-    # (e)
-    $rw = & $prop $mf 'retired_workflows'
-    if ($rw -and $rw.PSObject.Properties.Name -contains 'list') {
-        foreach ($r in @($rw.list)) {
-            $rid = [string]$r.id
-            if ([string]::IsNullOrEmpty($rid) -or [string]::IsNullOrEmpty([string]$r.name)) { $errors.Add("RETIRED-WORKFLOW: packages/$pkg/manifest.json retired_workflows-Eintrag ohne id/name."); continue }
-            if ($workflows.ContainsKey($rid)) { $errors.Add("RETIRED-WORKFLOW: packages/$pkg/manifest.json retired id '$rid' ($($r.name)) liegt noch im Baum ($($workflows[$rid].File)) -- retire_workflows wuerde einen ausgelieferten Workflow loeschen.") }
-            foreach ($w in $workflows.Values) {
-                if ((ConvertTo-Json $w.Json -Depth 50 -Compress) -match [regex]::Escape($rid)) {
-                    $errors.Add("RETIRED-WORKFLOW: $($w.Name) verweist auf die stillgelegte id '$rid' ($($r.name)) -- erst den Verweis entfernen.")
-                }
-            }
-        }
-    }
-    # (f)
-    $rc = & $prop $mf 'retired_credentials'
-    if ($rc -and $rc.PSObject.Properties.Name -contains 'list') {
-        $liveNames = @(); $liveKeys = @()
-        $cr = & $prop $mf 'credentials'
-        if ($cr) {
-            foreach ($c in @($cr.PSObject.Properties | Where-Object { $_.Name -ne '_comment' })) {
-                $liveNames += [string]$c.Value.name
-                if ($null -ne $c.Value.env) { $liveKeys += @($c.Value.env.PSObject.Properties | ForEach-Object { $_.Name }) }
-            }
-        }
-        foreach ($r in @($rc.list)) {
-            $rn = [string]$r.name
-            if ([string]::IsNullOrEmpty($rn) -or [string]::IsNullOrEmpty([string]$r.type) -or
-                -not ($r.PSObject.Properties.Name -contains 'env_keys') -or $r.env_keys -isnot [array]) {
-                $errors.Add("RETIRED-CREDENTIAL: packages/$pkg/manifest.json retired_credentials-Eintrag braucht name, type und eine env_keys-Liste (ggf. leer).")
-                continue
-            }
-            if ($liveNames -contains $rn) { $errors.Add("RETIRED-CREDENTIAL: packages/$pkg/manifest.json '$rn' ist stillgelegt UND im aktuellen credentials-Block -- retire_credentials wuerde eine lebende Credential loeschen.") }
-            foreach ($k in @($r.env_keys)) {
-                if ($liveKeys -contains [string]$k) { $errors.Add("RETIRED-CREDENTIAL: packages/$pkg/manifest.json env-Key '$k' ('$rn') ist stillgelegt, gehoert aber einem aktuellen Credential -- retire_credentials wuerde einen lebenden Schluessel loeschen.") }
-            }
-        }
-    }
 }
-# (d)
-foreach ($d in $wfIdDupes) { $errors.Add("WORKFLOW-ID DOPPELT: $d -- eine id gehoert genau einer Datei (Rename per git mv, nicht kopieren).") }
 
 # ---------------------------------------------------------------
 # (17) E2E-HOOK + (18) MONITOR-METHODEN-BLOCK (Core kennt kein Paket)
@@ -1805,7 +1321,7 @@ if ($null -ne $coreMf -and $coreMf.PSObject.Properties.Name -contains 'monitor_a
 }
 
 # ---------------------------------------------------------------
-# (19) AGENTEN-ROUTING: Regeln im Kopf von lib/agent_routing.ps1 (gelten auch in build.ps1); ZWEI FORMEN meldet nur dieser Lint.
+# (19) AGENTEN-ROUTING: Regeln im Kopf von lib/agent_routing.ps1.
 # ---------------------------------------------------------------
 $routingMfs = @(Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue | ForEach-Object {
     $mfr = Read-Manifest $_.Name
@@ -1814,10 +1330,7 @@ $routingMfs = @(Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinue |
 $routingRes = Get-AgentRouting $routingMfs
 foreach ($re in $routingRes.Errors)   { $errors.Add("AGENTEN-ROUTING: $re") }
 foreach ($rw in $routingRes.Warnings) { $warns.Add("AGENTEN-ROUTING: $rw") }
-$wfByPackage = @{}
-foreach ($w in $workflows.Values) { $wfByPackage[$w.Package] = @($wfByPackage[$w.Package]) + $w.Name }
-foreach ($di in @(Get-DoubleFormIssue $routingMfs $wfByPackage (Get-LintAllowNames 'layout_lint' 'doubleForm'))) { $errors.Add("ZWEI FORMEN: $di") }
-function New-SynthMf([string]$Agents, [string]$Top = '') { @{ Path = 'synthetic'; Json = ('{"name":"zzp",' + $Top + '"provides":{"services":{"a":"agent.tool_y","b":{"workflow":"agent.zzp.tool_x"}},"agents":[' + $Agents + ']}}' | ConvertFrom-Json) } }
+function New-SynthMf([string]$Agents, [string]$Top = '"runtime":"kern",') { @{ Path = 'synthetic'; Json = ('{"name":"zzp",' + $Top + '"provides":{"services":{"a":"agent.tool_y","b":{"workflow":"agent.zzp.tool_x"}},"agents":[' + $Agents + ']}}' | ConvertFrom-Json) } }
 $synthOk = 'ok sentence. NOT for x -> agent.zzb.'
 $synth = @(
     @{ n = 'sauber';                 mfs = @((New-SynthMf ('{"name":"zza","router_description":"' + $synthOk + '","order":1,"fallback_for":["attachment"]},{"name":"zzb","router_description":"b","order":2}'))); want = 0 },
@@ -1829,6 +1342,7 @@ $synth = @(
     @{ n = 'fallback_for unbekannt';  mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1,"fallback_for":["voice"]}')); want = 1 },
     @{ n = 'fallback_for doppelt beansprucht'; mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1,"fallback_for":["attachment"]},{"name":"zzb","router_description":"b","order":2,"fallback_for":["attachment"]}')); want = 1 },
     @{ n = 'runtime unbekannt'; mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1}' '"runtime":"n8n",')); want = 1 },
+    @{ n = 'runtime fehlt'; mfs = @((New-SynthMf '{"name":"zza","router_description":"a","order":1}' ' ')); want = 1 },
     @{ n = 'fallback_for am orchestrator'; mfs = @((New-SynthMf '{"name":"orchestrator","router_description":"","order":0,"fallback_for":["attachment"]}')); want = 1 }
 )
 foreach ($sc in $synth) {
@@ -1837,23 +1351,6 @@ foreach ($sc in $synth) {
     if ($got -ne $sc.want) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $($sc.want) Fehler, gefunden $got -- die Pruefung in lib/agent_routing.ps1 ist defekt.") }
     $wantW = if ($sc.ContainsKey('warn')) { $sc.warn } else { 0 }
     if (@($res.Warnings).Count -ne $wantW) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $wantW Warnung(en), gefunden $(@($res.Warnings).Count) -- lib/agent_routing.ps1 defekt.") }
-}
-$mfN8n, $mfKern = '', '"runtime":"kern",' | ForEach-Object { New-SynthMf '{"name":"zza","router_description":"a","order":1}' $_ }
-$mfCore = @{ Path = 'synthetic'; Json = [pscustomobject]@{ name = 'core'; runtime = 'kern' } }
-$dfStays = 'core.main_a', 'core.sub_b', 'core.sub_c', 'core.sub_d'
-$dfCount = { param($Mf, [string[]]$Names) @(Get-DoubleFormIssue @($Mf) @{ [string]$Mf.Json.name = $Names } $dfStays).Count }
-foreach ($sc in @(
-    @{ n = 'Runtime je Eintrag'; got = @($mfN8n, $mfKern | ForEach-Object { (Get-AgentRouting @($_)).List[0].Runtime }) -join ','; want = 'n8n,kern' },
-    @{ n = 'n8n mit Agenten-Ablauf'; got = & $dfCount $mfN8n @('agent.zza'); want = 0 },
-    @{ n = 'kern mit Agenten-Ablauf, Test-Eingang, Zeitplan, Paket-Werkzeug'; got = & $dfCount $mfKern @('agent.zza', 'agent.zza.test_harness', 'agent.zzp.cron_z', 'agent.zzp.tool_x'); want = 4 },
-    @{ n = 'core mit genau den vier'; got = & $dfCount $mfCore $dfStays; want = 0 },
-    @{ n = 'core mit einem fuenften'; got = & $dfCount $mfCore ($dfStays + 'core.sub_e'); want = 1 },
-    @{ n = 'core, einer fehlt'; got = & $dfCount $mfCore $dfStays[0..2]; want = 1 },
-    @{ n = 'core mit dem Test-Eingang eines der vier'; got = & $dfCount $mfCore ($dfStays + "$($dfStays[0]).test_harness"); want = 1 },
-    @{ n = 'anderes Paket mit einem der vier Namen'; got = & $dfCount $mfKern @($dfStays[0]); want = 1 },
-    @{ n = 'Vermittler-Ziele'; want = '0,1,1,0,1'; got = @(@('W1', ''), @('W2', ''), @('', ''), @('', 'kern'), @('', 'kern', 'zzb') | ForEach-Object {
-        @(Get-DispatchTargetIssue ([pscustomobject]@{ workflow_id = $_[0]; runtime = $_[1]; package = 'zzp'; agent = ($_[2] ?? 'zza') }) @('W1') @('zzp/zza')).Count }) -join ',' })) {
-    if ([string]$sc.got -cne [string]$sc.want) { $errors.Add("AGENTEN-ROUTING SELBST-ASSERT '$($sc.n)': erwartet $($sc.want), gefunden $($sc.got) -- lib/agent_routing.ps1 defekt.") }
 }
 
 # ---------------------------------------------------------------
@@ -2009,12 +1506,11 @@ foreach ($sc in @(
     $got = [regex]::Matches($sc.t, $rawDateRe).Count
     if ($got -ne $sc.want) { $errors.Add("ROHER-DATUMS-CAST SELBST-ASSERT '$($sc.n)': erwartet $($sc.want), gefunden $got -- Check 27 ist defekt.") }
 }
-@(Get-ChildItem -Path (Join-Path $RepoRoot 'packages') -Recurse -Filter '*.ps1' | Where-Object { $_.FullName -match '[\\/]build[\\/]workflows[\\/]' } |
-    ForEach-Object { @{ Rel = $_.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'; Text = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom) } }) + $kernFiles | ForEach-Object {
-        foreach ($m in [regex]::Matches($_.Text, $rawDateRe)) {
-            $errors.Add("ROHER-DATUMS-CAST: $($_.Rel) castet das Tool-Feld '$($m.Groups[1].Value)' direkt nach date -- relative Angaben (""yesterday"") brechen; core.fn_resolve_date nutzen bzw. der Write-fn ueberlassen (core.fn_resolve_input_dates).")
-        }
+foreach ($s in $kernFiles) {
+    foreach ($m in [regex]::Matches($s.Text, $rawDateRe)) {
+        $errors.Add("ROHER-DATUMS-CAST: $($s.Rel) castet das Tool-Feld '$($m.Groups[1].Value)' direkt nach date -- relative Angaben (""yesterday"") brechen; core.fn_resolve_date nutzen bzw. der Write-fn ueberlassen (core.fn_resolve_input_dates).")
     }
+}
 
 # ---------------------------------------------------------------
 # (28) BERATER-INTERVIEW-KATALOG: finance.fn_plan_gaps traegt den Katalog der Interview-
@@ -2094,14 +1590,6 @@ foreach ($sf in (Get-ChildItem (Join-Path $pkgDir '*\onboarding\sections.json') 
         if ([System.Text.Encoding]::UTF8.GetByteCount($cb) -gt 64) {
             $errors.Add("ONBOARDING callback: '$cb' ist laenger als 64 Byte (Telegram-Grenze fuer callback_data) -- kuerzeren Abschnitts-Key waehlen.")
         }
-    }
-}
-# LOAD-CONTEXT-CHAT (Kinder-Sicht): core.fn_fetch_context sperrt Paket-Kontexte nur, wenn sie die chat_id des Absenders
-# bekommt; ohne sie gilt der Systempfad (voller Inhalt). Jedes Agenten-Werkzeug ruft darum die 2-Arg-Form.
-foreach ($bf in (Get-ChildItem (Join-Path $pkgDir '*\build\workflows') -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
-    $bt = [System.IO.File]::ReadAllText($bf.FullName, $Utf8NoBom)
-    if ($bt -match "fn_fetch_context\(\(``?\`$1::jsonb\)->>'name'\)") {
-        $errors.Add("LOAD-CONTEXT-CHAT: $($bf.Name) ruft core.fn_fetch_context ohne chat_id -- Kinder-Sicht wuerde umgangen; zweites Argument (`$1::jsonb)->>'chat_id' aus dem Start-Knoten uebergeben.")
     }
 }
 # Paket-Beispielfrage: core.fn_get_next_step_example ruft <pkg>.fn_next_step_example(text) nur, wenn sie SECURITY DEFINER
@@ -2354,7 +1842,7 @@ function Get-RuntimeWrapperIssues([string]$Rel, [string]$Text) {
         }
         if ($Rel -ne $rtRel) {
             if ($c.Word -eq '_rt_compose') { $iss.Add("$at -- _rt_compose ist intern in lib/runtime.sh (dort eine rt_*-Funktion anlegen).") }
-            else { $iss.Add("$at -- '$($c.Word)' ausserhalb von lib/runtime.sh: Wrapper nutzen (pg_su_psql/pg_su_exec, svc_*, n8n_cli_env, rt_*).") }
+            else { $iss.Add("$at -- '$($c.Word)' ausserhalb von lib/runtime.sh: Wrapper nutzen (pg_su_psql/pg_su_exec, svc_*, rt_*).") }
             continue
         }
         if ($c.Word -eq 'docker' -and $c.Rest -notmatch $dockerAllow) { $iss.Add("$at -- docker-Aufruf ausserhalb der Positivliste: 'docker$($c.Rest.TrimEnd())'.") }
@@ -2425,22 +1913,20 @@ foreach ($sa in @(
 
 # ---------------------------------------------------------------
 # (33) COMPOSE-PINS: provisioning/compose/compose.yml + master.Dockerfile gegen die eine Adresse der Versions-Pins
-#     (provision.sh N8N_VERSION/PG_VERSION/NODE_MAJOR) und gegen die Schutzregeln des Verbunds: jedes Image per Digest
+#     (provision.sh PG_VERSION/NODE_MAJOR) und gegen die Schutzregeln des Verbunds: jedes Image per Digest
 #     (ein Pull verschiebt nie ein Tag des Nachbarn), jeder Dienst mit mem_limit, Label und Namens-Vorsatz, keine
-#     Bind-Mounts ausser dem Docker-Socket, die externen Volumes = LA_STATE_VOLUMES (lib/runtime.sh), je n8n-Korrektur
-#     (lib/n8n_patches.sh) genau ein Patch-Mount auf das Verzeichnis der Datei, subpath <id>@<N8N_VERSION>, kein Mount ohne Korrektur. Sonst liefe der Docker-Weg still mit einer
-#     anderen n8n-/Postgres-Fassung als die CLI.
+#     Bind-Mounts ausser dem Docker-Socket, die externen Volumes = LA_STATE_VOLUMES (lib/runtime.sh). Sonst liefe der Verbund still
+#     mit einer anderen Fassung, als der Installer annimmt.
 # ---------------------------------------------------------------
-function Get-ComposePinIssues([string]$Cy, [hashtable]$Pin, [string[]]$StateVols, [object[]]$Patches) {
+function Get-ComposePinIssues([string]$Cy, [hashtable]$Pin, [string[]]$StateVols) {
     $iss = New-Object System.Collections.Generic.List[string]
     $imgs = @{}
     foreach ($m in [regex]::Matches($Cy, '(?m)^\s+(\w+):\s*&img_\w+\s+(\S+)\s*$')) { $imgs[$m.Groups[1].Value] = $m.Groups[2].Value }
     if ($imgs.Count -lt 4) { $iss.Add("x-images-Block nicht lesbar ($($imgs.Count) Images) -- Check 33 ist defekt."); return , $iss }
     $imgs.Remove('master')   # eigene Pruefung unten (Get-MasterPin)
     foreach ($k in $imgs.Keys) { if ($imgs[$k] -notmatch '@sha256:[0-9a-f]{64}$') { $iss.Add("Image '$k' ($($imgs[$k])) ohne Digest -- nur per @sha256 pinnen (ein Tag allein kann sich verschieben).") } }
-    if ($imgs['n8n'] -notmatch "^n8nio/n8n:$([regex]::Escape($Pin.N8N_VERSION))@") { $iss.Add("n8n-Image '$($imgs['n8n'])' passt nicht zu N8N_VERSION=$($Pin.N8N_VERSION) (provision.sh).") }
     if ($imgs['postgres'] -notmatch "^postgres:$([regex]::Escape($Pin.PG_VERSION))[.@]") { $iss.Add("Postgres-Image '$($imgs['postgres'])' passt nicht zu PG_VERSION=$($Pin.PG_VERSION).") }
-    if ($imgs['node'] -notmatch "^node:$([regex]::Escape($Pin.NODE_MAJOR))[-.@]") { $iss.Add("Gateway-Image '$($imgs['node'])' passt nicht zu NODE_MAJOR=$($Pin.NODE_MAJOR).") }
+    if ($imgs['node'] -notmatch "^node:$([regex]::Escape($Pin.NODE_MAJOR))[-.@]") { $iss.Add("Node-Image '$($imgs['node'])' passt nicht zu NODE_MAJOR=$($Pin.NODE_MAJOR).") }
     foreach ($m in [regex]::Matches($Cy, '(?m)^\s+image:\s*(\S+)')) {
         if ($m.Groups[1].Value -notmatch '^\*img_\w+$') { $iss.Add("image '$($m.Groups[1].Value)' -- nur ueber einen &img_-Anker aus x-images (Digest; master = &img_master).") }
     }
@@ -2465,19 +1951,6 @@ function Get-ComposePinIssues([string]$Cy, [hashtable]$Pin, [string[]]$StateVols
     foreach ($v in $ext) {
         if ($Cy -notmatch ("(?m)^  ${v}:[ \t]*\r?\n\s+external:\s*true[ \t]*\r?\n\s+name:\s*\`$\{LA_PROJECT:-lifeagents\}_${v}\s*$")) { $iss.Add("externes Volume '$v' ohne name `${LA_PROJECT:-lifeagents}_$v (rt_volumes_ensure legt genau diesen Namen an).") }
     }
-    # subpath = <id>@<N8N_VERSION>: sonst hinge ein vergessener oder alter Eintrag Dateien einer anderen n8n-Fassung ein (lib/n8n_patches.sh).
-    $mounts = @(foreach ($m in [regex]::Matches($Cy, '(?m)^\s+source:\s*n8n_patches\s*\r?\n((?:[ \t]+(?!-\s)\S[^\n]*\n?){1,6})')) {
-        @{ Target = [regex]::Match($m.Groups[1].Value, '(?m)^\s+target:\s*(\S+)').Groups[1].Value; Sub = [regex]::Match($m.Groups[1].Value, '(?m)^\s+subpath:\s*(\S+)').Groups[1].Value } })
-    foreach ($mt in $mounts) {
-        $mid = $mt.Sub -replace '@.*$', ''
-        if (@($Patches | ForEach-Object { $_.Id }) -notcontains $mid) { $iss.Add("Patch-Mount '$($mt.Sub)' ohne Korrektur in lib/n8n_patches.sh -- Mount streichen.") }
-        elseif ($mt.Sub -ne "$mid@$($Pin.N8N_VERSION)") { $iss.Add("Patch-Mount '$($mt.Sub)': subpath muss '$mid@$($Pin.N8N_VERSION)' lauten (Ordner aus dem Image der gepinnten n8n-Fassung).") } }
-    foreach ($p in $Patches) {
-        $tail = (($p.Path -split 'node_modules/')[-1]) -replace '/[^/]+$', ''   # Verzeichnis der Datei (Mount = Verzeichnis)
-        $mm = @($mounts | Where-Object { ($_.Sub -replace '@.*$', '') -eq $p.Id })
-        if ($mm.Count -ne 1) { $iss.Add("n8n-Korrektur '$($p.Id)' hat $($mm.Count) Patch-Mount(s) (subpath $($p.Id)@$($Pin.N8N_VERSION), erwartet genau 1).") }
-        elseif (-not $mm[0].Target.EndsWith("/$tail")) { $iss.Add("Patch-Mount '$($p.Id)' zielt auf '$($mm[0].Target)', passt nicht zu '$tail' (lib/n8n_patches.sh).") }
-    }
     return , $iss
 }
 . (Join-Path $RepoRoot 'scripts\lib\release_images.ps1')
@@ -2485,7 +1958,7 @@ $composePath = Join-Path $provDir 'compose\compose.yml'
 $masterDf    = Join-Path $provDir 'compose\master.Dockerfile'
 $provTxt = [System.IO.File]::ReadAllText((Join-Path $provDir 'provision.sh'), $Utf8NoBom)
 $cPin = @{}
-foreach ($k in 'N8N_VERSION', 'PG_VERSION', 'NODE_MAJOR') {
+foreach ($k in 'PG_VERSION', 'NODE_MAJOR') {
     $m = [regex]::Match($provTxt, "(?m)^$k=`"\`$\{${k}:-([^}]+)\}`"")
     if ($m.Success) { $cPin[$k] = $m.Groups[1].Value } else { $errors.Add("COMPOSE-PINS: $k-Pin in provision.sh nicht lesbar -- Check 33 ist defekt.") }
 }
@@ -2554,11 +2027,9 @@ foreach ($sa in @(
     $got = Get-SetupPin $sa.t
     if ($got -ne $sa.want) { $errors.Add("COMPOSE-PINS SELBST-ASSERT 'setup.sh $($sa.n)': erwartet '$($sa.want)', gefunden '$got' -- Check 33 ist defekt.") }
 }
-$cPatches = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path $provDir 'lib\n8n_patches.sh'), $Utf8NoBom), '(?m)^\s+"([a-z0-9-]+)\|([^|]+)\|') |
-    ForEach-Object { @{ Id = $_.Groups[1].Value; Path = $_.Groups[2].Value } })
 if (-not (Test-Path $composePath)) { $errors.Add("COMPOSE-PINS: provisioning/compose/compose.yml fehlt.") }
-elseif ($cPin.Count -eq 3) {
-    foreach ($m in (Get-ComposePinIssues ([System.IO.File]::ReadAllText($composePath, $Utf8NoBom)) $cPin $cState $cPatches)) { $errors.Add("COMPOSE-PINS: $m") }
+elseif ($cPin.Count -eq 2) {
+    foreach ($m in (Get-ComposePinIssues ([System.IO.File]::ReadAllText($composePath, $Utf8NoBom)) $cPin $cState)) { $errors.Add("COMPOSE-PINS: $m") }
 }
 # Abgeleitete Volumes (von Compose verwaltet, nicht external) = LA_DERIVED_VOLUMES: sonst liesse der Deinstaller ein neues
 # Volume stehen, und `--delete-data` fiele spaeter ueber den Rest.
@@ -2582,30 +2053,25 @@ if (Test-Path $masterDf) {
         if ($img -match '^node:(\d+)' -and $cPin.NODE_MAJOR -and $Matches[1] -ne $cPin.NODE_MAJOR) { $errors.Add("COMPOSE-PINS: master.Dockerfile Node $($Matches[1]) != NODE_MAJOR=$($cPin.NODE_MAJOR).") }
     }
 }
-$saPin = @{ N8N_VERSION = '2.45.7'; PG_VERSION = '17'; NODE_MAJOR = '24' }
+$saPin = @{ PG_VERSION = '17'; NODE_MAJOR = '24' }
 $saD = '@sha256:' + ('a' * 64)
-$saValid = "x-images:`n  busybox: &img_busybox busybox:1$saD`n  postgres: &img_postgres postgres:17$saD`n  n8n: &img_n8n n8nio/n8n:2.45.7$saD`n  node: &img_node node:24-alpine$saD`n  master: &img_master $MasterPinNeutral`n" +
+$saValid = "x-images:`n  busybox: &img_busybox busybox:1$saD`n  postgres: &img_postgres postgres:17$saD`n  node: &img_node node:24-alpine$saD`n  caddy: &img_caddy caddy:2$saD`n  master: &img_master $MasterPinNeutral`n" +
         "services:`n" + ((@('sa', 'sb', 'sc', 'sd', 'se') | ForEach-Object { "  ${_}:`n    image: *img_busybox`n    container_name: `${LA_PROJECT:-lifeagents}-$_`n    labels: *labels`n    mem_limit: 8m`n" }) -join '') +
         "  master:`n    image: *img_master`n    container_name: `${LA_PROJECT:-lifeagents}-master`n    labels: *labels`n    mem_limit: 8m`n    environment:`n      LA_MASTER_IMAGE: *img_master`n" +
-        "  n8n:`n    image: *img_n8n`n    container_name: `${LA_PROJECT:-lifeagents}-n8n`n    labels: *labels`n    mem_limit: 1g`n    volumes:`n      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/p`n        read_only: true`n        volume:`n          subpath: fix-a@2.45.7`n" +
+        "  kern:`n    image: *img_node`n    container_name: `${LA_PROJECT:-lifeagents}-kern`n    labels: *labels`n    mem_limit: 1g`n    volumes:`n      - type: volume`n        source: kern_code`n        target: /app`n" +
         "volumes:`n  pgdata:`n    external: true`n    name: `${LA_PROJECT:-lifeagents}_pgdata`n"
-$saP = @(@{ Id = 'fix-a'; Path = 'pkg/node_modules/@n8n/p/f.js' })
 foreach ($sa in @(
     @{ n = 'gueltig';          t = $saValid;                                              want = 0 },
     @{ n = 'ohne Digest';      t = $saValid -replace 'busybox:1@sha256:a+', 'busybox:1';  want = 1 },
-    @{ n = 'n8n-Pin';          t = $saValid -replace 'n8n:2\.45\.7', 'n8n:2.44.4';        want = 1 },
+    @{ n = 'Postgres-Pin';     t = $saValid -replace 'postgres:17', 'postgres:16';        want = 1 },
     @{ n = 'ohne mem_limit';   t = $saValid -replace '    mem_limit: 1g\n', '';           want = 1 },
     @{ n = 'Bind-Mount';       t = $saValid -replace '      - type: volume', "      - /srv/x:/y`n      - type: volume"; want = 1 },
     @{ n = 'Volume-Liste';     t = $saValid -replace 'pgdata', 'pgdatax';                 want = 1 },
-    @{ n = 'Patch-Mount fehlt'; t = $saValid -replace 'subpath: fix-a', 'subpath: fix-b';  want = 2 },   # fix-a ohne Mount + fix-b ohne Korrektur
-    @{ n = 'Patch-Mount ohne Version'; t = $saValid -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a'; want = 1 },
-    @{ n = 'Patch-Mount alte Version'; t = $saValid -replace 'subpath: fix-a@2\.45\.7', 'subpath: fix-a@2.44.4'; want = 1 },
-    @{ n = 'Patch-Mount ohne Korrektur'; t = $saValid -replace '(subpath: fix-a@2\.45\.7\n)', "`$1      - type: volume`n        source: n8n_patches`n        target: /x/node_modules/@n8n/q`n        read_only: true`n        volume:`n          subpath: fix-z@2.45.7`n"; want = 1 },
     @{ n = 'master-Pin gesetzt'; t = $saValid.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master' + $saD + '}'); want = 0 },
     @{ n = 'master-Pin mit Tag'; t = $saValid.Replace($MasterPinNeutral, '${LA_MASTER_IMAGE:-ghcr.io/o/r/master:v1}'); want = 1 },
     @{ n = 'master ohne Anker'; t = $saValid.Replace('      LA_MASTER_IMAGE: *img_master', '      LA_MASTER_IMAGE: x'); want = 1 })) {
-    $got = (Get-ComposePinIssues $sa.t $saPin @('pgdata') $saP).Count
-    if ($got -ne $sa.want) { $errors.Add("COMPOSE-PINS SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got ($((Get-ComposePinIssues $sa.t $saPin @('pgdata') $saP) -join '; ')) -- Check 33 ist defekt.") }
+    $got = (Get-ComposePinIssues $sa.t $saPin @('pgdata')).Count
+    if ($got -ne $sa.want) { $errors.Add("COMPOSE-PINS SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got ($((Get-ComposePinIssues $sa.t $saPin @('pgdata')) -join '; ')) -- Check 33 ist defekt.") }
 }
 
 # ---------------------------------------------------------------
@@ -2625,7 +2091,7 @@ function Get-EdgePathIssues([hashtable]$Files) {
     if ($null -eq $common -or $null -eq $tpl -or $null -eq $cy) { $iss.Add('common.sh, Caddyfile.tpl oder compose.yml fehlt.'); return , $iss }
     $def = @([regex]::Matches($common, "(?m)^LA_PUBLIC_PATHS='([^']+)'\s*$"))
     if ($def.Count -ne 1) { $iss.Add("lib/common.sh: $($def.Count) Zeilen LA_PUBLIC_PATHS='...' (erwartet 1).") }
-    elseif ($def[0].Groups[1].Value -notmatch '(^| )/webhook-waiting/\*( |$)') { $iss.Add("LA_PUBLIC_PATHS ohne /webhook-waiting/* (Pflicht fuer die Bestaetigungs-Knoepfe).") }
+    elseif ($def[0].Groups[1].Value -notmatch '(^| )/webhook-waiting/\*( |$)') { $iss.Add("LA_PUBLIC_PATHS ohne /webhook-waiting/* (docs/reference/provisioning.md, Release-Ingress).") }
     if ([regex]::Matches($tpl, '(?m)^\s*@lifeagents\s+path\s+@@PUBLIC_PATHS@@\s*$').Count -ne 1) { $iss.Add("templates/Caddyfile.tpl: Matcher muss genau '@lifeagents path @@PUBLIC_PATHS@@' sein.") }
     foreach ($k in $Files.Keys) {
         $lines = @($Files[$k] -split "`n" | Where-Object { $_ -like '*/webhook/`**' -and $_ -like '*/webhook-waiting/`**' -and $_ -notmatch "^LA_PUBLIC_PATHS='" })
@@ -2713,84 +2179,6 @@ foreach ($sa in @(
 }
 
 # ---------------------------------------------------------------
-# (36) WERKZEUG BRAUCHT TESTFALL (Regel "Neues Tool => Golden-Case", CLAUDE.md Testing): jedes Schreib-Werkzeug
-#      agent.<pkg>.tool_* (Nicht-Core) wird von mindestens einem Fall in tests/agent/<pkg|cross|core>/*_cases.json
-#      per expected_tool erwartet. Schreib-Werkzeug (maschinenlesbar, keine Namensliste) = Workflow, der im
-#      approval_matrix-Block des Manifests steht (HITL-Karte) ODER eine fn aufruft, deren R__-Kopf-Tag "WRITE"
-#      traegt (Karte-lose Writes: Fortschritts-Flag, Staging). Fail-closed mit Ausnahmeliste (Ratchet)
-#      scripts/build/tool_case_allowlist.json: ein Werkzeug ohne Fall und ohne Eintrag = Fehler; ein Eintrag,
-#      dessen Werkzeug einen Fall hat / kein Schreib-Werkzeug / nicht existiert = ebenfalls Fehler (Liste schrumpft nur).
-#      Selbst-Asserts. Dateien = provides.tools prueft layout_lint L9.
-# ---------------------------------------------------------------
-function Get-ToolCaseIssues([string[]]$WriteTools, [string[]]$Covered, [string[]]$Allow, [string[]]$AllTools) {
-    $iss = New-Object System.Collections.Generic.List[string]
-    foreach ($t in $WriteTools) {
-        if (($Covered -notcontains $t) -and ($Allow -notcontains $t)) {
-            $iss.Add("Schreib-Werkzeug '$t' hat keinen Fall (expected_tool in tests/agent/<pkg>/*_cases.json) und steht nicht in der Ausnahmeliste -- Fall bauen (neue Eintraege in die Liste sind verboten, sie darf nur schrumpfen).")
-        }
-    }
-    foreach ($a in $Allow) {
-        if ($AllTools -notcontains $a)         { $iss.Add("Ausnahmeliste: '$a' ist kein Werkzeug (mehr) -- Eintrag streichen.") }
-        elseif ($WriteTools -notcontains $a)   { $iss.Add("Ausnahmeliste: '$a' ist kein Schreib-Werkzeug -- Eintrag streichen.") }
-        elseif ($Covered -contains $a)         { $iss.Add("Ausnahmeliste: '$a' hat inzwischen einen Fall -- Eintrag streichen (Ratchet).") }
-    }
-    return , $iss
-}
-
-# fn-Kopf-Tags: "-- <schema>.fn_x (TAG ...)" in den ersten Zeilen jeder R__fn_*.sql
-$fnWrite = @{}
-foreach ($sf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__fn_*.sql'))) {
-    $head = (([System.IO.File]::ReadAllLines($sf.FullName, $Utf8NoBom) | Select-Object -First 6) -join "`n")
-    $hm = [regex]::Match($head, '(?m)^--\s+(?:[a-z_]+\.)?(fn_[a-z0-9_]+)\s*\(([^\r\n]*)')
-    if ($hm.Success) { $fnWrite[$hm.Groups[1].Value] = ($hm.Groups[2].Value -match '(?i)write') }
-}
-$allToolsT = @(); $writeToolsT = @()
-foreach ($pd in (Get-ChildItem $pkgDir -Directory | Where-Object { $_.Name -ne 'core' })) {
-    $pk = $pd.Name
-    $mfT = [System.IO.File]::ReadAllText((Join-Path $pd.FullName 'manifest.json'), $Utf8NoBom) | ConvertFrom-Json
-    $matrixT = if ($mfT.PSObject.Properties['approval_matrix'] -and $mfT.approval_matrix) { @($mfT.approval_matrix.PSObject.Properties.Name) } else { @() }
-    foreach ($wf in (Get-ChildItem (Join-Path $pd.FullName 'workflows\*.json') -ErrorAction SilentlyContinue)) {
-        $raw = [System.IO.File]::ReadAllText($wf.FullName, $Utf8NoBom)
-        $wn = [string](($raw | ConvertFrom-Json).name)
-        $wm = [regex]::Match($wn, "^agent\.$pk\.(tool_[a-z0-9_]+)$")
-        if (-not $wm.Success) { continue }
-        $tn = "$pk.$($wm.Groups[1].Value)"
-        $allToolsT += $tn
-        $isWrite = ($matrixT -contains $wn)
-        if (-not $isWrite) {
-            foreach ($fm in [regex]::Matches($raw, 'fn_[a-z0-9_]+')) { if ($fnWrite[$fm.Value]) { $isWrite = $true; break } }
-        }
-        if ($isWrite) { $writeToolsT += $tn }
-    }
-}
-$coveredT = @()
-. (Join-Path $RepoRoot 'scripts\build\lib\agent_cases.ps1')
-foreach ($cf in (Get-AgentCaseFile $RepoRoot)) {
-    $cdir = ($cf.Rel -split '/')[2]
-    foreach ($c in $cf.Cases) {
-        if (-not $c.PSObject.Properties['expected_tool']) { continue }
-        foreach ($et in @($c.expected_tool)) {
-            if (-not $et) { continue }
-            if ($cdir -in @('cross', 'core')) { foreach ($pd in (Get-ChildItem $pkgDir -Directory)) { $coveredT += "$($pd.Name).$et" } }
-            else { $coveredT += "$cdir.$et" }
-        }
-    }
-}
-$allowT = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\build\tool_case_allowlist.json'), $Utf8NoBom) | ConvertFrom-Json
-$allowList = @($allowT.allow | ForEach-Object { [string]$_.tool })
-foreach ($i in (Get-ToolCaseIssues ($writeToolsT | Sort-Object -Unique) ($coveredT | Sort-Object -Unique) $allowList ($allToolsT | Sort-Object -Unique))) { $errors.Add("TOOL-TESTFALL: $i") }
-foreach ($sa in @(
-    @{ n = 'alles gedeckt';      w = @('p.tool_a'); c = @('p.tool_a'); a = @();            all = @('p.tool_a'); want = 0 },
-    @{ n = 'ohne Fall';          w = @('p.tool_a'); c = @();           a = @();            all = @('p.tool_a'); want = 1 },
-    @{ n = 'Ausnahme gilt';      w = @('p.tool_a'); c = @();           a = @('p.tool_a');  all = @('p.tool_a'); want = 0 },
-    @{ n = 'Ausnahme ueberfl.';  w = @('p.tool_a'); c = @('p.tool_a'); a = @('p.tool_a');  all = @('p.tool_a'); want = 1 },
-    @{ n = 'Ausnahme Lesetool';  w = @();           c = @();           a = @('p.tool_r');  all = @('p.tool_r'); want = 1 },
-    @{ n = 'Ausnahme verwaist';  w = @();           c = @();           a = @('p.tool_x');  all = @();           want = 1 })) {
-    $got = (Get-ToolCaseIssues $sa.w $sa.c $sa.a $sa.all).Count
-    if ($got -ne $sa.want) { $errors.Add("TOOL-TESTFALL SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 36 ist defekt.") }
-}
-
-# ---------------------------------------------------------------
 # (37) APP-BEFEHLE EXISTIEREN: jeder `lifeagents <verb> [<unterbefehl>]`, den die Start-App im Master-Container aufruft
 #      (provisioning/desktop/**/*.rs, Form "lifeagents", "verb", "sub"), existiert im CLI-Dispatcher: das Verb als case-Arm
 #      in provisioning/templates/lifeagents.tpl, der Unterbefehl als case-Arm in der lib, die dieser Arm sourct
@@ -2852,75 +2240,6 @@ foreach ($sa in @(
 }
 
 # ---------------------------------------------------------------
-# (38) WERKZEUG-EINGABEN STIMMEN: traegt die Description eines Agent-Werkzeugs (toolWorkflow-Knoten in
-#      packages/*/workflows/*.json, alle Pakete) eine Zeile "Input: ..." / "Inputs: ...", nennt sie genau die $fromAI-Felder
-#      des Werkzeugs. Sonst ruft das Modell mit Feldern, die es nicht gibt (tool_delete_holding nannte holding_id statt
-#      depot_name + position), oder kennt ein Feld nicht, das der Knoten verlangt. Zeilenende = erster Punkt ausserhalb von
-#      Klammern; Klammer-Text zaehlt nicht; "optional x" / "and y" sind Felder. Gebaut wird aus den Build-Defs, geprueft
-#      wird das Gebaute. Selbst-Asserts.
-# ---------------------------------------------------------------
-function Get-InputLineFields([string]$Desc) {
-    $m = [regex]::Match($Desc, '(?<![A-Za-z])Inputs?:\s*')
-    if (-not $m.Success) { return $null }
-    $s = $Desc.Substring($m.Index + $m.Length)
-    $depth = 0; $seg = ''; $segs = New-Object System.Collections.Generic.List[string]; $done = $false
-    for ($i = 0; $i -lt $s.Length -and -not $done; $i++) {
-        $ch = $s[$i]
-        if ($ch -eq '(') { $depth++; continue }
-        if ($ch -eq ')') { if ($depth -gt 0) { $depth-- }; continue }
-        if ($depth -gt 0) { continue }
-        if ($ch -eq '.' -and ($i + 1 -ge $s.Length -or $s[$i + 1] -match '\s')) { $done = $true; continue }
-        if ($ch -eq ',' -or $ch -eq ';') { $segs.Add($seg); $seg = ''; continue }
-        $seg += $ch
-    }
-    $segs.Add($seg)
-    $out = New-Object System.Collections.Generic.List[string]
-    foreach ($sg in $segs) {
-        foreach ($part in ($sg -split '\s+and\s+')) {
-            $t = ($part.Trim() -replace '^(?i)(and|optional)\s+', '')
-            $mm = [regex]::Match($t, '^[a-z][a-z0-9_]*')
-            if ($mm.Success) { $out.Add($mm.Value) }
-        }
-    }
-    return , $out
-}
-function Get-ToolInputIssues([string]$Desc, [string[]]$AiFields, [string]$Name) {
-    $iss = New-Object System.Collections.Generic.List[string]
-    $listed = Get-InputLineFields $Desc
-    if ($null -eq $listed) { return , $iss }
-    $a = @($listed | Sort-Object -Unique); $b = @($AiFields | Sort-Object -Unique)
-    $miss = @($a | Where-Object { $b -notcontains $_ }); $extra = @($b | Where-Object { $a -notcontains $_ })
-    if ($miss.Count -or $extra.Count) {
-        $iss.Add("$Name : die Input-Zeile der Description nennt [$($a -join ', ')], die `$fromAI-Felder sind [$($b -join ', ')]" +
-            $(if ($miss.Count) { " -- nur in der Description: $($miss -join ', ')" } else { '' }) +
-            $(if ($extra.Count) { " -- nur als `$fromAI: $($extra -join ', ')" } else { '' }) + '.')
-    }
-    return , $iss
-}
-foreach ($wf in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
-    $wj = [System.IO.File]::ReadAllText($wf.FullName, $Utf8NoBom) | ConvertFrom-Json
-    foreach ($nd in $wj.nodes) {
-        if ($nd.type -ne '@n8n/n8n-nodes-langchain.toolWorkflow') { continue }
-        $ai = @()
-        foreach ($pp in $nd.parameters.workflowInputs.value.PSObject.Properties) {
-            $am = [regex]::Match([string]$pp.Value, '\$fromAI\(''([a-z0-9_]+)''')
-            if ($am.Success) { $ai += $am.Groups[1].Value }
-        }
-        foreach ($i in (Get-ToolInputIssues ([string]$nd.parameters.description) $ai "$($wf.Name) / $($nd.name)")) { $errors.Add("TOOL-EINGABEN: $i") }
-    }
-}
-foreach ($sa in @(
-    @{ n = 'gleich';             d = 'Do x. Input: depot_name, position.';                          f = @('depot_name', 'position'); want = 0 },
-    @{ n = 'falsches Feld';      d = 'Do x. Input: holding_id.';                                    f = @('depot_name', 'position'); want = 1 },
-    @{ n = 'Feld fehlt';         d = 'Do x. Inputs: account_name.';                                 f = @('account_name', 'notes'); want = 1 },
-    @{ n = 'ohne Input-Zeile';   d = 'Do x. Identify it by name.';                                  f = @('a', 'b'); want = 0 },
-    @{ n = 'Klammer-Text';       d = 'Inputs: amount (positive, e.g. 0.82. ok), optional purpose (free text).'; f = @('amount', 'purpose'); want = 0 },
-    @{ n = 'and-Feld';           d = 'Inputs: a; optional b (empty = today) and notes (reason). Only for X.'; f = @('a', 'b', 'notes'); want = 0 })) {
-    $got = (Get-ToolInputIssues $sa.d $sa.f 't').Count
-    if ($got -ne $sa.want) { $errors.Add("TOOL-EINGABEN SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 38 ist defekt.") }
-}
-
-# ---------------------------------------------------------------
 # (39) Telegram nur ueber die Helfer: in provisioning/lib/*.sh und provisioning/*.sh baut nur `tg_api_curl` (common.sh,
 #      Token im Config-Kanal) und `_tg_post` (telegram_cli.sh, ein Wiederholversuch) eine Bot-API-URL
 #      (`.../bot<token>/<methode>` bzw. das Literal api.telegram.org ohne LIFEAGENTS_TELEGRAM_API). Jeder andere Aufruf
@@ -2976,83 +2295,6 @@ foreach ($sa in @(
 $saL = "foo() {`n  curl `"`$u`"/bot`${t}/getMe`n}`n# /bot`${x} im Kommentar`nbar() { echo `"`${LIFEAGENTS_TELEGRAM_API:-https://api.telegram.org}`"; }`nbaz() { curl https://api.telegram.org/x; }"
 $saN = Get-TelegramDirectHits $saL 'a.sh'
 if ($saN.Count -ne 2 -or $saN[0].fn -ne 'foo' -or $saN[1].fn -ne 'baz') { $errors.Add("TELEGRAM-DIREKT SELBST-ASSERT 'Zeilen-Erkennung': erwartet foo+baz, gefunden $($saN.Count) -- Check 39 ist defekt.") }
-
-# ---------------------------------------------------------------
-# (40) Lese-Knoten ohne Zeile: ein Postgres-Knoten eines Werkzeug-Workflows, der per FROM/WHERE einen Datensatz sucht (keine
-#      Aggregation der aeussersten Abfrage, die immer eine Zeile liefert), braucht alwaysOutputData (New-RequiredRowGate setzt
-#      es). Ohne liefert n8n bei 0 Treffern kein Item, der Lauf endet still ("did not return a response") statt mit {ok:false}. Bestehende Knoten
-#      stehen in scripts/build/read_gate_allowlist.json (Ratchet: Liste schrumpft nur, ein Eintrag ohne Treffer ist ein
-#      Fehler). Selbst-Asserts mit erfundenen Workflows.
-# ---------------------------------------------------------------
-$rgAggRx = '(?i)\b(count|jsonb_agg|json_agg|bool_or|bool_and|array_agg|string_agg|sum|max|min)\s*'
-# Garantiert die aeusserste Abfrage eine Zeile? Unterabfragen zaehlen nicht (ihr Aggregat sagt nichts ueber die Zeilen
-# aussen), gruppierte und Fenster-Aggregate liefern bei 0 Treffern nichts. Funktions-Klammern werden zu {}.
-function Test-OuterAlwaysRow([string]$Q) {
-    $s = [regex]::Replace($Q, "(?s)\{\{.*?\}\}|'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", ' ')
-    $paren = [regex]'\(([^()]*)\)'
-    while ($paren.IsMatch($s)) {
-        $s = $paren.Replace($s, [System.Text.RegularExpressions.MatchEvaluator] { param($m)
-            if ($m.Groups[1].Value -match '(?i)^\s*(SELECT|WITH)\b') { ' _sub_ ' } else { '{' + $m.Groups[1].Value + '}' } })
-    }
-    if ($s -match '(?i)\bGROUP\s+BY\b|\bHAVING\b|\bOVER\b') { return $false }
-    if ($s -match ($rgAggRx + '\{')) { return $true }
-    # FROM in EXTRACT/substring steht innerhalb {} und ist keine Zeilenquelle.
-    while ($s -match '\{[^{}]*\}') { $s = $s -replace '\{[^{}]*\}', ' ' }
-    return $s -notmatch '(?i)(?<!\bDISTINCT\s+)\bFROM\b|\bWHERE\b'
-}
-function Get-ReadGateFindings($Wf) {
-    $res = New-Object System.Collections.Generic.List[object]
-    if ([string]$Wf.name -notmatch '\.tool_') { return , $res }
-    foreach ($n in $Wf.nodes) {
-        if ($n.type -ne 'n8n-nodes-base.postgres') { continue }
-        $q = [string]$n.parameters.query
-        if ($q -notmatch '(?is)\bFROM\s+[a-z_]+\.[a-z_]+\s' -or $q -notmatch '(?i)\bWHERE\b') { continue }
-        if ($q -match ($rgAggRx + '\(') -and (Test-OuterAlwaysRow $q)) { continue }
-        if (-not $n.alwaysOutputData) { $res.Add(@{ workflow = [string]$Wf.name; node = [string]$n.name }) }
-    }
-    return , $res
-}
-function Get-ReadGateIssues($Findings, $Allow) {
-    $iss = New-Object System.Collections.Generic.List[string]
-    $used = @{}
-    foreach ($h in $Findings) {
-        $k = "$($h.workflow)::$($h.node)"
-        if (@($Allow | Where-Object { "$($_.workflow)::$($_.node)" -eq $k }).Count) { $used[$k] = $true }
-        else { $iss.Add("$($h.workflow): Lese-Knoten '$($h.node)' sucht per WHERE ohne alwaysOutputData -- 0 Treffer beenden den Lauf still; New-RequiredRowGate verwenden (neue Eintraege in die Ausnahmeliste sind verboten).") }
-    }
-    foreach ($a in $Allow) { if (-not $used["$($a.workflow)::$($a.node)"]) { $iss.Add("Ausnahmeliste: '$($a.workflow)::$($a.node)' hat keinen Treffer mehr -- Eintrag streichen (Ratchet).") } }
-    return , $iss
-}
-$rgFindings = New-Object System.Collections.Generic.List[object]
-foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json'))) {
-    $wfObj = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json
-    $found = Get-ReadGateFindings $wfObj
-    foreach ($h in $found) { $rgFindings.Add($h) }
-}
-$rgAllow = @(([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\build\read_gate_allowlist.json'), $Utf8NoBom) | ConvertFrom-Json).allow)
-foreach ($i in (Get-ReadGateIssues $rgFindings $rgAllow)) { $errors.Add("LESE-KNOTEN: $i") }
-function New-SaWf([string]$Q, $Aoo) {
-    $nd = @{ type = 'n8n-nodes-base.postgres'; name = 'Read x'; parameters = @{ query = $Q } }
-    if ($Aoo) { $nd['alwaysOutputData'] = $true }
-    return [pscustomobject]@{ name = 'agent.x.tool_y'; nodes = @([pscustomobject]$nd) }
-}
-$saQ = '=SELECT a FROM s.t WHERE id = 1;'
-$saAl = @([pscustomobject]@{ workflow = 'agent.x.tool_y'; node = 'Read x' })
-foreach ($sa in @(
-    @{ n = 'ohne Gate';        w = (New-SaWf $saQ $false);                                        a = @();    want = 1 },
-    @{ n = 'mit Gate';         w = (New-SaWf $saQ $true);                                         a = @();    want = 0 },
-    @{ n = 'Aggregation';      w = (New-SaWf '=SELECT count(*) FROM s.t WHERE id = 1;' $false);   a = @();    want = 0 },
-    @{ n = 'Aggregat nur in Unterabfrage'; w = (New-SaWf '=SELECT t.a, (SELECT count(*) FROM s.u WHERE u.t_id = t.id) AS n FROM s.t t WHERE t.id = 1;' $false); a = @(); want = 1 },
-    @{ n = 'Aggregat in Funktion'; w = (New-SaWf '=SELECT coalesce(sum(a), 0) FROM s.t WHERE id = 1;' $false); a = @(); want = 0 },
-    @{ n = 'nur Unterabfragen';    w = (New-SaWf '=SELECT (SELECT count(*) FROM s.t WHERE id = 1) AS n, extract(epoch FROM now()) AS e;' $false); a = @(); want = 0 },
-    @{ n = 'gruppiert';            w = (New-SaWf '=SELECT a, count(*) FROM s.t WHERE id = 1 GROUP BY a;' $false); a = @(); want = 1 },
-    @{ n = 'Fensterfunktion';      w = (New-SaWf '=SELECT a, count(*) OVER () FROM s.t WHERE id = 1;' $false); a = @(); want = 1 },
-    @{ n = 'ohne WHERE';       w = (New-SaWf '=SELECT a FROM s.t;' $false);                       a = @();    want = 0 },
-    @{ n = 'Ausnahme gilt';    w = (New-SaWf $saQ $false);                                        a = $saAl;  want = 0 },
-    @{ n = 'Ausnahme stale';   w = (New-SaWf $saQ $true);                                         a = $saAl;  want = 1 })) {
-    $got = (Get-ReadGateIssues (Get-ReadGateFindings $sa.w) $sa.a).Count
-    if ($got -ne $sa.want) { $errors.Add("LESE-KNOTEN SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 40 ist defekt.") }
-}
 
 # ---------------------------------------------------------------
 # (41) Pruef-fn ohne Registry: eine Paket-fn <pkg>.fn_validate_<x>(p_facts jsonb) prueft Fakten nur, wenn ein
@@ -3244,7 +2486,7 @@ foreach ($sc in @(
 # Report
 # ---------------------------------------------------------------
 Write-Host ""
-Write-Host "Contract-Lint (fn-SQL <-> Tool-Payload <-> Agent-Inputs, statisch)"
+Write-Host "Contract-Lint (Manifeste <-> fn-SQL <-> Dienst kern <-> Installer, statisch)"
 Write-Host ("-" * 60)
 foreach ($e in ($errors | Sort-Object -Unique)) { Write-Host "  [FAIL] $e" -ForegroundColor Red }
 if ($Verbose -or $errors.Count -eq 0) {

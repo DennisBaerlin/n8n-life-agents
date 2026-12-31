@@ -5,10 +5,8 @@
 --   (1) es gibt Modell-Eintraege, und jeder zeigt auf ein Modell mit befuellter n8n_model_id
 --   (2) jeder Wert hat dieselbe Modell-Art (mode) wie sein Standard (core.fn_model_value_eligible) — bewusst
 --       nicht "nur Chat", damit kuenftige Embedding-Eintraege moeglich bleiben
---   (3) die Chat-Modelle tragen lueckenlos selector_index 1..n (der Selector-Build verdrahtet Eingang
---       selector_index-1 bei numberInputs = n; eine Luecke ergaebe eine ungueltige Verbindung)
--- Existenz erzwingt der Fremdschluessel (core:V024); n8n-Selector-Aktivierung ist nur per LLM-Call pruefbar
--- -> implizit durch Tier-2 (n8n_test).
+--   (3) die Chat-Modelle tragen lueckenlos selector_index 1..n
+-- Existenz erzwingt der Fremdschluessel (core:V024).
 BEGIN;
 DO $$
 DECLARE

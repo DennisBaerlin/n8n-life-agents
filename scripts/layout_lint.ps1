@@ -11,11 +11,9 @@
 # die Extraktion/Praedikat-Logik still, wird das Lint hart rot statt leise gruen):
 #   L1 Top-Level-Allowlist: jeder getrackte Root-Eintrag (Dir bzw. Datei) steht in der In-Skript-Allowlist
 #      -> re-committetes db/ o.ae. failt hart.
-#   L2 Paket-Contract: je packages/<pkg>/ sind manifest.json + CLAUDE.md + build/ + workflows/ Pflicht
-#      (command_lint/config_test ueberspringen manifest-lose Pakete sonst still); im Dienst kern (Manifest "runtime": "kern")
-#      kern/ statt build/ + workflows/, bei core dazu genau die Ablaeufe aus doubleForm (Ausnahmeliste), jeder als Def und als JSON;
-#      Subdirs subset {db,build,contexts,seed,workflows,onboarding,locales,kern} (kern = Agenten, Werkzeuge und Zeitplaene fuer den
-#      Dienst provisioning/kern; Paket-Code wie build/); direkt unter dem Paket nur
+#   L2 Paket-Contract: je packages/<pkg>/ sind manifest.json + CLAUDE.md + kern/ Pflicht (command_lint/config_test ueberspringen
+#      manifest-lose Pakete sonst still); Subdirs subset {db,build,contexts,seed,onboarding,locales,kern} (kern = Agenten,
+#      Werkzeuge und Zeitplaene fuer den Dienst provisioning/kern), kein build/workflows/; direkt unter dem Paket nur
 #      manifest.json/CLAUDE.md; direkt unter packages/ nur CLAUDE.md.
 #   L3 Tests-Contract: alles unter tests/ matcht tests/(db|agent)/(<pkg>|cross)/... | util/ | fixtures/ | wizard/ | backup/ | install/ |
 #      mock_*/ | CLAUDE.md. Die <pkg>-Alternation kommt zur Laufzeit aus L2 (keine Namensliste).
@@ -44,11 +42,8 @@
 #      der Quelle): typische Folgen von UTF-8, das als Windows-1252/Latin-1 gelesen und wieder gespeichert wurde -- Ã vor einem
 #      Zeichen aus 0x80-0xBF bzw. dessen 1252-Abbild (ü -> Ã+¼), â€ + Folgezeichen, Â vor 0xA0-0xBF. Die Muster stehen als
 #      \u-Escapes im Regex, damit diese Datei selbst sauber bleibt. Ausnahme nur mit Grund in $L8Allow (Pfad -> Grund).
-#   L9 Werkzeug-Liste: provides.tools im Manifest und die Dateien packages/<pkg>/build/workflows/tools/*.ps1 nennen dieselben
-#      Werkzeuge. Eines nur im Manifest wird nie gebaut; eines nur als Datei kennen Katalog und Paket-Vertrag nicht.
-#      Im Dienst kern: jedes Werkzeug des Manifests hat packages/<pkg>/kern/tools/<name>.ts. Die Gegenrichtung prueft
-#      provisioning/kern/test/coverage.test.ts, denn Lese-Werkzeuge stehen dort nicht im Manifest.
-#      Ausnahmen mit Grund in $L9Allow ('<pkg>|manifest|<name>' bzw. '<pkg>|file|<name>'); ein Eintrag ohne Anlass ist ein Fehler.
+#   L9 Werkzeug-Liste: jedes Werkzeug aus provides.tools im Manifest hat packages/<pkg>/kern/tools/<name>.ts. Die Gegenrichtung
+#      prueft provisioning/kern/test/coverage.test.ts, denn Lese-Werkzeuge stehen nicht im Manifest.
 #
 # Erweitern der L1/L2/L3-Allowlists oder des L4-Ban-Sets = bewusster reviewter Edit der In-Skript-Arrays
 # (+ Begruendung), nie ad-hoc -> docs/reference/packages.md *Struktur-Invariante*.
@@ -81,9 +76,8 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 $L1Dirs  = @('.claude', '.github', 'config', 'docs', 'packages', 'provisioning', 'scripts', 'tests')
 $L1Files = @('.editorconfig', '.env.example', '.gitattributes', '.gitignore', '.pre-commit-config.yaml', '.worktreeinclude',
              'AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', 'LICENSE', 'README.md', 'SECURITY.md', 'setup.cmd')
-$L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'workflows', 'onboarding', 'locales', 'kern')
-$L2Required    = @('manifest.json', 'CLAUDE.md', 'build', 'workflows')   # je Paket Pflicht
-$L2KernRequired = @('manifest.json', 'CLAUDE.md', 'kern')                # dasselbe fuer ein Paket im Dienst kern
+$L2Subdirs     = @('db', 'build', 'contexts', 'seed', 'onboarding', 'locales', 'kern')
+$L2Required    = @('manifest.json', 'CLAUDE.md', 'kern')                 # je Paket Pflicht
 $L2DirectFiles = @('manifest.json', 'CLAUDE.md')                         # einzige direkt-im-Paket erlaubten Dateien
 $L6Generated   = @('VERSION')   # Release-Zeit-Artefakt, nicht getrackt (provision.sh install_cli-Mirror)
 $placeholderRx = '[<>{}\*\$\s]|http|\.\.\.'
@@ -93,13 +87,6 @@ $L8Cp1252 = '\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\
 $L8Rx = [regex]('\u00C3[\u0080-\u00BF' + $L8Cp1252 + ']|\u00E2[\u20AC\u0080][\u0080-\u00BF' + $L8Cp1252 + ']|\u00C2[\u00A0-\u00BF]')
 . (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')   # Ausnahmelisten aus scripts/build/<lint>_allowlist.json
 $L8Allow = Get-LintAllowMap 'layout_lint' 'L8Allow'   # 'pfad' = 'Grund' (z. B. Testdaten fuer genau diesen Fehler)
-$L9Allow = Get-LintAllowMap 'layout_lint' 'L9Allow'
-$DoubleForm = Get-LintAllowNames 'layout_lint' 'doubleForm'   # Ablaeufe von core, die bis zum Ende von n8n bleiben (auch contract_lint 19)
-# L9: Abweichungen eines Pakets als Schluessel '<pkg>|manifest|<name>' (nur im Manifest) bzw. '<pkg>|file|<name>' (nur als Datei).
-function Get-L9Gaps([string]$Pkg, [string[]]$Declared, [string[]]$Defs) {
-    @($Declared | Where-Object { $Defs -cnotcontains $_ } | ForEach-Object { "$Pkg|manifest|$_" }) +
-    @($Defs | Where-Object { $Declared -cnotcontains $_ } | ForEach-Object { "$Pkg|file|$_" })
-}
 $L7PathRx = [regex]'(?:packages/[^/\s<>]+/db|tests/db/[a-z]+|tests/(?:util|fixtures))/[A-Za-z0-9_./-]+\.(?:sql|md|json)'
 
 function Test-L1TopLevel([string]$rel) {
@@ -110,6 +97,7 @@ function Test-L2Path([string]$rel) {
     $parts = $rel -split '/'
     if ($parts.Count -eq 2) { return ($parts[1] -eq 'CLAUDE.md') }                  # packages/<datei>
     if ($parts.Count -eq 3) { return ($script:L2DirectFiles -contains $parts[2]) }  # packages/<pkg>/<datei>
+    if ($rel -like 'packages/*/build/workflows/*') { return $false }                # Bau-Quellen fuer n8n-Ablaeufe: liest niemand
     return ($script:L2Subdirs -contains $parts[2])                                  # packages/<pkg>/<subdir>/...
 }
 function Test-L3Path([string]$rel, $pkgSet) {
@@ -140,7 +128,6 @@ function Test-L4Skip([string]$rel) {
     if ($rel -eq 'docs/fn_catalog.md') { return $true }                              # generiert (gen_fn_catalog)
     if ($rel -match '^docs/site/') { return $true }                                  # Showcase-Site: public/ generiert (build_site.ps1 -Verify), Quellen = Nutzer-Prosa
     if ($rel -match '^packages/[^/]+/seed/capabilities_catalog') { return $true }    # generiert (gen_help_catalog.ps1)
-    if ($rel -match '^packages/[^/]+/workflows/.*\.json$') { return $true }          # generiert (build.ps1)
     if ($rel -eq 'scripts/layout_lint.ps1') { return $true }                         # self (eigenes Regex/Beispiele)
     if ($rel -eq 'scripts/build/retired_paths_allowlist.json') { return $true }      # die Allowlist-Daten selbst
     return $false
@@ -179,7 +166,9 @@ if (Test-L1TopLevel 'evil.md')                 { $st++ }
 # L2
 if (-not (Test-L2Path 'packages/CLAUDE.md'))              { $st++ }
 if (-not (Test-L2Path 'packages/core/manifest.json'))     { $st++ }
-if (-not (Test-L2Path 'packages/core/build/x.ps1'))       { $st++ }
+if (-not (Test-L2Path 'packages/core/build/app/x.js'))    { $st++ }
+if (Test-L2Path 'packages/core/build/workflows/x.ps1')    { $st++ }
+if (Test-L2Path 'packages/core/workflows/x.json')         { $st++ }
 if (-not (Test-L2Path 'packages/core/db/migrations/x.sql')) { $st++ }
 if (Test-L2Path 'packages/core/stray.txt')                { $st++ }   # direkte Fremd-Datei
 if (-not (Test-L2Path 'packages/core/kern/tools/x.ts')) { $st++ }
@@ -234,9 +223,6 @@ if (-not $L8Rx.IsMatch('1' + [char]0xC2 + [char]0xB0 + 'C'))         { $st++ }  
 if ($L8Rx.IsMatch('d' + [char]0xFC + 'rfen, Gr' + [char]0xF6 + [char]0xDF + 'e, 5 ' + [char]0x20AC)) { $st++ }   # echte Umlaute, Euro
 if ($L8Rx.IsMatch('S' + [char]0xC3 + 'O Paulo, ' + [char]0xC2 + '-Taste'))  { $st++ }   # Ã/Â vor normalen Zeichen
 # L9
-if ((@(Get-L9Gaps 'p' @('a', 'b') @('b', 'c')) -join ',') -cne 'p|manifest|a,p|file|c') { $st++ }
-if (@(Get-L9Gaps 'p' @('a') @('a')).Count -ne 0)                                      { $st++ }
-if (@(Get-L9Gaps 'p' @() @()).Count -ne 0)                                            { $st++ }
 if ($st -gt 0) {
     Fail "Selbst-Assert fehlgeschlagen ($st) -- Praedikat-/Extraktions-Logik defekt, Scan abgebrochen."
     Write-Host "layout_lint: $fails Fehler (Selbst-Assert)." -ForegroundColor Red
@@ -306,23 +292,10 @@ foreach ($pkg in $pkgNames) {
     $mfPath = Join-Path $RepoRoot 'packages' $pkg 'manifest.json'
     if (Test-Path -LiteralPath $mfPath) { $manifests[$pkg] = [System.IO.File]::ReadAllText($mfPath, $u8) | ConvertFrom-Json }
 }
-function Test-InKern([string]$Pkg) { return ([string]$script:manifests[$Pkg].runtime -ceq 'kern') }
 $trackedSet = New-Object System.Collections.Generic.HashSet[string]
 foreach ($t in $tracked) { [void]$trackedSet.Add($t) }
 foreach ($pkg in $pkgNames) {
-    $inKern = Test-InKern $pkg
-    if ($inKern) {
-        $stays = @(if ($pkg -ceq 'core') { $DoubleForm })
-        foreach ($form in @(@('workflows', '[A-Za-z0-9]+-(.+)\.json'), @('build/workflows', '([^/]+)\.ps1'))) {
-            $dir = "packages/$pkg/$($form[0])/"
-            $have = @(foreach ($rel in @($tracked -clike "$dir*")) {
-                $name = if ($rel.Substring($dir.Length) -cmatch "^$($form[1])$") { $Matches[1] }
-                if ($stays -ccontains $name) { $name } else { Fail "L2: $rel -- $pkg laeuft im Dienst kern: alte Fassung loeschen (Tombstone in retired_workflows)." }
-            })
-            foreach ($n in @($stays | Where-Object { $have -cnotcontains $_ })) { Fail "L2: $dir fehlt '$n' aus doubleForm (scripts/build/layout_lint_allowlist.json)." }
-        }
-    }
-    foreach ($req in $(if ($inKern) { $L2KernRequired } else { $L2Required })) {
+    foreach ($req in $L2Required) {
         if ($req -eq 'manifest.json' -or $req -eq 'CLAUDE.md') {
             if (-not $trackedSet.Contains("packages/$pkg/$req")) {
                 Fail "L2: packages/$pkg/ fehlt Pflicht-Datei '$req' (Fail-Open-Luecke: manifest-lose Pakete werden von command_lint/config_test still uebersprungen)."
@@ -455,26 +428,13 @@ foreach ($e in $eolLines) {
 }
 
 # =====================================================================================================
-# L9 -- Werkzeug-Liste im Manifest == Defs unter build/workflows/tools/ (im Dienst kern: kern/tools/)
+# L9 -- jedes Werkzeug des Manifests hat seine Datei unter kern/tools/
 # =====================================================================================================
-$l9Seen = @{}
 foreach ($pkg in $pkgNames) {
     if ($null -eq $manifests[$pkg]) { continue }   # fehlendes Manifest meldet L2
-    $declared = @($manifests[$pkg].provides.tools | Where-Object { $_ })
-    $dir, $ext = if (Test-InKern $pkg) { 'kern/tools', 'ts' } else { 'build/workflows/tools', 'ps1' }
-    $defRx = '^packages/' + [regex]::Escape($pkg) + "/$dir/([^/]+)\.$ext`$"
-    $defs = @($tracked | ForEach-Object { if ($_ -match $defRx) { $Matches[1] } })
-    if ($ext -eq 'ts') { $defs = @($defs | Where-Object { $declared -ccontains $_ }) }
-    foreach ($gap in (Get-L9Gaps $pkg $declared $defs)) {
-        $l9Seen[$gap] = $true
-        if ($L9Allow.ContainsKey($gap)) { continue }
-        $name = ($gap -split '\|')[2]
-        if ($gap -like '*|manifest|*') { Fail "L9: packages/$pkg/manifest.json nennt das Werkzeug '$name' in provides.tools, aber $dir/$name.$ext fehlt -- Def anlegen oder Eintrag streichen." }
-        else { Fail "L9: packages/$pkg/build/workflows/tools/$name.ps1 steht nicht in provides.tools des Manifests -- eintragen (Katalog und Paket-Vertrag lesen die Liste) oder Datei entfernen." }
+    foreach ($name in @($manifests[$pkg].provides.tools | Where-Object { $_ })) {
+        if (-not $trackedSet.Contains("packages/$pkg/kern/tools/$name.ts")) { Fail "L9: packages/$pkg/manifest.json nennt das Werkzeug '$name' in provides.tools, aber kern/tools/$name.ts fehlt -- Datei anlegen oder Eintrag streichen." }
     }
-}
-foreach ($k in ($L9Allow.Keys | Sort-Object)) {
-    if (-not $l9Seen.ContainsKey($k)) { Fail "L9: Ausnahme '$k' in L9Allow hat keinen Anlass mehr -- Eintrag entfernen." }
 }
 
 # =====================================================================================================

@@ -1,9 +1,9 @@
-# install_kern.sh — den Dienst kern (provisioning/kern: Agenten, Karten und Zeitpläne ohne n8n) auf diesem Gerät abgleichen.
+# install_kern.sh — den Dienst kern (provisioning/kern: Agenten, Karten, Zeitpläne und Übersicht) auf diesem Gerät abgleichen.
 # Gesourct von provision.sh, doctor.sh, lifeagents.tpl und dem Minuten-Lauf (update_runner.sh). Für andere Dateien: install_kern,
 # install_kern_run, kern_required, _pkg_kern_sync, kern_watch, kern_doctor.
 #
 # Zwei Listen: KERN_CRONS (compose.yml) sagt, was diese Version erlaubt; KERN_CRONS_READY (kern.env, von hier) sagt, was auf diesem Gerät frei
-# ist: Paket installiert und dem Dienst übergeben. Es läuft nur die Schnittmenge. Doppelt läuft nichts, weil n8n steht, bevor der Dienst startet.
+# ist: Paket installiert und dem Dienst übergeben. Es läuft nur die Schnittmenge.
 #
 # Nie fatal, nur install_kern_run kann ein Update abbrechen. Jeder Aufruf steht als `install_kern || …`, das schaltet set -e in allem hier ab:
 # Jeder Schritt prüft seine Rückgabe selbst. Der Aufrufer braucht pipefail (rt_service_env).
@@ -139,25 +139,19 @@ _kern_env_take() {
   local f="$1" n; shift
   for n in "$@"; do _kern_env_add "$n" "$(read_env_value "$f" "$n" || true)"; done
 }
-_kern_gw_env() { printf '%s/gateway.env' "${LLM_GATEWAY_DIR:-/usr/local/lib/lifeagents-llm-gateway}"; }
-# _kern_switch <name> [name in gateway.env] -> der Wert aus der Umgebung, core.env oder gateway.env; leer = nirgends. gateway.env zählt, solange es sie
-#   gibt: Ein Test-Verbund, dessen core.env die Weichen noch nicht kennt, riefe sonst die echte Adresse.
+# _kern_switch <name> -> der Wert aus der Umgebung oder core.env; leer = nirgends.
 _kern_switch() {
   local v="${!1:-}"
   [ -n "$v" ] || v="$(read_env_value "$(lifeagents_env_file core)" "$1" || true)"
-  [ -n "$v" ] || v="$(read_env_value "$(_kern_gw_env)" "${2:-$1}" || true)"
   printf '%s' "$v"
 }
 # kern_switches_keep — Test-Weichen und Warmhalte-Stunden aus der Umgebung dieses Laufs nach core.env (provision.sh): Trennen, Koppeln und der Tick
 #   schreiben kern.env neu und kennen diese Umgebung nicht. Nur Gesetztes und Gültiges; die Meldung zu Falschem macht der Nutzer des Wertes.
-#   Die Weichen auch aus gateway.env, die Stunden dort nicht: Da steht auf jedem Gerät der Standard, in core.env gälte er für immer.
 kern_switches_keep() {
   local n v core; core="$(lifeagents_env_file core)"
-  for n in LIFEAGENTS_LLM_UPSTREAM:LLM_GATEWAY_UPSTREAM LIFEAGENTS_TELEGRAM_API:LLM_GATEWAY_TELEGRAM_API LLM_GATEWAY_KEEPALIVE_HOURS; do
-    case "$n" in
-      *:*) v="$(loopback_url "$(_kern_switch "${n%:*}" "${n#*:}")")" || continue; n="${n%:*}" ;;
-      *) v="${!n:-}"; keepalive_hours_ok "$v" || continue ;;
-    esac
+  for n in LIFEAGENTS_LLM_UPSTREAM LIFEAGENTS_TELEGRAM_API LLM_GATEWAY_KEEPALIVE_HOURS; do
+    v="${!n:-}"
+    case "$n" in LIFEAGENTS_*) v="$(loopback_url "$v")" || continue ;; *) keepalive_hours_ok "$v" || continue ;; esac
     [ "$(read_env_value "$core" "$n" || true)" = "$v" ] || env_upsert "$core" "$n" "$v"
   done
 }
@@ -186,17 +180,15 @@ _kern_env_build() {
     _kern_env_take "$(lifeagents_env_file "$p")" "${p^^}_RW_PASSWORD" "${p^^}_RO_PASSWORD" \
       $(jq -r '(.credentials // {}) | to_entries[] | select(.key != "_comment") | (.value.env // {}) | keys[]' "$KERN_TREE/packages/$p/manifest.json" 2>/dev/null)
   done
-  # Im Zweifel nicht schreiben, sonst riefe ein Test-Verbund die echte Adresse.
-  p="$(_kern_gw_env)"
-  [ ! -e "$p" ] || { [ -f "$p" ] && [ -r "$p" ]; } || { warn "Einstellungen des LLM-Gateways nicht lesbar (${p})."; return 1; }
   v="$(_kern_switch LLM_GATEWAY_KEEPALIVE_HOURS)"
   if [ -n "$v" ] && ! keepalive_hours_ok "$v"; then warn "LLM_GATEWAY_KEEPALIVE_HOURS='$v' ungültig (0-48) — nehme 24."; v=24; fi
   _kern_env_add LLM_GATEWAY_KEEPALIVE_HOURS "${v:-24}"
-  for n in LIFEAGENTS_LLM_UPSTREAM:LLM_GATEWAY_UPSTREAM:KERN_MODEL_URL LIFEAGENTS_TELEGRAM_API:LLM_GATEWAY_TELEGRAM_API:TELEGRAM_API_URL; do
-    p="${n#*:}"; v="$(_kern_switch "${n%%:*}" "${p%:*}")"
+  for n in LIFEAGENTS_LLM_UPSTREAM:KERN_MODEL_URL LIFEAGENTS_TELEGRAM_API:TELEGRAM_API_URL; do
+    v="$(_kern_switch "${n%:*}")"
     [ -n "$v" ] || continue
-    v="$(loopback_url "$v")" || { warn "${n%%:*} ist keine Test-Adresse (http://127.0.0.1:<port>)."; return 1; }
-    _kern_env_add "${p#*:}" "$v"
+    # Nicht schreiben statt weglassen, sonst riefe ein Test-Verbund die echte Adresse.
+    v="$(loopback_url "$v")" || { warn "${n%:*} ist keine Test-Adresse (http://127.0.0.1:<port>)."; return 1; }
+    _kern_env_add "${n#*:}" "$v"
   done
 }
 # _kern_env_put <inhalt> — nach kern.env und zurücklesen; rc 1 = steht nicht so da (volle Platte, fehlende Gruppe).
@@ -250,7 +242,7 @@ install_kern() {
   # Vor dem Schreiben: Nennt kern.env erst das neue Konto, sieht nach einem gescheiterten Stopp niemand mehr, dass der Prozess das alte kennt.
   _kern_let_go || { ! kern_required; return; }
   _kern_env_write || { _kern_skip "$nicht"; return; }
-  # n8n hielte Port 5678, den der App-Eingang braucht; ein Rückweg oder ein halbes Update kann es wieder gestartet haben. Vor dem Stopp des Dienstes:
+  # Der Container n8n einer früheren Version hielte Port 5678, den der App-Eingang braucht. Vor dem Stopp des Dienstes:
   # Geht es nicht, bleibt ein laufender unberührt. Nicht unter einer Version, die n8n noch braucht: Nach einem halben Rückweg laufen deren Programm
   # und VERSION schon wieder, die Befehle kommen noch aus diesem Baum.
   # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt

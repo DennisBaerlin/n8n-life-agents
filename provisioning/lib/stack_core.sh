@@ -30,8 +30,8 @@ SC_VALUE_KEYS="LA_EDGE_PORT LA_WIZARD_PORT LA_PG_SUPERPW LA_TS_HOSTNAME"
 SC_VALUES_FILE=stack.env
 SC_FOREIGN_FILE="$LA_FOREIGN_IMAGES_FILE"
 # Test-Weichen, die `stack install` aus der eigenen Umgebung an provision.sh reicht (nur als Umgebung erlaubt: die
-# Antwort-Datei sperrt sie, release_inputs.sh _ANSWER_DENY_EXACT; die Ziele prueft der Installer selbst, z. B.
-# install_llm_gateway.sh nur 127.0.0.1). Feste Positivliste, alles andere kommt nie durch. Der Kern laeuft als eigener
+# Antwort-Datei sperrt sie, release_inputs.sh _ANSWER_DENY_EXACT; die Ziele prueft der Installer selbst:
+# install_kern.sh, nur 127.0.0.1). Feste Positivliste, alles andere kommt nie durch. Der Kern laeuft als eigener
 # Container: die Aufrufer reichen genau diese Namen per --env NAME an ihn (scripts/lib/test_stack.ps1 liest die Liste hier;
 # provisioning/setup.sh traegt eine Kopie, Gleichheit prueft tests/mock_runtime/setup_cases.sh).
 SC_TEST_SWITCHES="LIFEAGENTS_TELEGRAM_API LIFEAGENTS_LLM_UPSTREAM"
@@ -164,14 +164,13 @@ sc_init() {
   [ -n "$SC_SELF" ] || sc_fail internal "Eigenes Abbild unbekannt: der Kern laeuft nicht unter dem Namen $(rt_core_container)."
   export LA_CORE_SELF_IMAGE="$SC_SELF" LA_MASTER_IMAGE="$SC_SELF" LA_PROJECT
   SC_IMAGES=()
-  LA_N8N_IMAGE=''
-  while read -r svc img; do
+    while read -r svc img; do
     [ -n "$img" ] || continue
     case " ${SC_IMAGES[*]} " in *" $img "*) ;; *) SC_IMAGES+=("$img") ;; esac
-    case "$svc" in anchor) anchor="$img" ;; n8n) LA_N8N_IMAGE="$img" ;; esac
+    [ "$svc" != anchor ] || anchor="$img"
   done <<<"$(_sc_ro rt_stack_images || true)"
   [ -n "$anchor" ] || sc_fail internal "compose.yml nennt kein Abbild fuer anchor."
-  export LA_PROBE_IMAGE="$SC_SELF" LA_N8N_IMAGE
+  export LA_PROBE_IMAGE="$SC_SELF"
 }
 _sc_need_core() {
   [ "${LA_CORE:-}" = 1 ] || sc_fail in_master "stack ${SC_VERB} laeuft nur als eigener Kurzlauf-Container (docker run … stack ${SC_VERB}), nicht im master."
@@ -366,7 +365,7 @@ _sc_ports_json() {
 _sc_present_images() { local i; for i in "${SC_IMAGES[@]}"; do [ "$i" != "$SC_SELF" ] && rt_image_present "$i" && printf '%s\n' "$i"; done; return 0; }
 
 # --- Faehigkeits-Pruefung -----------------------------------------------------------------------------------------------
-# _sc_probe_subpath — Verzeichnis-Unterpfad eines Volumes einhaengen (n8n-Korrekturen, compose.yml): Pruef-Volume mit unserem
+# _sc_probe_subpath — Verzeichnis-Unterpfad eines Volumes einhaengen (compose.yml braucht das nicht mehr, Start-App und setup.sh kennen den Grund noch): Pruef-Volume mit unserem
 #   Label, danach immer entfernt. rc 0 = geht, 1 = geht nicht, 2 = ein fremdes Volume traegt den Namen.
 _sc_probe_subpath() {
   local vol="${LA_PROJECT}_probe" lbl rc=1
@@ -469,20 +468,18 @@ sc_up() {
   sc_ok "$x"
 }
 
-# _sc_start_todo — fuellt SC_TODO mit den vorhandenen Diensten, die nicht laufen oder in einer Neustart-Schleife stecken. SC_N8N=0: n8n und Gateway
-#   sind noch da, die eingespielte Version braucht sie aber nicht (installed_needs_n8n).
+# _sc_start_todo — fuellt SC_TODO mit den vorhandenen Diensten, die nicht laufen oder in einer Neustart-Schleife stecken.
 _sc_start_todo() {
   local svc c
   SC_TODO=()
   while read -r svc c; do
     [ -n "$c" ] || continue
-    case "$SC_N8N $svc" in '0 n8n'|'0 gateway') continue ;; esac
     [ -n "$(rt_container_id "$c" || true)" ] || continue
     rt_container_up "$c" || SC_TODO+=("$svc")
   done <<<"$SC_SERVICES"
 }
 sc_start() {
-  local svc started=() tried=() rc try SC_SERVICES='' SC_N8N=1 SC_TODO=()
+  local svc started=() tried=() rc try SC_SERVICES='' SC_TODO=()
   _sc_need_core
   rt_docker_ok || sc_fail docker_unreachable "Docker antwortet nicht."
   sc_init
@@ -493,7 +490,8 @@ sc_start() {
   sc_values_read; sc_values_export
   SC_SERVICES="$(_sc_ro rt_stack_services)" && [ -n "$SC_SERVICES" ] \
     || sc_fail start_failed "Die Dienste aus compose.yml liessen sich nicht lesen — nichts gestartet."
-  installed_needs_n8n || SC_N8N=0
+  # Haengt ein Update beim Zwischenschritt, ist dieser Kern schon neu, die eingespielte Version braucht n8n aber noch.
+  ! installed_needs_n8n || SC_SERVICES+=$'\n'"gateway ${LA_PROJECT}-gateway"$'\n'"n8n ${LA_PROJECT}-n8n"
   # Nach einem Docker-Neustart (Boot-Einheit, PartOf=docker.service) startet Docker die Container mit Neustart-Regel
   # gleichzeitig selbst; ein Start in diesem Fenster kann scheitern (compose meldet Fehler) oder der Container endet gleich
   # wieder. Darum nach jedem Start kurz warten, neu lesen und bis zu dreimal starten; was danach steht, ist start_failed.
@@ -580,7 +578,7 @@ sc_install() {
 }
 
 sc_uninstall() {
-  local foreign_list='' have_list=0 v rc img n=0 fvol=0 dkept=0 kept=() rmv=() rmi=() imgs=()
+  local foreign_list='' own_list='' have_list=0 v rc img n=0 fvol=0 dkept=0 kept=() rmv=() rmi=() imgs=()
   _sc_kept() { kept+=("$(jq -cn --arg w "$1" --arg r "$2" '{what:$w,reason:$r}')"); }
   _sc_need_core
   rt_docker_ok || sc_fail docker_unreachable "Docker antwortet nicht."
@@ -595,6 +593,7 @@ sc_uninstall() {
   # Ohne Merkliste (Bestand der Start-App, var_la schon geloescht) ist unbekannt, was vorher auf dem Rechner lag: dann
   # entfernt der Abbau kein einziges Abbild — ein Nachbar koennte es nutzen, auch wenn gerade kein Container laeuft.
   if foreign_list="$(rt_vol_get var_la "$SC_FOREIGN_FILE")"; then have_list=1; fi
+  own_list="$(rt_vol_get var_la "$LA_OWN_IMAGES_FILE" || true)"
   sc_step containers
   for v in $(_sc_ro rt_stack_services | awk '{print $2}' || true); do
     if [ -n "$(rt_container_id "$v" || true)" ]; then n=$((n + 1)); fi
@@ -602,12 +601,12 @@ sc_uninstall() {
   _sc_fg _sc_ro rt_stack_down >&2 || sc_fail internal "Container liessen sich nicht entfernen — Daten unberuehrt."
   sc_step volumes
   # Abgeleitete Volumes (keine Nutzerdaten) gehen immer; ein fremdes gleichen Namens bleibt unangetastet.
-  for v in $LA_DERIVED_VOLUMES; do
+  for v in $LA_DERIVED_VOLUMES $LA_OLD_DERIVED_VOLUMES; do
     rc=0; rt_volume_rm_own "${LA_PROJECT}_${v}" || rc=$?
     case "$rc" in 2) _sc_kept "${LA_PROJECT}_${v}" volume_busy ;; 3) _sc_kept "${LA_PROJECT}_${v}" inspect_failed ;; esac
   done
   if [ "$SC_DELETE_DATA" = 1 ]; then
-    for v in $LA_STATE_VOLUMES; do
+    for v in $LA_STATE_VOLUMES $LA_OLD_STATE_VOLUMES; do
       # Vorher nachsehen nur, um „gab es nicht“ (kein Eintrag) von „entfernt“ zu trennen; rt_volume_rm_own prueft selbst.
       rc=0; rt_volume_label "${LA_PROJECT}_${v}" >/dev/null || rc=$?
       [ "$rc" = 1 ] && continue
@@ -620,10 +619,10 @@ sc_uninstall() {
       esac
     done
     sc_step images
-    # Alle Abbilder der compose.yml (auch die, die erst der master geladen hat), ausser denen, die vorher schon lagen. Das
-    # eigene Abbild nutzt gerade dieser Kern: Docker lehnt es ab, es bleibt als image_in_use.
+    # Alle Abbilder der compose.yml (auch die, die erst der master geladen hat) und der eigenen Merkliste (Versionen davor), ausser
+    # denen, die vorher schon lagen. Das eigene Abbild nutzt gerade dieser Kern: Docker lehnt es ab, es bleibt als image_in_use.
     imgs=()
-    if [ "$have_list" = 1 ]; then imgs=("${SC_IMAGES[@]}"); else log "Keine Merkliste vorhandener Abbilder — alle Abbilder bleiben."; fi
+    if [ "$have_list" = 1 ]; then mapfile -t imgs < <(printf '%s\n' "${SC_IMAGES[@]}" "$own_list" | awk 'NF && !seen[$0]++'); else log "Keine Merkliste vorhandener Abbilder — alle Abbilder bleiben."; fi
     for img in "${imgs[@]}"; do
       grep -qxF -- "$img" <<<"$foreign_list" && continue
       rt_image_present "$img" || continue

@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # umlaut.ps1 — die eine Ersatz-Umlaut-Erkennung fuer nutzer-sichtbare deutsche Texte.
-# Dot-gesourct von locale_lint.ps1 (de-Katalog), workflow_lint.ps1 (sichtbare Telegram-Felder) und contract_lint.ps1
+# Dot-gesourct von locale_lint.ps1 (de-Katalog) und contract_lint.ps1
 # (sichtbare Manifest-Felder + SQL-Literale der R__-fns). Sichtbare Texte tragen echte Umlaute
 # ("pruefen" -> "prüfen"); Kommentare/Stickies/Testbeschreibungen duerfen ASCII bleiben.
 #
@@ -37,12 +37,4 @@ function Find-UmlautSubstitute([string]$Text) {
         if (-not $ok -and -not $hits.Contains($w)) { $hits.Add($w) }
     }
     return @($hits)
-}
-# Get-JsStringLiteral <expr> -> die String-Literale eines n8n-/JS-Ausdrucks (Inhalt ohne Quotes); Knoten-Referenzen
-# $('Name') zaehlen nicht (Knotennamen sind nicht sichtbar).
-function Get-JsStringLiteral([string]$Expr) {
-    $e = [regex]::Replace($Expr, "\$\(\s*'[^']*'\s*\)", '')
-    $e = [regex]::Replace($e, '\$\(\s*"[^"]*"\s*\)', '')
-    @([regex]::Matches($e, "'((?:[^'\\]|\\.)*)'|""((?:[^""\\]|\\.)*)""") | ForEach-Object {
-        if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value } })
 }

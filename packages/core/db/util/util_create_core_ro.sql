@@ -22,7 +22,7 @@
 --   stellt strukturell sicher, dass ein halluziniertes DELETE/UPDATE physisch scheitert.
 --
 --   Kein Passwort hier (kein Secret im Repo). Der Installer setzt es out-of-band
---   (bootstrap_owner._provision_ro_secrets) + hinterlegt es in der n8n-Credential.
+--   (bootstrap_owner._provision_ro_secrets) + hinterlegt es in der Umgebung des Dienstes.
 -- ============================================================
 
 DO $$ BEGIN
@@ -43,7 +43,7 @@ ALTER ROLE core_ro SET search_path = pg_catalog, agent, core;
 
 -- Erlaubnisliste ("Nur Freigegebenes lesen"): in agent/core liest core_ro nur die hier
 -- benannten Relationen; eine neue Tabelle ist unsichtbar, bis sie hier steht. Jeder Eintrag braucht einen belegten
--- Lesepfad (Workflow-Knoten unter __CRED_POSTGRES_CORE_RO__, Guide/Monitor-Frei-SQL, Monitor-Spec oder eine INVOKER-fn,
+-- Lesepfad (Dienst unter core_ro, Guide/Monitor-Frei-SQL, Monitor-Spec oder eine INVOKER-fn,
 -- die core_ro aufruft); DEFINER-Fenster brauchen keinen Tabellen-Grant. Re-Apply: erst alles entziehen (Bestands-DBs
 -- tragen noch einen Sammel-Grant + Default-Privilegien), dann die Liste grantieren -> nichts wird still neu lesbar.
 -- Paket-Schemata oeffnet core.fn_provision_package_roles (eigenes Lesefenster, hier unberuehrt).
@@ -92,7 +92,7 @@ END $$;
 -- Deny-Liste ("strikt privat"): Tabellen mit fremden Gespraechen, Einmal-Codes
 -- oder rohen Eingaengen sind fuer den Frei-SQL-Pfad (guide/monitor-LLM, Monitor-Specs) tabu. Zweiter Riegel hinter der
 -- Erlaubnisliste: rutscht eine dieser Tabellen versehentlich auf die Liste, nimmt dieser REVOKE sie wieder zurueck. Die
--- *_chat_memory-Tabellen legt n8n zur Laufzeit an -> dynamisch ueber pg_tables. Die per_user-Kontext- und
+-- *_chat_memory-Tabellen entstehen zur Laufzeit -> dynamisch ueber pg_tables. Die per_user-Kontext- und
 -- Personen-Plan-Zeilen sperrt RLS (agent.core_init.sql / agent.advisor_init.sql). Test: test_core_ro_deny_acl.sql.
 DO $$
 DECLARE v_t text;

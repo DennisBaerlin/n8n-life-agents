@@ -3,17 +3,13 @@
 // ZWECK: deterministisches, gratis Testen des echten Telegram-Pfads OHNE die Bot-API anzufassen.
 //   1) Jeder ausgehende Bot-API-Call (sendMessage, getMe, ...) wird als JSON-Zeile in LOG_FILE
 //      aufgezeichnet -> der Harness kann das Payload pruefen (z. B. Markdown-Escaping, das gegen die
-//      echte API als 400 crasht) und die HITL-Resume-URL aus den inline_keyboard-Buttons fischen.
-//   2) Jede Antwort hat die Telegram-Form { ok:true, result:... } -> n8ns Telegram-Node laeuft normal
-//      weiter (sendAndWait suspendiert sauber statt zu erroren).
+//      echte API als 400 crasht) und die Knoepfe einer Karte antippen.
+//   2) Jede Antwort hat die Telegram-Form { ok:true, result:... } -> der Dienst kern laeuft normal weiter.
 //
-// LAEUFT IM CONTAINER (n8n erreicht ihn ueber 127.0.0.1:<port>); umgebogen wird der Node per
-// Credential-baseUrl (telegramApi.data.baseUrl -> http://127.0.0.1:<port>, gesetzt vom Treiber
-// scripts/dev/enable_mock_telegram.ps1 per REST-PATCH). Der Telegram-Node baut die URL als
-// `${baseUrl}/bot${accessToken}/${method}` (n8n-nodes-base GenericFunctions.js) -> der Pfad-Token
-// ist hier egal (der Mock authentifiziert nicht).
+// Der Dienst erreicht ihn im Container ueber 127.0.0.1:<port>: LIFEAGENTS_TELEGRAM_API nennt die Adresse
+// (scripts/lib/test_stack.ps1). Der Pfad-Token ist hier egal (der Mock authentifiziert nicht).
 //
-// Bewusst dependency-frei (nur Node-Core) und winzig: kein npm install, Node ist durch n8n garantiert.
+// Bewusst dependency-frei (nur Node-Core) und winzig: kein npm install.
 'use strict';
 const crypto = require('crypto');
 const http = require('http');
@@ -71,7 +67,7 @@ function menuKey(body) {
     '|' + ((body && body.language_code) || '');
 }
 
-// Bot-User, den getMe zurueckliefert (n8ns Credential-Test ruft getMe -> braucht ein User-Objekt).
+// Bot-User, den getMe zurueckliefert (der Aufrufer braucht ein User-Objekt).
 const BOT_USER = { id: 7000000001, is_bot: true, first_name: 'MockBot', username: 'mock_test_bot' };
 
 // Profilbild des Bots (provisioning/lib/bootstrap_owner.sh _ensure_bot_profile_photo): getUserProfilePhotos meldet die Zahl,
@@ -178,7 +174,7 @@ function buildResult(method, body) {
         return { file_id: fid, file_unique_id: 'mock', file_size: 1, file_path: fp };
       }
     case 'sendSticker':
-      // Persona-Sticker ueber den Telegram-Relay des LLM-Gateways: Erst-Versand als Upload (multipart -> body.sticker_file =
+      // Persona-Sticker: Erst-Versand als Upload (multipart -> body.sticker_file =
       // Dateiname, z. B. 'butler_top.webp'), danach per file_id. Die file_id traegt den Dateinamen (mock_fid_<datei>) ->
       // Tests sehen den Sticker in beiden Faellen ('butler_top' im Log).
       {
@@ -330,7 +326,7 @@ const server = http.createServer((req, res) => {
     let docSha;
     const ct = req.headers['content-type'] || '';
     if (raw && ct.indexOf('application/json') !== -1) { try { body = JSON.parse(raw); } catch (e) { /* roh lassen */ } }
-    // multipart (Sticker-Upload des Gateway-Relays): nie die Bytes loggen, nur Felder + Dateiname.
+    // multipart (Sticker-Upload): nie die Bytes loggen, nur Felder + Dateiname.
     if (raw && ct.indexOf('multipart/form-data') !== -1) {
       const latin = Buffer.concat(chunks).toString('latin1');
       const fileM = latin.match(/name="(\w+)"; filename="([^"]+)"/);

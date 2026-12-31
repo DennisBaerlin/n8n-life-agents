@@ -13,7 +13,7 @@
 #   subset    Anzahl der geseedeten KI-Kosten- und Merker-Zeilen auf dem Ziel (Soll 2; backup_fingerprint laesst beide Tabellen
 #             aus, weil das Ziel dort eigene Zeilen schreibt).
 # Testdaten erfunden (tests/fixtures/README.md). Ausgabe "PASS <fall>" / "FAIL <fall>: <grund>"; Exit = Anzahl FAIL.
-# real-path-test: dieser Test ist der echte Weg (Docker-Verbund, echtes PostgreSQL und n8n, Attrappen nur fuer Telegram/KI/Paperless).
+# real-path-test: dieser Test ist der echte Weg (Docker-Verbund, echtes PostgreSQL und Dienst kern, Attrappen nur fuer Telegram/KI/Paperless).
 # shellcheck disable=SC2016,SC2015  # SQL-Literale in einfachen Quotes; "a && pass || fail" ist das Fall-Muster (fail zaehlt nur)
 set -uo pipefail
 CLI="${LIFEAGENTS_CLI:-lifeagents}"

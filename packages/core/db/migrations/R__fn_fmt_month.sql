@@ -1,10 +1,10 @@
 -- ============================================================
 -- core.fn_fmt_month (READ, Monat fuer SQL-gerenderte Texte)
---   Formatiert einen Monat 'YYYY-MM' in der Sprache so wie die month-Art der Render-Bibliothek im Workflow (Intl):
+--   Formatiert einen Monat 'YYYY-MM' in der Sprache so wie die month-Art der Render-Bibliothek im Dienst (Intl):
 --   p_long = false -> Datumsmuster der Sprache ohne den Tag (core.ui_languages.date_pattern: de 02.2027, en-GB 02/2027,
 --   ko 2027. 02.); p_long = true -> Monatsname und Jahr aus dem Textkatalog (core.fmt.month_<n>, Reihenfolge
 --   core.fmt.month_year: de Februar 2027, en February 2027, ko 2027년 2월). Bei uns anders: PostgreSQL hat kein Intl;
---   Workflows formatieren per Intl, nur Texte, die eine DB-fn fertig baut (core.fn_ui_text mit typisiertem month-Wert),
+--   der Dienst formatiert per Intl, nur Texte, die eine DB-fn fertig baut (core.fn_ui_text mit typisiertem month-Wert),
 --   nutzen diese fn. Kein Kurz-Fenster ohne Jahr: der Chat zeigt Monate immer mit Jahr.
 --   Eingabe: p_value 'YYYY-MM' (anderes -> unveraendert, NULL -> NULL), p_lang, p_long (Default false).
 --   Rueckgabe: text

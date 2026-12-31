@@ -20,8 +20,7 @@
 --   Einstellungen gehen auf ihren Standard zurück; eine ohne Standard hat der Installer erfragt, sie bleibt. Kontexte mit managed_by='agent'
 --   sind Laufzeit-Daten und werden gelöscht, außer family und den Gerüsten der Pakete; ein Weg, der eine Anweisung übernimmt, darf sie darum
 --   nie auf 'agent' umschreiben. Vom Haushalt bleibt die Hauptperson der Installation samt Telegram-Verbindung.
---   Kommt von außen zurück oder folgt später: Der Verbrauch steht auch in der Datei des Gateways (62 Tage), der nächste Import holt ihn
---   wieder. n8n liest einen Zeitplan nur beim Einspielen: War einer geändert, danach `lifeagents update`.
+--   Einen geänderten Zeitplan liest der Dienst selbst neu ein.
 --   Rückgabe: {ok:true, packages, skipped, truncated_tables, advisor_plans, monitor_triggers, onboarding} | {ok:false, reason}
 --   Tests: tests/db/core/test_fn_reset_user_data.sql, tests/db/core/test_core_only.sql, tests/db/core/test_prop_wipe_vs_read_side.sql
 -- ============================================================

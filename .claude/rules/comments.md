@@ -20,7 +20,7 @@ Den Code lesen nur KI-Modelle, meist beim Suchen. Ein Kommentar sagt, was der Co
 
 - Warum: Grund einer nicht naheliegenden Entscheidung; eine verworfene Alternative in einem Halbsatz.
 - Invariante oder Vertrag, den der Code voraussetzt und nicht selbst prüft.
-- Falle: überraschendes Verhalten von n8n, PowerShell, PostgreSQL oder bash, mit Symptom.
+- Falle: überraschendes Verhalten von PowerShell, PostgreSQL oder bash, mit Symptom.
 - Bewusst so behandelter Grenzfall.
 - Verweis auf die eine Adresse (Test, Lint, Doku-Abschnitt), wo die Regel steht.
 
@@ -38,7 +38,6 @@ Maßstab im Zweifel: Ein Kommentar bleibt, wenn er Information trägt, die im Co
 
 - fn-Kopf (`R__fn_*.sql`) ist der Eintrag in `docs/fn_catalog.md`: Titelzeile, Zweck in ein bis drei Sätzen, Eingabe-Keys (Pflicht/optional), Rückgabe (`ok:true`-Felder, `ok:false`-reasons), Seiteneffekte und Trigger.
 - Skript-Kopf (`scripts/**/*.ps1`, Top-Skripte in `provisioning/`) ist die Skript-Doku: Zweck, Aufruf-Beispiele, Voraussetzungen (Container, `.env`), Exit-Code.
-- Sticky-Note je Workflow: was, Auslöser, Ausgang; weitere Stickies an nicht offensichtlichen Stellen nach denselben Kriterien wie oben.
 - Maschinenlesbare Kommentare bleiben unverändert (`#Requires`, `shellcheck`-Direktiven, Lint-Marker, Spaltenkommentar einer Ableitungs-Ausnahme).
 
 ## Pflege

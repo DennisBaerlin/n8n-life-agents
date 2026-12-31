@@ -1,4 +1,4 @@
-// Gesprächs-Gedächtnis eines Agenten. Tabellenform (n8n) und Regeln beim Lesen stehen in agent.fn_memory_window und
+// Gesprächs-Gedächtnis eines Agenten. Tabellenform und Regeln beim Lesen stehen in agent.fn_memory_window und
 // agent.fn_memory_append.
 import type { Db, Json, Message, StepNote } from './types.ts';
 

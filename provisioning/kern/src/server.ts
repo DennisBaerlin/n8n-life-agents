@@ -1,6 +1,6 @@
 // HTTP-Rand des Kerns, nur auf Loopback. Loopback allein schützt nicht: Alle Container des Verbunds teilen sich 127.0.0.1. Darum
-// verlangt jeder Weg, der etwas startet oder Inhalte zeigt, das Geheimnis. /hitl/wake kommt ohne aus, weil n8n die Adresse aus der
-// Datenbank ohne eigenen Kopf aufruft; der Weckruf trägt keine Entscheidung und antwortet immer gleich.
+// verlangt jeder Weg, der etwas startet oder Inhalte zeigt, das Geheimnis. /hitl/wake kommt ohne aus, weil ihr Aufrufer nur die Adresse aus der
+// Datenbank kennt; der Weckruf trägt keine Entscheidung und antwortet immer gleich.
 import { createHash, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -139,7 +139,7 @@ export function makeServer(deps: ServerDeps): KernServer {
     }
   }
 
-  // Ein Dienst hinter einem Knopf. Die Antwort wartet auf sein Ende: So sendet nur n8n, und niemand bekommt zwei Antworten oder keine.
+  // Ein Dienst hinter einem Knopf. Die Antwort wartet auf sein Ende: So sendet nur der Aufrufer, und niemand bekommt zwei Antworten oder keine.
   async function runService(req: http.IncomingMessage): Promise<Answer> {
     const body = await readBody(req);
     if (deps.stopping()) return STOPPING;

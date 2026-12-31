@@ -50,7 +50,7 @@ ALTER TABLE agent.ai_models DROP CONSTRAINT IF EXISTS ai_models_mode_selector_ch
 ALTER TABLE agent.ai_models ADD CONSTRAINT ai_models_mode_selector_check
     CHECK ((mode = 'chat') = (selector_index IS NOT NULL));
 
--- n8n_model_id eindeutig: core.llm_usage (Kosten-Report) bepreist eine Gateway-Zeile ueber genau diese Spalte.
+-- n8n_model_id eindeutig: core.llm_usage (Kosten-Report) bepreist eine Zeile ueber genau diese Spalte.
 ALTER TABLE agent.ai_models DROP CONSTRAINT IF EXISTS ai_models_n8n_model_id_key;
 ALTER TABLE agent.ai_models ADD CONSTRAINT ai_models_n8n_model_id_key UNIQUE (n8n_model_id);
 

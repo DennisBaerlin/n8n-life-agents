@@ -2,18 +2,17 @@
 # config_reads.ps1 -- die eine Adresse fuer "wer liest welche Einstellung": Scanner fuer Lese-Stellen von core.config.
 # Dot-Sourcing: . (Join-Path $PSScriptRoot 'lib\config_reads.ps1'). Verbraucher: scripts/config_fallback_lint.ps1 (Waechter) und
 # scripts/gen_config_catalog.ps1 (Spalte Leser in docs/config_catalog.md).
-# Scan: packages/*/db/**/*.sql ohne migrations/V*.sql (angewandte Migrationen sind eingefroren), die SQL-/Ausdrucks-Texte der gebauten
-# Workflows packages/*/workflows/*.json (Stickies nicht), provisioning/**/*.sh|*.tpl (nur Literal-Aufrufe in SQL-Strings) und
-# Prompt-Token {cfg:<pkg>.<kategorie>.<key>} in packages/*/contexts/*.md (das Rendern beim Abruf ist ein Lesen). Ein Paket im Dienst kern
-# (Manifest "runtime": "kern") hat statt der Workflows seine Quellen packages/<pkg>/kern/**/*.ts (core dazu den Rahmen): SQL-Texte und die Angaben scheduleKey,
-# enableKey, configKey, modelId(<db>, '<pkg>', '<key>').
+# Scan: packages/*/db/**/*.sql ohne migrations/V*.sql (angewandte Migrationen sind eingefroren), die Quellen des Dienstes kern
+# packages/<pkg>/kern/**/*.ts (core dazu den Rahmen): SQL-Texte und die Angaben scheduleKey, enableKey, configKey,
+# modelId(<db>, '<pkg>', '<key>'), provisioning/**/*.sh|*.tpl (nur Literal-Aufrufe in SQL-Strings) und
+# Prompt-Token {cfg:<pkg>.<kategorie>.<key>} in packages/*/contexts/*.md (das Rendern beim Abruf ist ein Lesen).
 # Lese-Formen: core.fn_config_get / core.fn_config_require (paket, kategorie, key), SELECT value FROM core.config, Helfer mit
-# Config-Lesen ($ConfigReadHelpers) und in Ausdruecken .json.<kategorie>.<key> (Rueckfall: || bzw. ?? <wert>).
+# Config-Lesen ($ConfigReadHelpers).
 # Rueckfall-Formen: COALESCE(..., <wert>) (auch um einen Vergleich = '<x>'), Zuweisung an eine Variable mit spaeterem
 # COALESCE(var, <wert>), var := <wert> oder CASE WHEN var ... ELSE <wert> END, zusammengesetzter Key mit CASE-Rueckfall,
 # Schluessel-Schleife ueber eine jsonb-Standardkarte.
-# Fund: @{pkg ($null = unbekannt); cat; key ($null = dynamisch); fallback ($null = keiner); label; kind (sql|js|shell|token|ts);
-#   required (fn_config_require bzw. Helfer ohne Standard-Argument); where (Datei oder "<workflow> / <knoten>")}.
+# Fund: @{pkg ($null = unbekannt); cat; key ($null = dynamisch); fallback ($null = keiner); label; kind (sql|shell|token|ts);
+#   required (fn_config_require bzw. Helfer ohne Standard-Argument); where (Datei)}.
 
 # Helfer, die selbst Config lesen: Name -> Paket ($null = jedes) + Kategorie; fallbackArg = Index eines Standard-Arguments ($null = keins).
 # Der Key ist das erste Argument, als Text oder als CASE aus Texten (dann zaehlt jeder).
@@ -255,19 +254,6 @@ function Get-SqlReads([string]$Sql) {
     }
     return $out.ToArray()
 }
-# JS in n8n-Ausdruecken und Code-Knoten: .json.<kategorie>.<key> [|| <wert>]; nur Keys aus dem Manifest ("kategorie.key" -> ...).
-function Get-JsReads([string]$Text, $Manifest) {
-    $out = New-Object System.Collections.Generic.List[object]
-    $lit = "('(?:[^'\\]|\\.)*'|""(?:[^""\\]|\\.)*""|-?\d+(?:\.\d+)?|true|false)"
-    foreach ($m in [regex]::Matches($Text, "\.json\.([a-z_]+)\.([a-z0-9_]+)(?![\w])(?:\s*(?:\|\||\?\?)\s*$lit)?")) {
-        $cat = $m.Groups[1].Value; $key = $m.Groups[2].Value
-        if (-not $Manifest.ContainsKey("$cat.$key")) { continue }
-        $v = $null
-        if ($m.Groups[3].Success) { $v = $m.Groups[3].Value.Trim("'", '"'); if ($v -eq '') { $v = $null } }
-        $out.Add(@{ pkg = $null; cat = $cat; key = $key; fallback = $v; label = "$cat.$key"; kind = 'js'; required = $false })
-    }
-    return $out.ToArray()
-}
 # Shell/Vorlagen: nur Literal-Aufrufe der Lesefenster (fuer "jeder Key hat einen Leser", keine Rueckfall-Pruefung).
 function Get-ShellReads([string]$Text) {
     $out = New-Object System.Collections.Generic.List[object]
@@ -305,7 +291,7 @@ function Get-ConfigManifest([string]$Root) {
     return $manifest
 }
 
-# --- Pakete im Dienst kern ---------------------------------------------------------------------------------------------
+# --- Dienst kern --------------------------------------------------------------------------------------------------------
 # Ein Stueck TypeScript, in dem // /* und Anfuehrungszeichen nichts bedeuten: Text, Vorlage (auch mit einer Vorlage in ${...}) oder Muster /.../.
 $kernTsStr = '''(?:\\.|[^''\\\n])*''|"(?:\\.|[^"\\\n])*"'
 $kernTsIn = $kernTsStr + '|`(?:\\[\s\S]|[^`\\])*`|[^{}`''"]'
@@ -343,10 +329,10 @@ function Get-TsReads([string]$Code, [string]$Pkg) {
     }
     foreach ($f in $found) { @{ pkg = $f.pkg; cat = $f.cat; key = $f.key; fallback = $null; label = "$($f.cat).$(if ($f.key) { $f.key } else { '?' })"; kind = 'ts'; required = $true } }
 }
-# Die Quellen eines umgezogenen Pakets (Manifest "runtime": "kern"): packages/<pkg>/kern/<Part>/**/*.ts, Part leer = alles, bei core
+# Die Quellen eines Pakets im Dienst (Manifest "runtime": "kern"): packages/<pkg>/kern/<Part>/**/*.ts, Part leer = alles, bei core
 # dazu der Rahmen provisioning/kern/src/**/*.ts (Eingang, Verteiler, Menues).
-# -> @{Rel (ab Repo, '/'); Path; Name (Datei ohne .ts); Text (ohne Kommentare)}. Leer, solange das Paket in n8n laeuft: Dann sind die Dateien
-# Zwillinge und zaehlten doppelt. Jede Regel, die gebaute n8n-Ablaeufe liest, nimmt fuer ein umgezogenes Paket diese Quellen.
+# -> @{Rel (ab Repo, '/'); Path; Name (Datei ohne .ts); Text (ohne Kommentare)}. Leer ohne "runtime": "kern": Der Dienst
+# laedt ein solches Paket nicht (install_kern.sh).
 function Get-KernSources([string]$PkgDir, [string]$Part = '') {
     $mf = Join-Path $PkgDir 'manifest.json'
     if (-not (Test-Path -LiteralPath $mf)) { return }
@@ -370,7 +356,7 @@ function Get-KernFixedArms([string]$Code) {
 }
 
 # --- Gesamt-Scan -------------------------------------------------------------------------------------------------------
-# -> @{reads (Liste); sqlCount; wfCount; kernCount}
+# -> @{reads (Liste); sqlCount; kernCount}
 function Get-ConfigReads([string]$Root, $Manifest) {
     $u8 = New-Object System.Text.UTF8Encoding($false)
     $rootLen = $Root.Length + 1
@@ -384,27 +370,8 @@ function Get-ConfigReads([string]$Root, $Manifest) {
         if ($text -notmatch 'fn_config_|fn_reminder_allowed|core\.config') { continue }
         foreach ($r in (Get-SqlReads $text)) { $r.where = $rel; $reads.Add($r) }
     }
-    $wfCount = 0; $kernCount = 0
+    $kernCount = 0
     foreach ($pkgDir in (Get-ChildItem -LiteralPath (Join-Path $Root 'packages') -Directory)) {
-        $wfDir = Join-Path $pkgDir.FullName 'workflows'
-        if (Test-Path $wfDir) {
-            foreach ($file in (Get-ChildItem $wfDir -Filter '*.json' -File)) {
-                $raw = [System.IO.File]::ReadAllText($file.FullName, $u8)
-                $wfCount++
-                if ($raw -notmatch 'fn_config_|fn_reminder_allowed|core\.config|\.json\.[a-z_]+\.[a-z0-9_]+') { continue }
-                $wf = $raw | ConvertFrom-Json
-                foreach ($n in @($wf.nodes)) {
-                    if ($null -eq $n -or $n.type -eq 'n8n-nodes-base.stickyNote') { continue }
-                    $where = "$($wf.name) / $($n.name)"
-                    $q = [string]$n.parameters.query
-                    if ($q -match 'fn_config_|fn_reminder_allowed|core\.config') { foreach ($r in (Get-SqlReads $q)) { $r.where = $where; $reads.Add($r) } }
-                    $params = ConvertTo-Json -InputObject $n.parameters -Depth 40 -Compress
-                    # ConvertTo-Json maskiert nur \" : die Ausdrucks-Muster lesen die Quotes im Klartext.
-                    $params = $params.Replace('\"', '"')
-                    foreach ($r in (Get-JsReads $params $Manifest)) { $r.where = $where; $reads.Add($r) }
-                }
-            }
-        }
         foreach ($src in (Get-KernSources $pkgDir.FullName)) {
             $kernCount++
             foreach ($r in (Get-TsReads $src.Text $pkgDir.Name)) { $r.where = $src.Rel; $reads.Add($r) }
@@ -422,7 +389,7 @@ function Get-ConfigReads([string]$Root, $Manifest) {
             foreach ($r in (Get-ShellReads ([System.IO.File]::ReadAllText($f.FullName, $u8)))) { $r.where = $f.FullName.Substring($rootLen).Replace('\', '/'); $reads.Add($r) }
         }
     }
-    return @{ reads = $reads; sqlCount = $sqlCount; wfCount = $wfCount; kernCount = $kernCount }
+    return @{ reads = $reads; sqlCount = $sqlCount; kernCount = $kernCount }
 }
 
 # Schalter der Morgen-Nachricht: core.fn_reminder_allowed('<key>') in den R__-fns, die den Merker der Nachricht reservieren, und in der
@@ -471,8 +438,6 @@ function Test-ConfigReadScanner {
         $got = (@(Get-SqlReads $s.sql | ForEach-Object { "$($_.label)=$(if ($null -ne $_.fallback) { $_.fallback } else { '-' })$(if ($_.required) { '!' })" }) | Sort-Object) -join ';'
         if ($got -ne $s.want) { $errs.Add("Selbst-Assert: '$($s.sql)' -> erwartet '$($s.want)', gefunden '$got' -- Erkennung defekt") }
     }
-    $js = @(Get-JsReads "={{ `$(`'L`').item.json.a.k || 5 }} {{ `$json.x.json.a.k }} {{ `$json.x.json.a.kx }}" @{ 'a.k' = 1 } | ForEach-Object { "$($_.label)=$(if ($null -ne $_.fallback) { $_.fallback } else { '-' })" }) -join ';'
-    if ($js -ne 'a.k=5;a.k=-') { $errs.Add("Selbst-Assert JS: erwartet 'a.k=5;a.k=-', gefunden '$js' -- Erkennung defekt") }
     # Get-KernSources: gelesen wird nur, was das Manifest dem Dienst gibt.
     $ts = @(
         "// core.fn_config_get('x','a','k1') 'offen"

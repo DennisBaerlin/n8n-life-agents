@@ -46,30 +46,6 @@
     "config": ["model", "general"],
     "models": []
   },
-  "retired_workflows": {
-    "_comment": "Explizite Tombstones (docs/package-contract.md §2): die Workflows der zurückgebauten Dokumenten-Pipeline (v0.2.0). deploy_workflows.sh retire_workflows löscht sie auf Bestands-Instanzen (GET-Namensabgleich, 404 = schon weg; aktiver Auslöser -> ein n8n-Neustart). Ein Eintrag bleibt dauerhaft (idempotent); contract_lint verbietet eine retired id im Baum.",
-    "list": [
-      { "id": "nU0GpON8y6bnQ6KW", "name": "agent.paperless.main_receive_document", "since": "2026-10-19" },
-      { "id": "iWIQyJMWDrvClFvw", "name": "agent.paperless.cron_reconcile_documents", "since": "2026-10-19" },
-      { "id": "CWsmTMx4b2deadfX", "name": "agent.paperless.sub_process_document", "since": "2026-10-19" },
-      { "id": "42AR5knjVLuM8bVs", "name": "agent.paperless.sub_process_document.test_harness", "since": "2026-10-19" },
-      { "id": "2qHMZcgET92ljlzG", "name": "agent.paperless_assistant", "since": "2026-12-29" },
-      { "id": "5j3cJ6iJPf5BJVzk", "name": "agent.paperless.tool_search_documents.test_harness", "since": "2026-12-29" },
-      { "id": "A5nGGMdY3Bzg4psO", "name": "agent.paperless.tool_search_documents", "since": "2026-12-29" },
-      { "id": "JzXrTGgZDO00I6f0", "name": "agent.paperless.tool_ask_documents.test_harness", "since": "2026-12-29" },
-      { "id": "L9dFFzwa5aI5NTgw", "name": "agent.paperless.tool_ask_documents", "since": "2026-12-29" },
-      { "id": "Lo2zLMImPsYhkt05", "name": "agent.paperless.tool_get_document.test_harness", "since": "2026-12-29" },
-      { "id": "SzhNtZQGdmmJarZn", "name": "agent.paperless.tool_get_document", "since": "2026-12-29" },
-      { "id": "aFIglQ0K7JCO50pk", "name": "agent.paperless_assistant.test_harness", "since": "2026-12-29" }
-    ]
-  },
-  "retired_credentials": {
-    "_comment": "Explizite Tombstones (docs/package-contract.md §2, Geschwister von retired_workflows; dpkg rm_conffile-Analog): n8n-Credentials, die dieses Paket früher anlegte. deploy_workflows.sh retire_credentials löscht sie NACH retire_workflows (die Altworkflows referenzierten sie) — nur bei gleichem Name UND Typ, 404/nicht vorhanden = ok, nie abbrechend — und streicht GENAU die gelisteten env_keys aus /etc/lifeagents/<pkg>.env (das Service-Account-PEM soll nicht als Leiche liegen bleiben). Ein Eintrag bleibt dauerhaft (idempotent); contract_lint verbietet einen retired Namen im aktuellen credentials-Block.",
-    "list": [
-      { "name": "Google Document AI SA", "type": "googleApi", "env_keys": ["GCP_SA_EMAIL", "GCP_SA_PRIVATE_KEY_B64"], "since": "2026-10-19" },
-      { "name": "Paperless Webhook Secret", "type": "httpHeaderAuth", "env_keys": ["PAPERLESS_WEBHOOK_SECRET"], "since": "2026-10-19" }
-    ]
-  },
   "consumes": {
     "_comment": "services = die Core-Dienste des Dokumenten-Assistenten (Kontext laden). Die EIGENEN Werkzeuge bindet der Assistent über dieselbe Registry - ein Paket nennt sich hier nie selbst. reads = das Core-API-Versions-Fenster (Parität career/estate); die URL liest paperless_ro über das zentral gegrantete core.fn_config_get.",
     "services": ["core:load_context"],
@@ -92,21 +68,19 @@
     }
   },
   "credentials": {
-    "_comment": "Fremd-API-Credential (docs/package-contract.md §3.8, Muster career): Name+Typ+env-Key IDENTISCH zu v0.2.0, damit Bestands-Installationen ihre Credential + env-Zeile weiterverwenden (kein Neueingeben). required:false (Parität v0.2.0/career): ein Update ohne hinterlegtes Token bricht nicht ab - die Werkzeuge melden dann not_configured. value_prefix: der Host baut 'Token <wert>' (Paperless-Header-Schema).",
+    "_comment": "Zugangsdaten zu Paperless (docs/package-contract.md §3.8, Muster career). required:false: Ohne Token melden die Werkzeuge not_configured, ein Update bricht nicht ab. Das Wort „Token“ vor dem Wert setzt der Dienst.",
     "paperless_token": {
-      "placeholder": "__CRED_PAPERLESS_TOKEN__",
       "name": "Paperless-NGX API",
-      "type": "httpHeaderAuth",
       "required": false,
       "requires_setting": "general.paperless_url",
       "env": {
-        "PAPERLESS_API_TOKEN": { "field": "Authorization", "value_prefix": "Token ", "validator": "none", "secret": true, "prompt": "Paperless-Zugangstoken (Enter = überspringen): ", "help": "Damit der Bot in Paperless suchen und lesen kann (er schreibt nie etwas).\nEmpfehlung: in Paperless einen eigenen Nutzer nur mit Leserechten anlegen, der die gewünschten Dokumente UND deren Schlagworte, Korrespondenten und Dokumenttypen sehen darf. Alle erwachsenen Bot-Mitglieder sehen, was dieser Nutzer sieht — Kinder nicht.\nToken: als dieser Nutzer oben rechts Profil → „Mein Profil“ → „API-Auth-Token“ erzeugen/kopieren. Nur die Zeichenfolge einfügen (ohne das Wort „Token“).\nFür Inhaltsfragen (ask_documents) muss die KI in Paperless eingeschaltet sein; sie nutzt den KI-Anbieter, den du in Paperless eingestellt hast." }
+        "PAPERLESS_API_TOKEN": { "validator": "none", "secret": true, "prompt": "Paperless-Zugangstoken (Enter = überspringen): ", "help": "Damit der Bot in Paperless suchen und lesen kann (er schreibt nie etwas).\nEmpfehlung: in Paperless einen eigenen Nutzer nur mit Leserechten anlegen, der die gewünschten Dokumente UND deren Schlagworte, Korrespondenten und Dokumenttypen sehen darf. Alle erwachsenen Bot-Mitglieder sehen, was dieser Nutzer sieht — Kinder nicht.\nToken: als dieser Nutzer oben rechts Profil → „Mein Profil“ → „API-Auth-Token“ erzeugen/kopieren. Nur die Zeichenfolge einfügen (ohne das Wort „Token“).\nFür Inhaltsfragen (ask_documents) muss die KI in Paperless eingeschaltet sein; sie nutzt den KI-Anbieter, den du in Paperless eingestellt hast." }
       }
     }
   },
   "protected_contexts": ["paperless_assistant_instructions"],
   "read_surface": {
-    "_comment": "Paket-Lese-Vertrag (docs/package-contract.md §4.1): core.fn_provision_package_roles('paperless') grantet core_ro UNBEDINGT SELECT auf Schema paperless (System-Invariante, verifiziert in tests/db/paperless/test_paperless_isolation.sql D). Einziges Feld preferred_views (build.ps1 -> SELECT-Knoten-Beschreibungen der Core-Agenten); leer, das Schema hält keine Daten.",
+    "_comment": "Paket-Lese-Vertrag (docs/package-contract.md §4.1): core.fn_provision_package_roles('paperless') grantet core_ro UNBEDINGT SELECT auf Schema paperless (System-Invariante, verifiziert in tests/db/paperless/test_paperless_isolation.sql D). Einziges Feld preferred_views (packages/core/kern/lib/manifests.ts nennt sie den Core-Agenten); leer, das Schema hält keine Daten.",
     "preferred_views": []
   },
   "catalog": {

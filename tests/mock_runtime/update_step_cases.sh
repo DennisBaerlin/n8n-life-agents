@@ -284,7 +284,6 @@ done
 eq US.parken-frist-ein-tag ja "$(us_nahe "$(us_feld UNTIL)" 86400)"
 for f in terminal terminal-wechsel; do us_neu v0.65.0; eq "US.parken-$f" 'geparkt v0.66.1 |v0.67.0| 1' "$(us_sperre "$f") $(us_feld REQ)|$(us_feld TARGET)|$(us_auftraege) $(us_bescheid v0.67.0 v0.66.1)"; done
 us_neu v0.40.0; echo 'core finance' > "$US/grundstand"; us_tippen > /dev/null; eq US.parken-alter-grundstand 'geparkt v0.51.0-rc.8' "$(us_sperre chat:1)"
-us_neu v0.66.0; echo 1 > "$US/state/kern-takeover.finance"; us_tippen > /dev/null; eq US.parken-offene-uebernahme 'geparkt v0.66.1' "$(us_sperre chat:1)"
 us_neu v0.65.0; us_tippen > /dev/null; : > "$US/tg-aus"; eq US.parken-ohne-telegram 'geparkt v0.66.1 1:geparkt' "$(us_sperre chat:1) $(us_auftraege)"
 
 # ---- Sperre: nie von selbst. Dann gilt der Halt mit Befehl, ohne Merkdatei und ohne Ankuendigung.
@@ -296,9 +295,9 @@ us_neu v0.65.0; us_halt vorab-ziel chat:1 v0.67.0-rc.1 v0.66.1
 us_neu v0.65.0; us_halt sperre-nicht-geerbt direkt v0.67.0 v0.66.1
 us_neu v0.65.0; us_halt wizard-und-stack-install wizard v0.67.0 v0.66.1
 us_neu v0.65.0; us_halt antwort-datei antworten v0.67.0 v0.66.1
-us_neu v0.66.0; echo 1 > "$US/state/kern-takeover.finance"; us_halt ziel-gleich-version chat:1 v0.66.0 v0.66.1
-us_neu v0.66.1; echo 1 > "$US/state/kern-takeover.finance"; us_halt schritt-nicht-neuer chat:1 v0.67.0 v0.66.1
-us_neu dev-0123abc; echo 1 > "$US/state/kern-takeover.finance"; us_halt entwickler-stand chat:1 v0.67.0 v0.66.1
+us_neu v0.66.0 v0.67.0 v0.66.1:v0.66.1; us_halt ziel-gleich-version chat:1 v0.66.0 v0.66.1
+us_neu v0.66.1 v0.67.0 v0.66.1:v0.67.0; us_halt schritt-nicht-neuer chat:1 v0.67.0 v0.66.1
+us_neu dev-0123abc; echo core > "$US/grundstand"; us_halt entwickler-stand chat:1 v0.67.0 v0.51.0-rc.8
 us_neu v0.65.0; printf 'KEEP_DB=x\nFROM_RELEASE=v0.65.0\n' > "$US/state/rollback.pending"; US_OHNE_RB=1 us_halt rueckweg-offen chat:1 v0.67.0 v0.66.1
 us_neu v0.65.0; us_halt rueckweg-wechsel rueckweg:1 v0.67.0 v0.66.1
 us_zettel() { printf 'FROM_RELEASE=%s\nTO_RELEASE=%s\nSWAPPING=%s\n' "$1" "$2" "$3" > "$US/state/upgrade.pending"; }
@@ -465,8 +464,8 @@ eq US.haengendes-docker-wird-beendet '124 schnell' "$(cat "$US/rc") $([ $(( $(da
 # ---- Ganze Ketten
 us_neu v0.65.0; us_tippen > /dev/null; US_K="$(us_runner wechsel)"; us_anstoss; echo v0.66.1 | tee "$US/lib/VERSION" > "$US/abbild"
 eq US.kette-ein-schritt 'geparkt v0.66.1, durch, keine Merkdatei, CLI 1, 1' "$US_K, $(us_runner wechsel), $([ -e "$US/state/update-step.state" ] || echo keine Merkdatei), CLI $(us_cli), $(wc -l < "$US/tg" | tr -d ' ')"
-# Eine Uebernahme aus n8n blieb offen: Der Schritt ist eingespielt und wird trotzdem noch einmal verlangt. Von selbst gaebe das eine Schleife.
-us_neu v0.65.0; us_tippen > /dev/null; US_K="$(us_runner wechsel)"; us_anstoss; echo v0.66.1 > "$US/lib/VERSION"; echo 1 > "$US/state/kern-takeover.finance"; US_K+=", $(us_runner wechsel)"; us_spaeter
+# Der Schritt ist eingespielt und wird trotzdem noch einmal verlangt (Liste mit falscher Grenze). Von selbst gaebe das eine Schleife.
+us_neu v0.65.0 v0.67.0 v0.66.1:v0.67.0; us_tippen > /dev/null; US_K="$(us_runner wechsel)"; us_anstoss; echo v0.66.1 > "$US/lib/VERSION"; US_K+=", $(us_runner wechsel)"; us_spaeter
 eq US.kette-schritt-noch-einmal-verlangt 'geparkt v0.66.1, halt v0.66.1, CLI 1, 1:failed' "$US_K, CLI $(us_cli), $(us_auftraege)"
 us_neu v0.65.0 v0.68.0 "$US_LISTE2"; us_tippen > /dev/null; US_K="$(us_runner wechsel)"; us_anstoss; echo v0.66.1 > "$US/lib/VERSION"; US_K+=", $(us_runner wechsel) ($(us_feld FROM), $(us_feld TRIES))"
 us_anstoss; echo v0.67.0 > "$US/lib/VERSION"; US_K+=", $(us_runner wechsel)"

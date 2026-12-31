@@ -1,8 +1,7 @@
 ﻿#Requires -Version 7.6
 # role_call_pairs.ps1 -- Bausteine der Rollen-Luecken-Pruefung (Zweig D von scripts/role_test_lint.ps1, Test:
 # scripts/dev/role_gap_lint_test.ps1). Per Dot-Sourcing laden.
-#   Get-RoleCallPairs   (Rolle, schema.fn)-Paare: Postgres-Knoten gebauter Workflows unter __CRED_POSTGRES_<ROLLE>_(RO|RW)__
-#                       (WRITE = Owner-Rolle, ausgenommen), jedes schema.fn_x( der Query ohne SQL-Kommentare; dazu Get-KernRoleCalls.
+#   Get-RoleCallPairs   (Rolle, schema.fn)-Paare aller Pakete aus Get-KernRoleCalls, ohne Dopplung.
 #   Get-KernRoleCalls   @{Role; Fn; Where} eines Pakets im Dienst kern: SQL-Texte und fn-Namen hinter db.as('<rolle>') und jedes
 #                       { fn: '...', role: '...' } und alsoWrites: [...]; Rolle host = Owner-Rolle, ausgenommen. Fn = $null: Aufruf nicht lesbar -> Fehler in
 #                       role_test_lint, damit kein Paar still fehlt.
@@ -13,7 +12,7 @@
 #   Compare-RoleGap     jede aufgerufene fn hat einen Rollen-Test oder steht mit Grund in der Liste; Orphan = Fehler,
 #                       mehr als MaxEntries Eintraege (Standard 0) = Fehler.
 #   Get-RoleCatalogBlock  die Paare als SQL-VALUES-Zeilen fuer tests/db/cross/test_role_catalog_exec.sql.
-# Grenze: nur Aufrufe in parameters.query der Postgres-Knoten; Aufrufe in Code-Knoten oder im Koerper anderer fns fehlen.
+# Grenze: Aufrufe im Koerper anderer fns fehlen.
 # Getestet zaehlt je fn-Name, nicht je Rolle (die Ausfuehrungsrechte je Paar prueft test_role_catalog_exec.sql).
 
 . (Join-Path $PSScriptRoot 'config_reads.ps1')
@@ -80,25 +79,7 @@ function Get-KernRoleCalls([string]$PkgDir) {
 
 function Get-RoleCallPairs {
     param([Parameter(Mandatory)][string]$Root)
-    $u8 = New-Object System.Text.UTF8Encoding($false)
     $seen = @{}
-    $files = @(Get-ChildItem (Join-Path $Root 'packages') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-        $d = Join-Path $_.FullName 'workflows'
-        if (Test-Path $d) { Get-ChildItem $d -Filter '*.json' -File }
-    })
-    foreach ($f in $files) {
-        $wf = [System.IO.File]::ReadAllText($f.FullName, $u8) | ConvertFrom-Json
-        foreach ($n in @($wf.nodes)) {
-            if (-not $n.credentials -or -not $n.credentials.postgres) { continue }
-            if ([string]$n.credentials.postgres.id -notmatch '^__CRED_POSTGRES_([A-Z0-9_]+)_(RO|RW)__$') { continue }
-            $role = ($Matches[1] + '_' + $Matches[2]).ToLower()
-            $q = Remove-SqlComments ([string]$n.parameters.query)
-            foreach ($m in $roleCallRx.Matches($q)) {
-                $fn = "$($m.Groups[1].Value).$($m.Groups[2].Value)"
-                $seen["$role|$fn"] = [pscustomobject]@{ Role = $role; Fn = $fn }
-            }
-        }
-    }
     foreach ($d in (Get-ChildItem (Join-Path $Root 'packages') -Directory -ErrorAction SilentlyContinue)) {
         foreach ($c in (Get-KernRoleCalls $d.FullName)) { if ($c.Fn) { $seen["$($c.Role)|$($c.Fn)"] = [pscustomobject]@{ Role = $c.Role; Fn = $c.Fn } } }
     }
@@ -141,7 +122,7 @@ function Compare-RoleGap {
             continue
         }
         if (-not $isTested) {
-            $errors.Add("$fn wird von einem Workflow oder im Dienst kern unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
+            $errors.Add("$fn wird im Dienst kern unter $(($roles[$fn] | Sort-Object -Unique) -join '/') aufgerufen, hat aber keinen SET-ROLE-Perspektiv-Test (tests/db) -> Rollen-Test schreiben (Muster: tests/db/cross/test_role_permissions.sql)")
         }
     }
     foreach ($k in $Allow.Keys) {

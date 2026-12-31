@@ -1,10 +1,10 @@
 # runtime.sh — wie der Installer den Docker-Verbund erreicht. Gesourct von common.sh (kein Shebang, kein set -e). Diese Datei
-# ist die einzige Stelle, die weiss, wie Postgres, n8n und die Dienste erreicht werden: jede `docker`-Zeile steht nur hier
+# ist die einzige Stelle, die weiss, wie Postgres und die Dienste erreicht werden: jede `docker`-Zeile steht nur hier
 # (contract_lint 32).
 #
-# Postgres, n8n und LLM-Gateway laufen als eigene Container in einem Netz-Namensraum (network_mode: service:anchor,
+# Postgres, Bild-Maler und der Dienst kern laufen als eigene Container in einem Netz-Namensraum (network_mode: service:anchor,
 # Pod-Muster), der Installer im master (LIFEAGENTS_RUNTIME=compose, compose.yml; eine klassische Installation weist
-# common.sh classic_install_guard ab). Alle 127.0.0.1-Annahmen (5432, 5678, 8090) bleiben wahr.
+# common.sh classic_install_guard ab). Alle 127.0.0.1-Annahmen (5432, 5678, 8095) bleiben wahr.
 #
 # Docker-Positivliste (contract_lint 32, gilt auch fuer die Start-App): erlaubt sind nur
 #   docker exec · docker inspect · docker restart · docker logs · docker image inspect · docker version ·
@@ -27,18 +27,19 @@ LA_PROJECT="${LA_PROJECT:-lifeagents}"
 LA_LABEL="io.lifeagents.install"
 LA_COMPOSE_FILE="${LA_COMPOSE_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/compose/compose.yml}"
 LA_PG_CONTAINER="${LA_PG_CONTAINER:-${LA_PROJECT}-postgres}"
-LA_N8N_CONTAINER="${LA_N8N_CONTAINER:-${LA_PROJECT}-n8n}"
-LA_GW_CONTAINER="${LA_GW_CONTAINER:-${LA_PROJECT}-gateway}"
 LA_CARDS_CONTAINER="${LA_CARDS_CONTAINER:-${LA_PROJECT}-cards}"
 LA_KERN_CONTAINER="${LA_KERN_CONTAINER:-${LA_PROJECT}-kern}"
-LA_N8N_EXEC_USER="${LA_N8N_EXEC_USER:-node}"   # Nutzer des n8n-Images (uid 1000)
 # Zustandsfuehrende Volumes (compose.yml: alle `external`, `compose down` loescht sie nie; nur der Deinstaller nach
 # Rueckfrage). Eine Liste fuer rt_volumes_ensure und den Deinstaller.
-LA_STATE_VOLUMES="pgdata n8n_home etc_n8n etc_la var_la rt_tree gw_state ts_state wizard_state"
+LA_STATE_VOLUMES="pgdata etc_n8n etc_la var_la rt_tree ts_state wizard_state"
 # Abgeleitete Volumes (compose.yml: von Compose verwaltet, jeder Installer-Lauf schreibt sie neu, keine Nutzerdaten):
 # der Deinstaller entfernt sie immer. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/stack_core.sh
-LA_DERIVED_VOLUMES="shared gw_code cards_code kern_code n8n_patches reach_conf caddy_data"
+LA_DERIVED_VOLUMES="cards_code kern_code reach_conf caddy_data"
+# Volumes der Versionen mit n8n, nicht mehr in compose.yml (Daten, dann Abgeleitetes). Nur der Deinstaller entfernt sie, ein Update nie: Der
+# Rueckweg auf jene Version braucht sie.
+# shellcheck disable=SC2034  # gelesen von lib/stack_core.sh
+LA_OLD_STATE_VOLUMES="n8n_home gw_state" LA_OLD_DERIVED_VOLUMES="shared gw_code n8n_patches"
 # Variablen, die compose.yml interpoliert: der Kern (lib/stack_core.sh) setzt sie, der Helfer des master-Wechsels
 # (lib/master_swap.sh) schreibt sie in seine Env-Datei. contract_lint 33 haelt die Liste gleich mit compose.yml.
 # shellcheck disable=SC2034  # gelesen von lib/master_swap.sh und lib/stack_core.sh
@@ -117,47 +118,19 @@ pg_wait_ready() {
   return 1
 }
 
-# --- n8n ----------------------------------------------------------------------------------------------------------------
-# n8n_bin_path — Name des n8n-Programms im n8n-Container (im master nie installiert).
-n8n_bin_path() { printf 'n8n'; }
-# n8n_input_dir -> Ordner fuer Dateien, die `n8n import:*` liest: immer das Volume /shared (der n8n-Container sieht vom master
-#   nur dieses); nicht aus $TMPDIR ableiten, denn Kindprozesse mit schmaler Umgebung (Wizard: childEnv) haben es nicht.
-n8n_input_dir() { printf '/shared'; }
-# n8n_cli_env <env-datei> <n8n-args…> — n8n-CLI (import:workflow/credentials) mit geladener n8n.env im n8n-Container;
-# Eingabe-Dateien muessen dort unter demselben Pfad liegen (Volume `shared`, n8n_input_dir). Lader wie im Container-Entrypoint:
-# KEY=wert roh (EnvironmentFile-Semantik), kein Shell-Quoting.
-n8n_cli_env() {
-  local envf="$1"; shift
-  # shellcheck disable=SC2016  # $1/$l werden erst in der Container-Shell ausgewertet
-  docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" sh -c '
-    while IFS= read -r l || [ -n "$l" ]; do case "$l" in ""|"#"*) ;; *=*) export "$l" ;; esac; done < "$1"
-    shift; exec n8n "$@"' _ "$envf" "$@"
-}
-# n8n_exec <cmd…> — ein Programm im n8n-Container ausfuehren.
-n8n_exec() { docker exec -u "$LA_N8N_EXEC_USER" "$LA_N8N_CONTAINER" "$@"; }
-# n8n_image_tar <verzeichnis> / rt_n8n_mounted_subpaths (Korrektur-Ordner in n8n_patches.sh): tar-Strom eines Verzeichnisses
-# aus dem unveraenderten n8n-Image / Volume-Unterpfade des vorhandenen n8n-Containers, je Zeile einer (leer ohne Container).
-n8n_image_tar() { docker run --rm --name "${LA_PROJECT}-patchsrc" --label "${LA_LABEL}=${LA_PROJECT}" --network none --entrypoint tar "${LA_N8N_IMAGE:?LA_N8N_IMAGE nicht gesetzt}" -C "$1" -cf - .; }
-rt_n8n_mounted_subpaths() { docker inspect -f '{{range .HostConfig.Mounts}}{{if .VolumeOptions}}{{if .VolumeOptions.Subpath}}{{println .VolumeOptions.Subpath}}{{end}}{{end}}{{end}}' "$LA_N8N_CONTAINER" 2>/dev/null || true; }
-# n8n_live_cat <pfad> — die Datei, wie n8n sie gerade sieht (im laufenden Container, inkl. Patch-Mount).
-n8n_live_cat() { docker exec "$LA_N8N_CONTAINER" cat "$1"; }
-
 # --- Dienste des Verbunds (Namen wie die frueheren systemd-Units, svc_service bildet sie ab) -----------------------------
 # svc_service <unit> -> Compose-Dienstname; rc 1 = im Verbund nicht vorhanden (Timer, Firewall …).
 svc_service() {
   case "$1" in
-    n8n|n8n.service)                                       printf 'n8n' ;;
-    lifeagents-llm-gateway|lifeagents-llm-gateway.service) printf 'gateway' ;;
-    lifeagents-cards)                                      printf 'cards' ;;
-    lifeagents-kern)                                       printf 'kern' ;;
-    postgresql|postgresql.service)                         printf 'postgres' ;;
+    lifeagents-cards)              printf 'cards' ;;
+    lifeagents-kern)               printf 'kern' ;;
+    postgresql|postgresql.service) printf 'postgres' ;;
     *) return 1 ;;
   esac
 }
 _svc_container() {
   case "$(svc_service "$1")" in
-    n8n) printf '%s' "$LA_N8N_CONTAINER" ;; gateway) printf '%s' "$LA_GW_CONTAINER" ;; cards) printf '%s' "$LA_CARDS_CONTAINER" ;;
-    kern) printf '%s' "$LA_KERN_CONTAINER" ;; postgres) printf '%s' "$LA_PG_CONTAINER" ;; *) return 1 ;;
+    cards) printf '%s' "$LA_CARDS_CONTAINER" ;; kern) printf '%s' "$LA_KERN_CONTAINER" ;; postgres) printf '%s' "$LA_PG_CONTAINER" ;; *) return 1 ;;
   esac
 }
 # svc_is_active <unit> — 0 = Container-Status running.
@@ -188,7 +161,7 @@ LA_KERN_DIR="${LA_KERN_DIR:-/usr/local/lib/lifeagents-kern}"
 KERN_PORT=8095
 # kern_stop / kern_start — nie fatal. Ohne kern.env wartete der Container nur (compose.yml), darum startet kern_start ihn dann nicht. `start`
 #   weckt den Container, wie er war; erst nach einem Umbau legt `up` ihn mit der compose.yml des laufenden master neu an, vorher liefe der alte
-#   Stand mit deren Schaltern. Ohne upgrade_guard.sh (`package`) lief er eben noch: `start`. Nur ein Versuch: Beim Rückweg wartet n8n dahinter.
+#   Stand mit deren Schaltern. Ohne upgrade_guard.sh (`package`) lief er eben noch: `start`. Nur ein Versuch.
 kern_stop()  { ! rt_container_running "$LA_KERN_CONTAINER" || svc_stop lifeagents-kern || true; }
 kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || if declare -F upgrade_rebuilt >/dev/null && upgrade_rebuilt; then RT_UP_RETRY_TRIES=1 svc_up lifeagents-kern; else svc_start lifeagents-kern; fi 2>/dev/null || true; }
 # compose_needs_n8n <compose-datei|-> — 0 = jene Version braucht n8n und Gateway: Ihr Dienst kern traegt den Schalter KERN_APP nicht. Woertlich
@@ -196,31 +169,43 @@ kern_start() { [ ! -s "$LA_KERN_DIR/kern.env" ] || if declare -F upgrade_rebuilt
 compose_needs_n8n() { ! grep -q '^      KERN_APP: "on"$' "$1" 2>/dev/null; }
 # installed_needs_n8n — dasselbe fuer die eingespielte Version (VERSION). LA_COMPOSE_FILE taugt dafuer nicht: Vom master-Wechsel bis zum Ende des
 #   Laufs ist sie schon die neue. Sind nur die Daten zurueck (Vermerk nennt VERSION als Ziel), ist auch der Baum noch der neue, dann gilt
-#   FROM_COMPOSE. Ohne VERSION (Ersteinrichtung) zaehlt die laufende Datei; unlesbar = braucht es.
+#   FROM_COMPOSE. Ohne VERSION (Ersteinrichtung) zaehlt die laufende Datei. Unlesbar oder leer = braucht es nicht: So ist fast jede Installation, und ein
+#   zu Unrecht gestartetes n8n naehme dem Dienst kern den Port 5678.
 installed_needs_n8n() {
-  local v note back rc=0
+  local v note back file rc=0
   back="$(lifeagents_runtime_dir)/provisioning/compose/compose.yml"
   v="$(_rt_installed_cat "$(lifeagents_version_marker)")" || rc=$?
-  case "$rc" in 0) ;; 1) compose_needs_n8n "$LA_COMPOSE_FILE"; return ;; *) return 0 ;; esac
+  case "$rc" in 0) ;; 1) compose_needs_n8n "$LA_COMPOSE_FILE"; return ;; *) return 1 ;; esac
   note="$(_rt_installed_cat "${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/rollback.pending" || true)"
   if [ -n "$v" ] && grep -qxF "FROM_RELEASE=$v" <<<"$note" && grep -q '^FROM_COMPOSE=.' <<<"$note"; then back="$(sed -n 's/^FROM_COMPOSE=//p' <<<"$note")"; fi
-  compose_needs_n8n - <<<"$(_rt_installed_cat "$back")"
+  file="$(_rt_installed_cat "$back")" && [ -n "$file" ] && compose_needs_n8n - <<<"$file"
 }
 # _rt_installed_cat <pfad im master> — der Kern hat die Volumes nicht eingehaengt. rc 1 = fehlt, 2 = nicht lesbar.
 _rt_installed_cat() {
   if [ "${LA_CORE:-}" != 1 ]; then [ -e "$1" ] || return 1; cat "$1" 2>/dev/null || return 2; return 0; fi
   case "$1" in /var/lib/lifeagents/*) rt_vol_get var_la "${1#/var/lib/lifeagents/}" ;; *) rt_vol_get rt_tree "${1#/usr/local/lib/lifeagents/}" ;; esac
 }
-# n8n_halt — n8n und Gateway anhalten; 0 nur, wenn Docker beide danach als stehend meldet (oder es sie nicht gibt). Direkt vor dem Start des
-#   Dienstes rufen, der Port 5678 uebernimmt.
+# n8n_halt — die Container n8n und gateway einer Version mit n8n anhalten; 0 nur, wenn Docker beide danach als stehend meldet oder es sie nicht
+#   gibt. Direkt vor dem Start des Dienstes rufen, der Port 5678 uebernimmt. Die Container bleiben stehen, bis compose.yml ihre Namen nicht mehr
+#   nennt; dann sind sie Waisen.
 n8n_halt() {
-  local u rc=0 k
-  for u in n8n lifeagents-llm-gateway; do
-    k=0; rt_container_running_known "$(_svc_container "$u")" || k=$?
-    if [ "$k" -eq 0 ]; then svc_stop "$u" || true; rt_container_running_known "$(_svc_container "$u")" || k=$?; fi
+  local s rc=0 k
+  if [ -n "$(rt_container_id "${LA_PROJECT}-n8n" || true)$(rt_container_id "${LA_PROJECT}-gateway" || true)" ]; then
+    _rt_compose stop n8n gateway >/dev/null 2>&1 || true
+  fi
+  for s in n8n gateway; do
+    k=0; rt_container_running_known "${LA_PROJECT}-$s" || k=$?
     [ "$k" -eq 1 ] || rc=1
   done
   return "$rc"
+}
+# n8n_wake — die vorhandenen Container n8n und gateway starten; nie fatal. Nur rufen, wenn die eingespielte Version sie braucht (installed_needs_n8n).
+#   Einzeln, denn fehlt einer, startete `compose start` auch den anderen nicht. Das Profil, weil beide Namen nur noch dort stehen.
+n8n_wake() {
+  local s
+  for s in gateway n8n; do
+    [ -z "$(rt_container_id "${LA_PROJECT}-$s" || true)" ] || COMPOSE_PROFILES=abgeloest _rt_compose start "$s" >/dev/null 2>&1 || true
+  done
 }
 # rt_service_env <dienst> <name> -> Wert aus der compose.yml dieses Stands (leer = leer oder nicht gesetzt); rc != 0 = Datei nicht lesbar oder
 #   Dienst unbekannt. Die aufgeloeste Fassung enthaelt das Superuser-Passwort: sie geht nur in jq. Braucht pipefail beim Aufrufer:
@@ -229,7 +214,7 @@ rt_service_env() {
   _rt_compose config --format json 2>/dev/null \
     | jq -er --arg s "$1" --arg n "$2" 'if .services[$s] then (.services[$s].environment[$n] // "") else error("unbekannt") end' 2>/dev/null
 }
-# kern_ingress_on — 0 = in dieser Version holt der Dienst die Nachrichten bei Telegram ab, nicht n8n. Nicht lesbar = aus. Ob er es gerade tut,
+# kern_ingress_on — 0 = in dieser Version holt der Dienst die Nachrichten bei Telegram ab. Nicht lesbar = aus. Ob er es gerade tut,
 #   sagt nur kern_receives.
 kern_ingress_on() { [ "$(rt_service_env kern KERN_INGRESS)" = on ]; }
 # kern_receives — 0 = der Dienst holt Nachrichten ab: letzter Abruf jünger als 180 s (ein Abruf hält 50 s, die längste Pause danach 30 s),
@@ -285,7 +270,7 @@ rt_volumes_ensure() {
 rt_stack_config_check() { _rt_compose config --quiet; }
 # rt_stack_pull <dienste…> — fehlende Images dieser Dienste vorab laden (per Digest festgelegt: ein lokaler Treffer
 # genuegt, wie bei rt_image_ensure; so scheitert ein Update nicht an einer Registry-Stoerung fuer Vorhandenes). Vor dem Stopp
-# von n8n gerufen, damit ein Netz- oder Platzfehler das Update abbricht, solange nichts steht; `up` laedt sonst erst danach.
+# der Dienste gerufen, damit ein Netz- oder Platzfehler das Update abbricht, solange nichts steht; `up` laedt sonst erst danach.
 # Die aufgeloeste Konfiguration traegt das Superuser-Passwort: sie geht nur in jq, nie in eine Ausgabe.
 rt_stack_pull() {
   local s img missing=()
@@ -330,8 +315,7 @@ rt_stack_up_wait() { _rt_compose up -d --wait --wait-timeout 180 "$@"; }
 rt_stack_ps() { _rt_compose ps --format '{{.Name}}\t{{.Service}}\t{{.State}}\t{{.Health}}'; }
 # rt_master_container -> Name des master-Containers (Host-Seite: Start-App bzw. CI).
 rt_master_container() { printf '%s-master' "$LA_PROJECT"; }
-# rt_master_write <ziel> — stdin als Datei (0600, root) in den master schreiben (Antwort-Datei; nie ueber argv, nie in
-# /shared — das sieht auch n8n).
+# rt_master_write <ziel> — stdin als Datei (0600, root) in den master schreiben (Antwort-Datei; nie ueber argv).
 rt_master_write() {
   # shellcheck disable=SC2016  # $1 wird erst in der Container-Shell ausgewertet
   docker exec -i "$(rt_master_container)" sh -c 'umask 077; mkdir -p "$(dirname "$1")"; cat > "$1"' _ "$1"
@@ -441,13 +425,14 @@ rt_volume_create_own() { docker volume create --label "${LA_LABEL}=${LA_PROJECT}
 _rt_all_profiles() { _rt_compose config --profiles | paste -sd, -; }
 # rt_stack_images -> "<dienst> <abbild>" je Dienst aller Profile. Die aufgeloeste Fassung traegt das Superuser-Passwort:
 #   sie geht nur in jq, nie in eine Ausgabe.
-rt_stack_images() { _rt_stack_config '.services // {} | to_entries[] | select(.value.image) | "\(.key) \(.value.image)"'; }
+rt_stack_images() { _rt_stack_config 'select(.value.image) | "\(.key) \(.value.image)"'; }
 # rt_stack_services -> "<dienst> <container>" je Dienst aller Profile (Namen laut compose.yml, nur lesend).
-rt_stack_services() { _rt_stack_config '.services // {} | to_entries[] | "\(.key) \(.value.container_name // "")"'; }
-_rt_stack_config() {   # <jq-ausdruck>
+rt_stack_services() { _rt_stack_config '"\(.key) \(.value.container_name // "")"'; }
+_rt_stack_config() {   # <jq-ausdruck je Dienst>; ohne die abgeloesten Namen (Profil abgeloest): `stack start` weckte sonst einen stehenden n8n-Container
   local profiles
   profiles="$(_rt_all_profiles)" || return 1
-  COMPOSE_PROFILES="$profiles" _rt_compose config --format json 2>/dev/null | jq -r "$1" 2>/dev/null
+  COMPOSE_PROFILES="$profiles" _rt_compose config --format json 2>/dev/null \
+    | jq -r '.services // {} | to_entries[] | select(.value.profiles != ["abgeloest"]) | '"$1" 2>/dev/null
 }
 # rt_stack_start <dienste…> — vorhandene Container dieser Dienste starten (legt nie etwas an; Profil-Dienste eingeschlossen).
 rt_stack_start() {
@@ -680,7 +665,7 @@ rt_host_gateway() {
 rt_container_id() { docker inspect -f '{{.Id}}' "$1" 2>/dev/null; }
 # rt_stack_refresh — edge, cards und die laufenden Profil-Dienste (wan, lan, tailscale) auf den Stand dieser compose.yml bringen: `up -d
 #   --no-deps` legt nur neu an, was sich geaendert hat (z. B. ein neuer Pin nach einem Update), sonst no-op. Den Bild-Maler startet der
-#   Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. Nie das Gateway (`up` startete es) und nie
+#   Installer nur per `docker restart` neu (enable_start_unit), ein neuer Pin kaeme so nie an. Nie
 #   anchor: seine Neuanlage risse den Pod ab. tailscale haengt im Namensraum von edge; die Compose-Pruefsumme sieht nur `service:edge`, nicht
 #   die Kennung -> nach einer Neuanlage von edge tailscale gezielt neu anlegen. rc 1 = mindestens ein Aufruf scheiterte.
 rt_stack_refresh() {
@@ -711,16 +696,14 @@ rt_app_db_mb() {
 }
 
 # rt_target_images <compose-datei> <master-image> — die Dienst-Abbilder eines anderen Stands (Ziel eines Updates oder Rueckwegs)
-#   bereitlegen; fehlende werden geladen. n8n und Gateway nur, wenn jener Stand sie braucht, tailscale/wan/lan nur, wenn sie laufen, alle fuenf
-#   nur, wenn er sie kennt: `compose pull` eines unbekannten Dienstes scheitert immer. rc != 0: eines fehlt weiter.
+#   bereitlegen; fehlende werden geladen. tailscale/wan/lan nur, wenn sie laufen und
+#   er sie kennt: `compose pull` eines unbekannten Dienstes scheitert immer. rc != 0: eines fehlt weiter.
 # shellcheck disable=SC2030,SC2031  # bewusst nur in der Teilschale: Datei + Image des anderen Stands fuer genau diese Aufrufe
 rt_target_images() {
   local cf="$1" img="$2"
   (
     export LA_MASTER_IMAGE="$img"; LA_COMPOSE_FILE="$cf"
-    known="$(rt_stack_images || true)"; svcs=(postgres)
-    if compose_needs_n8n "$cf"; then for s in n8n gateway; do if [ -z "$known" ] || grep -q "^$s " <<<"$known"; then svcs+=("$s"); fi; done; fi
-    svcs+=(edge)
+    known="$(rt_stack_images || true)"; svcs=(postgres edge)
     for s in tailscale wan lan; do
       if rt_container_running "${LA_PROJECT}-$s" && grep -q "^$s " <<<"$known"; then svcs+=("$s"); fi
     done

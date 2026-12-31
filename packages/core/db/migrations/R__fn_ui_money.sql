@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_ui_money (READ-ONLY, IMMUTABLE — typisierter Wert fester Texte)
 --   Eingabe: p_value numeric, p_currency text (Default 'EUR'), p_sign boolean, p_whole boolean, p_unit boolean.
---   Betrag als typisierter Rohwert {kind:'money', value, currency} fuer core.fn_ui_tpl-Parameter; der Workflow
+--   Betrag als typisierter Rohwert {kind:'money', value, currency} fuer core.fn_ui_tpl-Parameter; der Dienst
 --   formatiert per Intl im Locale des Empfaengers (nie to_char: das Format hinge an lc_numeric der Session).
 --   value auf 2 Stellen gerundet (Anzeige-Wert; gerechnet ist vorher), NULL -> null (Renderer: '—').
 --   p_sign = true -> zusaetzlich sign:true (Renderer setzt '+' vor positive Betraege, z. B. Gewinn seit Kauf); der

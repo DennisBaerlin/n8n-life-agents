@@ -266,7 +266,7 @@ if (-not ('CloneScan.Finder' -as [type])) {
 
 # Sprache einer Datei; $null = nicht geprueft. 'tpl' entscheidet erst der Inhalt (bash-Shebang).
 function Get-CloneLang([string]$Path) {
-    if ($Path -match '^(packages/[^/]+/workflows/|docs/site/public/|tests/.*\.sql$)|(^|/)(vendor|node_modules)/') { return $null }
+    if ($Path -match '^(docs/site/public/|tests/.*\.sql$)|(^|/)(vendor|node_modules)/') { return $null }
     switch -Regex -CaseSensitive ($Path) {
         '\.(ps1|psm1|psd1)$' { return 'ps' }
         '\.sql$' { return 'sql' }

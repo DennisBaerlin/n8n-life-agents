@@ -29,7 +29,7 @@
       "reason": "Interne Depot-Auswahl (RETURNS TABLE id, name) fuer Mini-App und fn_depot_performance; die Anzeige baut dort fn_app_account_value bzw. depot_label."
     }
   ],
-  "workflow": [],
+  "card": [],
   "followup": [
     {
       "name": "packages/finance/db/migrations/R__fn_app_screen_accounts.sql|finance.fn_app_screen_accounts|a.name",

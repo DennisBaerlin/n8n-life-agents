@@ -1,8 +1,8 @@
 ﻿#Requires -Version 7.6
 # ui_literal_lint.ps1 -- "kein neuer fest deutscher Nutzertext" (hartes Gate).
 # Feste Nutzertexte kommen aus dem Textkatalog (packages/<pkg>/locales/<lang>.json,
-# docs/package-contract.md §3.11) in der Sprache des Empfaengers; ein deutsches Literal in einem Telegram-Send, Code-/
-# Set-Node oder einer R__-fn waere ein Rueckfall. Mechanik = Ratchet (Baseline-Allowlist): jede vorhandene Stelle
+# docs/package-contract.md §3.11) in der Sprache des Empfaengers; ein deutsches Literal im Dienst kern
+# oder in einer R__-fn waere ein Rueckfall. Mechanik = Ratchet (Baseline-Allowlist): jede vorhandene Stelle
 # steht in scripts/build/ui_literal_allowlist.json mit Begruendung. Erlaubte Gruende (reason, ein Nutzertext gehoert in den Katalog):
 # model:<warum> = Text fuers Sprachmodell, kein Nutzertext;
 # admin:<warum> = RAISE/Konsolen-Meldung fuer den Betreiber; data:<warum> = gespeicherter Inhalt, Originalsprache nach
@@ -11,10 +11,6 @@
 #   - Found < Allowlist  -> eine Stelle wurde umgestellt (FAIL: Allowlist schrumpfen);
 #   - Allowlist-Eintrag ohne Fund -> Orphan (FAIL: entfernen).
 # Scan:
-#   (a) gebaute Workflows packages/*/workflows/*.json (die Deploy-Vertraege): Telegram-Nodes (alle Text-Parameter inkl.
-#       Knopf-Texte und Toasts; callback_data/chatId/... nicht), Code-Nodes (String-Literale im jsCode, Kommentare
-#       gestrippt), Set-Nodes (Zuweisungs-Werte). Bei n8n-Ausdruecken ('=...') zaehlen der Text ausserhalb {{ }} und die
-#       JS-String-Literale darin. Ort = "<workflow> / <node>".
 #   (b) packages/*/db/migrations/R__*.sql: String-Literale im Code-Anteil (Kommentare quote-aware gestrippt). Ort = Pfad.
 #   (c) Telegram-Texte des Installers provisioning/*.sh + provisioning/lib/**/*.sh. Senken: Formular-Argumente
 #       text=/caption= (-F, --form, --form-string, --data-urlencode, --data, -d) und jedes Argument eines Helfers, das
@@ -31,9 +27,9 @@
 #       deutsche Signatur und in jeder Sprache (reine Kleinbuchstaben-Schluessel ausgenommen). Ort = Pfad.
 #   (e) Pakete im Dienst kern (Manifest "runtime": "kern"), packages/<pkg>/kern/**/*.ts: jeder Text und jede Vorlage. Ausgenommen sind die
 #       Felder description, die Konstanten SYSTEM und <NAME>_SYSTEM (beides liest nur das Modell) und noCard (Begruendung im Code). Ort = Pfad.
-# Treffer (a)/(b)/(d)/(e) = Literal mit deutscher Signatur (Umlaut/ß oder ein typisches deutsches Funktionswort) und mindestens
+# Treffer (b)/(d)/(e) = Literal mit deutscher Signatur (Umlaut/ß oder ein typisches deutsches Funktionswort) und mindestens
 # einem Wort aus >= 3 Buchstaben; Katalog-Keys, englische Gruende/Codes und Identifier fallen so heraus.
-# Selbst-Asserts laufen vor jedem Scan, Scope-Selbst-Asserts (kein Workflow, keine R__-/Init-Datei, Helfer-Senke nicht erkannt)
+# Selbst-Asserts laufen vor jedem Scan, Scope-Selbst-Asserts (keine Dienst-Quelle, keine R__-/Init-Datei, Helfer-Senke nicht erkannt)
 # danach; stirbt die Erkennung still, bricht der Lint.
 # Aufruf: .\scripts\ui_literal_lint.ps1 [-Verbose] [-Baseline]
 #         .\scripts\ui_literal_lint.ps1 -ShellFile a.sh,b.sh   (nur Scan (c) dieser Dateien, ohne Allowlist; Test-Einstieg)
@@ -57,25 +53,8 @@ function Test-GermanText([string]$S) {
     if ($S -match '^[a-z][a-z0-9_]*(\.[a-z0-9_]+){2,}$') { return $false }   # Katalog-Key
     return $germanRx.IsMatch($S)
 }
-# JS-/SQL-String-Literale ('...' | "..." | `...`) einer Code-Zeile (Kommentar-Anteil vorher gestrippt).
-$jsLitRx  = [regex]"'((?:[^'\\]|\\.)*)'|""((?:[^""\\]|\\.)*)""|``((?:[^``\\]|\\.)*)``"
 $sqlLitRx = [regex]"'((?:[^']|'')*)'"
-function Get-JsLiterals([string]$Code) {
-    foreach ($m in $jsLitRx.Matches($Code)) {
-        foreach ($g in 1, 2, 3) { if ($m.Groups[$g].Success) { $m.Groups[$g].Value } }
-    }
-}
-# JS-Zeilenkommentar quote-aware strippen.
-function Get-JsCode([string]$Line) {
-    $q = $null
-    for ($i = 0; $i -lt $Line.Length; $i++) {
-        $c = $Line[$i]
-        if ($q) { if ($c -eq '\') { $i++; continue }; if ($c -eq $q) { $q = $null }; continue }
-        if ($c -eq "'" -or $c -eq '"' -or $c -eq '`') { $q = $c; continue }
-        if ($c -eq '/' -and $i + 1 -lt $Line.Length -and $Line[$i + 1] -eq '/') { return $Line.Substring(0, $i) }
-    }
-    return $Line
-}
+# Code-Anteil einer SQL-Zeile (Kommentar quote-aware gestrippt).
 function Get-SqlCode([string]$Line) {
     $inS = $false
     for ($i = 0; $i -lt $Line.Length; $i++) {
@@ -85,27 +64,6 @@ function Get-SqlCode([string]$Line) {
         if ($c -eq '-' -and $i + 1 -lt $Line.Length -and $Line[$i + 1] -eq '-') { return $Line.Substring(0, $i) }
     }
     return $Line
-}
-# Texte eines n8n-Parameter-Werts: Ausdruck ('=...') -> Text ausserhalb {{ }} + JS-Literale darin; sonst der Wert.
-function Get-ParamTexts([string]$V) {
-    if (-not $V.StartsWith('=')) { return , $V }
-    $body = $V.Substring(1)
-    $out = New-Object System.Collections.Generic.List[string]
-    foreach ($seg in [regex]::Split($body, '\{\{[\s\S]*?\}\}')) { if ($seg.Trim()) { $out.Add($seg) } }
-    foreach ($m in [regex]::Matches($body, '\{\{([\s\S]*?)\}\}')) {
-        foreach ($l in (Get-JsLiterals $m.Groups[1].Value)) { $out.Add($l) }
-    }
-    return $out.ToArray()
-}
-# Alle String-Blaetter eines Parameter-Baums (ohne nicht-textuelle Schluessel).
-$skipKeys = @('chatId', 'callback_data', 'url', 'resource', 'operation', 'chatApproval', 'approverIds', 'parse_mode',
-              'parseMode', 'draftId', 'queryId', 'callbackQueryId', 'fileId', 'messageId', 'replyToMessageId', 'webhookId')
-function Get-StringLeaves($Obj, [string]$Key = '') {
-    if ($null -eq $Obj) { return }
-    if ($skipKeys -contains $Key) { return }
-    if ($Obj -is [string]) { $Obj; return }
-    if ($Obj -is [System.Collections.IEnumerable] -and -not ($Obj -is [string])) { foreach ($x in $Obj) { Get-StringLeaves $x $Key }; return }
-    if ($Obj -is [psobject]) { foreach ($p in $Obj.PSObject.Properties) { Get-StringLeaves $p.Value $p.Name } }
 }
 
 # --- Scan (d): ganze SQL-Datei (mehrzeilige Literale) -------------------------------------------------------------
@@ -496,24 +454,13 @@ function Read-ShFiles([string[]]$Paths) {
 
 # --- Selbst-Asserts ---------------------------------------------------------------------------------------------
 $selfCases = @(
-    @{ k = 'param'; c = '=Hallo {{ $json.x }}, willkommen!';                         want = @('Hallo ', ', willkommen!') }
-    @{ k = 'param'; c = "={{ 'Nicht verfügbar' }}";                                   want = @('Nicht verfügbar') }
-    @{ k = 'param'; c = "={{ ((`$json.t || {})['core.orch.x'] || 'core.orch.x') }}";   want = @() }
-    @{ k = 'param'; c = 'Danke! Deine Anfrage wurde gesendet.';                        want = @('Danke! Deine Anfrage wurde gesendet.') }
-    @{ k = 'js';    c = "const a = 'Bitte prüfen'; // und noch ein Kommentar";          want = @('Bitte prüfen') }
-    @{ k = 'js';    c = "const b = 'unknown action'; const u = 'https://x.y/z';";      want = @() }
-    @{ k = 'sql';   c = "RETURN jsonb_build_object('toast', 'Absender nicht erkannt'); -- der Kommentar"; want = @('Absender nicht erkannt') }
-    @{ k = 'sql';   c = "RAISE EXCEPTION 'unknown est action %', v;";                   want = @() }
+    @{ c = "RETURN jsonb_build_object('toast', 'Absender nicht erkannt'); -- der Kommentar"; want = @('Absender nicht erkannt') }
+    @{ c = "RAISE EXCEPTION 'unknown est action %', v;";                   want = @() }
 )
 foreach ($sc in $selfCases) {
-    $cands = switch ($sc.k) {
-        'param' { @(Get-ParamTexts $sc.c) }
-        'js'    { @(Get-JsLiterals (Get-JsCode $sc.c)) }
-        'sql'   { @($sqlLitRx.Matches((Get-SqlCode $sc.c)) | ForEach-Object { $_.Groups[1].Value }) }
-    }
-    $got = @($cands | Where-Object { Test-GermanText $_ })
+    $got = @($sqlLitRx.Matches((Get-SqlCode $sc.c)) | ForEach-Object { $_.Groups[1].Value } | Where-Object { Test-GermanText $_ })
     if (($got -join '|') -ne (@($sc.want) -join '|')) {
-        Fail "Selbst-Assert ($($sc.k)): '$($sc.c)' -> erwartet [$(@($sc.want) -join ', ')], gefunden [$($got -join ', ')] -- Erkennung defekt"
+        Fail "Selbst-Assert (sql): '$($sc.c)' -> erwartet [$(@($sc.want) -join ', ')], gefunden [$($got -join ', ')] -- Erkennung defekt"
     }
 }
 $shSelf = New-ShFile 'selftest.sh' @(
@@ -586,33 +533,6 @@ function Add-Found([string]$Where, [string]$Val) {
     $k = "$Where|$Val"
     if ($script:found.ContainsKey($k)) { $script:found[$k]++ } else { $script:found[$k] = 1 }
 }
-$wfCount = 0
-foreach ($wfDir in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object { Join-Path $_.FullName 'workflows' } | Where-Object { Test-Path $_ })) {
-    foreach ($file in (Get-ChildItem $wfDir -Filter '*.json')) {
-        $wf = [System.IO.File]::ReadAllText($file.FullName, $u8) | ConvertFrom-Json
-        if (-not $wf.nodes) { continue }
-        $wfCount++
-        foreach ($n in $wf.nodes) {
-            $where = "$($wf.name) / $($n.name)"
-            switch ([string]$n.type) {
-                'n8n-nodes-base.telegram' {
-                    foreach ($v in (Get-StringLeaves $n.parameters)) { foreach ($t in (Get-ParamTexts $v)) { if (Test-GermanText $t) { Add-Found $where $t } } }
-                }
-                'n8n-nodes-base.code' {
-                    foreach ($line in ([string]$n.parameters.jsCode -split "`n")) {
-                        foreach ($t in (Get-JsLiterals (Get-JsCode $line))) { if (Test-GermanText $t) { Add-Found $where $t } }
-                    }
-                }
-                'n8n-nodes-base.set' {
-                    foreach ($a in @($n.parameters.assignments.assignments)) {
-                        if ($null -eq $a -or -not ($a.value -is [string])) { continue }
-                        foreach ($t in (Get-ParamTexts $a.value)) { if (Test-GermanText $t) { Add-Found $where $t } }
-                    }
-                }
-            }
-        }
-    }
-}
 $sqlCount = 0
 foreach ($f in (Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\R__*.sql'))) {
     $sqlCount++
@@ -635,7 +555,7 @@ $tsCount = 0
 foreach ($d in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory)) {
     foreach ($src in (Get-KernSources $d.FullName)) { $tsCount++; foreach ($t in (Get-TsFindings $src.Text)) { Add-Found $src.Rel $t } }
 }
-if ($wfCount + $tsCount -eq 0) { Fail 'Scope-Selbst-Assert: weder Ablaeufe noch Dienst-Quellen gefunden -- Scan tot (Pfad?)' }
+if ($tsCount -eq 0) { Fail 'Scope-Selbst-Assert: keine Dienst-Quellen gefunden -- Scan tot (Pfad?)' }
 $prov = Join-Path $RepoRoot 'provisioning'
 $shPaths = @(Get-ChildItem $prov -Filter '*.sh' -File) + @(Get-ChildItem (Join-Path $prov 'lib') -Filter '*.sh' -File -Recurse)
 $shRes = Invoke-ShScan @(Read-ShFiles ($shPaths | ForEach-Object { $_.FullName }))
@@ -689,6 +609,6 @@ foreach ($key in ($allow.Keys | Sort-Object)) {
     }
 }
 if ($Verbose) { foreach ($k in ($found.Keys | Sort-Object)) { Write-Host "  $k = $($found[$k])" -ForegroundColor DarkGray } }
-if ($fails -eq 0) { Write-Host "ui_literal_lint: OK ($($found.Count) allowlistete Stelle(n) aus $wfCount Workflows + $sqlCount R__- + $($baseFiles.Count) Init-/V__-Dateien + $tsCount Dienst-Quellen, kein neuer deutscher Text)" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "ui_literal_lint: OK ($($found.Count) allowlistete Stelle(n) aus $sqlCount R__- + $($baseFiles.Count) Init-/V__-Dateien + $tsCount Dienst-Quellen, kein neuer deutscher Text)" -ForegroundColor Green }
 else { Write-Host "ui_literal_lint: $fails Fehler" -ForegroundColor Red }
 exit ([Math]::Min($fails, 255))

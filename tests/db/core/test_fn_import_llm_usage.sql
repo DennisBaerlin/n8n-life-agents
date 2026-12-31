@@ -1,5 +1,5 @@
 -- tests/db/core/test_fn_import_llm_usage.sql
--- core.fn_import_llm_usage(p) — Import der Gateway-Mitschrift (usage.jsonl via GET /__usage) nach core.llm_usage:
+-- core.fn_import_llm_usage(p) — Import der Mitschrift des Dienstes nach core.llm_usage:
 --   idempotent ueber id (zweiter Import = 0 neu), ungueltige Zeilen werden gezaehlt und uebersprungen (nie RAISE),
 --   ungueltiger Workflow-Name -> wf NULL ("Sonstige"), Retention 13 Monate inline, `after` = Cursor fuer den
 --   naechsten Abruf (13-stellige ms von max(ts) minus 10 Min Ueberlappung). rows kein Array -> RAISE (Bau-Fehler).

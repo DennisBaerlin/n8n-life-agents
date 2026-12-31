@@ -10,7 +10,7 @@
 --               hoechstens 24 h (blockierter Bot, Netz weg: nicht jede 10 Minuten vergeblich). Gezaehlt wird je Lauf:
 --               weitere Fehlschlaege, solange retry_after in der Zukunft liegt (die uebrigen Texte desselben Laufs),
 --               aendern nichts.
---   Rueckgabe: {ok:true}. Kaputter Schluessel oder sent kein boolean wirft (Code-Fehler im Workflow).
+--   Rueckgabe: {ok:true}. Kaputter Schluessel oder sent kein boolean wirft (Code-Fehler im Dienst).
 --   INVOKER wie core.fn_heartbeat_claim.
 --   Tests: tests/db/core/test_fn_heartbeat_finish.sql
 -- ============================================================

@@ -1,5 +1,4 @@
-// Was der n8n-Bau aus den Manifesten aller Pakete in die Abläufe einsetzt (scripts/build/build.ps1, lib/agent_routing.ps1), hier beim
-// ersten Gebrauch gelesen. Core kennt so kein Paket beim Namen. Grundlage sind alle Pakete im Baum, nicht nur die installierten.
+// Angaben aus den Manifesten aller Pakete, beim ersten Gebrauch gelesen (Zwilling: scripts/build/lib/agent_routing.ps1). Core kennt so kein Paket beim Namen. Grundlage sind alle Pakete im Baum, nicht nur die installierten.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PackageName } from '../../../../provisioning/kern/src/types.ts';

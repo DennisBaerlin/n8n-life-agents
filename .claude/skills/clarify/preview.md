@@ -23,7 +23,7 @@ Aufnehmen heißt: jeder betroffene Bildschirm und Zustand, hell und dunkel, dazu
 
 ## Übersicht-App
 
-Zur App zählen `packages/<pkg>/build/app/**`, `core.main_app_serve`, `provisioning/kern/src/app.ts`, `*fn_app_*`, Texte `<pkg>.app.*` und `app_screens` im Manifest. Ändern geht nur im App-Fenster, das der Owner öffnet: `.\scripts\grant_app_window.ps1`. Vorschau und Datenmodell gehen ohne. Eine geänderte Rechen-`fn_*` kann die Anzeige mitverändern: dem Owner sagen. Ändert sich der Bildschirm Vermögen, die Doku-Bilder neu machen: `.\scripts\dev\render_app_screenshots.ps1`, danach `.\scripts\build_site.ps1`.
+Zur App zählen `packages/<pkg>/build/app/**`, `provisioning/kern/src/app.ts`, `*fn_app_*`, Texte `<pkg>.app.*` und `app_screens` im Manifest. Ändern geht nur im App-Fenster, das der Owner öffnet: `.\scripts\grant_app_window.ps1`. Vorschau und Datenmodell gehen ohne. Eine geänderte Rechen-`fn_*` kann die Anzeige mitverändern: dem Owner sagen. Ändert sich der Bildschirm Vermögen, die Doku-Bilder neu machen: `.\scripts\dev\render_app_screenshots.ps1`, danach `.\scripts\build_site.ps1`.
 
 ## Doku-Seite
 

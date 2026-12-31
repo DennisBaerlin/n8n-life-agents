@@ -20,9 +20,6 @@ function Test-Sql([string]$Name, [string]$Sql, [bool]$ExpectRed, [string]$Allow 
     if ($Allow) { $files['scripts\build\account_label_allowlist.json'] = $Allow }
     Test-LintCase -Lint $lint -Name $Name -Files $files -ExpectRed $ExpectRed -ExpectText $ExpectText
 }
-function Test-Wf([string]$Name, [string]$Ps, [bool]$ExpectRed) {
-    Test-LintCase -Lint $lint -Name $Name -Files @{ 'packages\x\build\workflows\tools\t.ps1' = $Ps } -ExpectRed $ExpectRed
-}
 
 $fromA = "FROM finance.accounts a WHERE a.id = 1"
 Test-Sql 'jsonb-Wert mit Namen ist rot' (New-Fn "RETURN (SELECT jsonb_build_object('account', a.name) $fromA);") $true '' 'a.name'
@@ -56,19 +53,11 @@ Test-LintCase -Lint $lint -Name 'GRANT EXECUTE ist kein dynamisches SQL' -Files 
 
 $bad = (New-Fn "RETURN (SELECT jsonb_build_object('account', a.name) $fromA);")
 $key = 'packages/x/db/migrations/R__fn_t.sql|x.fn_t|a.name'
-Test-Sql 'Begruendete Ausnahme ist gruen' $bad $false ('{"sql":[{"name":"' + $key + '","reason":"Abgleich"}],"workflow":[],"followup":[]}')
-Test-Sql 'Folgeplan-Ausnahme ist gruen' $bad $false ('{"sql":[],"workflow":[],"followup":[{"name":"' + $key + '","reason":"eigener Plan"}]}') 'Folgeplan'
-Test-Sql 'Ausnahme ohne Treffer ist rot' (New-Fn "RETURN NULL;") $true ('{"sql":[{"name":"' + $key + '","reason":"Abgleich"}],"workflow":[],"followup":[]}') 'ohne Treffer'
-Test-Sql 'Ausnahme ohne Grund ist rot' $bad $true ('{"sql":[{"name":"' + $key + '","reason":""}],"workflow":[],"followup":[]}') 'ohne name oder reason'
+Test-Sql 'Begruendete Ausnahme ist gruen' $bad $false ('{"sql":[{"name":"' + $key + '","reason":"Abgleich"}],"card":[],"followup":[]}')
+Test-Sql 'Folgeplan-Ausnahme ist gruen' $bad $false ('{"sql":[],"card":[],"followup":[{"name":"' + $key + '","reason":"eigener Plan"}]}') 'Folgeplan'
+Test-Sql 'Ausnahme ohne Treffer ist rot' (New-Fn "RETURN NULL;") $true ('{"sql":[{"name":"' + $key + '","reason":"Abgleich"}],"card":[],"followup":[]}') 'ohne Treffer'
+Test-Sql 'Ausnahme ohne Grund ist rot' $bad $true ('{"sql":[{"name":"' + $key + '","reason":""}],"card":[],"followup":[]}') 'ohne name oder reason'
 
-Test-Wf 'Karten-Zeile mit Namensfeld ist rot' "    (New-HitlLine 'finance.label.account' `"`$S.account_name`")`n" $true
-Test-Wf 'Karten-Zeile mit Label ist gruen' "    (New-HitlLine 'finance.label.account' `"```$('Resolve Account').item.json.label`")`n" $false
-Test-Wf 'Konto-Key ohne Label ist rot' "    (New-HitlLine 'finance.label.depot' `"`$S.depot`")`n" $true
-Test-Wf 'Mehrzeiliger Parameter mit Namen ist rot' "    (New-HitlNote -Key 'finance.note.x' -Params @{`n        account = `"`$S.from_account_name`"`n        free = 1 })`n" $true
-Test-Wf 'Vorhanden-Pruefung ist gruen' "    (New-HitlLine 'finance.label.debit_account' `"(`$S.debit_account_name ? `$L.label : null)`" -If `"`$S.debit_account_name`")`n" $false
-Test-Wf 'Pg-Parameter ist gruen' "    -Params ([ordered]@{ account_name = '`$(''Start'').item.json.account_name' })`n" $false
-
-# Dieselben Regeln fuer ein Paket im Dienst kern.
 function Test-Kern([string]$Name, [string]$Ts, [bool]$ExpectRed, [string]$ExpectText = '') {
     Test-LintCase -Lint $lint -Name $Name -Files @{ 'packages\x\manifest.json' = '{"runtime":"kern"}'; 'packages\x\kern\tools\t.ts' = $Ts } -ExpectRed $ExpectRed -ExpectText $ExpectText
 }

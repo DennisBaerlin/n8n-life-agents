@@ -1,8 +1,8 @@
 -- ============================================================
 -- agent.fn_memory_append(p) — eine Gesprächsrunde ins Gedächtnis eines Agenten schreiben
---   Schreibt agent.<memory>_chat_memory im Format des n8n-Knotens Postgres Chat Memory, damit der Agent jederzeit wieder unter n8n
---   laufen kann. Alle Zeilen in einer Anweisung: die Frage (user), je Werkzeug-Runde (steps) ein Aufruf und sein Ergebnis, die Antwort
---   (assistant, nur wenn nicht leer). Form wie agent.fn_set_router_button_turn. Fehlt die Tabelle, legt sie sie an wie der Knoten; den
+--   Schreibt agent.<memory>_chat_memory in der Form, die schon das Gedaechtnis aus der Zeit mit n8n hat: Beides liegt in
+--   derselben Tabelle. Alle Zeilen in einer Anweisung: die Frage (user), je Werkzeug-Runde (steps) ein Aufruf und sein Ergebnis, die Antwort
+--   (assistant, nur wenn nicht leer). Form wie agent.fn_set_router_button_turn. Fehlt die Tabelle, legt sie sie an; den
 --   Schutz gegen Denkblöcke hängt der DDL-Wächter an (agent.chat_memory_guard_init.sql).
 --   Eingabe p: {memory (^[a-z][a-z0-9_]{1,40}$), session, user, assistant?, steps?: [{id, tool, input, result, ok}]}. Rückgabe {ok:true}.
 --   Fehlende oder ungültige Angaben: RAISE. INVOKER, weil sie einen Tabellennamen aus der Eingabe bildet.

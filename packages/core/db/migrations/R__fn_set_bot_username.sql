@@ -4,7 +4,7 @@
 --   einen von Hand gesetzten Wert; der Update-Seed laesst ihn stehen (Wert ungleich Default, core.fn_config_seed).
 --   Rueckgabe: {ok:true, changed} (false = Wert stimmte schon, kein Schreibvorgang);
 --              {ok:false, code:'invalid_name'|'no_row', reason}.
---   Aufrufer: postgres-Superuser (provisioning/lib/deploy_workflows.sh _sync_bot_username).
+--   Aufrufer: postgres-Superuser (provisioning/lib/telegram_cli.sh _sync_bot_username).
 --   Tests: tests/db/core/test_fn_set_bot_username.sql, tests/mock_telegram/bot_username_cases.sh
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_set_bot_username(p_name text)

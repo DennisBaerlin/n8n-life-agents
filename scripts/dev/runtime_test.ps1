@@ -10,13 +10,14 @@
 #   - Daten-Seed (tests/mock_runtime/seed_pipe_cases.sh): keine Pipe mit fruehem Leser, die unter pipefail mit 141 abbricht.
 #   - Daten-Seed (tests/mock_runtime/seed_cron_disable_cases.sh): der Install-Schalter CRON_DISABLE der Test-Installationen.
 #   - Dienst kern (tests/mock_runtime/kern_cases.sh): install_kern.sh und `lifeagents runs`.
-# docker ist dort eine Attrappe (PATH): nichts wird wirklich gestartet. Braucht kein n8n und kein Netz.
+# docker ist dort eine Attrappe (PATH): nichts wird wirklich gestartet. Braucht kein Netz.
 # Der Wegwerf-Container stammt aus dem master-Abbild des Arbeitsstands (baut das Abbild;
 # $env:N8NTEST_CONTAINER = eigener Projektname ist Pflicht; Container am Ende abgebaut).
-# Usage:  .\scripts\dev\runtime_test.ps1 [-Part 1|2] [-Verbose]
-#   -Part: nur dieser Teil (1 = alles ausser den Rueckweg-Faellen, 2 = nur sie, siehe cases.sh); ohne -Part alles.
+# Usage:  .\scripts\dev\runtime_test.ps1 [-Part 1|2|3] [-Verbose]
+#   -Part: nur dieser Teil (1 = alles ausser Rueckweg und Dienst kern, 2 und 3 = die Rueckweg-Faelle, siehe cases.sh, 3 dazu
+#          kern_cases.sh); ohne -Part alles.
 # Exit-Code = Anzahl Fehler.
-param([ValidateSet('', '1', '2')][string]$Part = '', [switch]$Verbose)
+param([ValidateSet('', '1', '2', '3')][string]$Part = '', [switch]$Verbose)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -34,9 +35,9 @@ Write-Host ("-" * 64)
 $passed = 0; $failed = 0
 try {
 $root = '/opt/runtime_test'
-$r = Invoke-Native docker @('exec', $Container, 'sh', '-c', "rm -rf $root && mkdir -p $root/packages/core $root/tests $root/scripts/build")
+$r = Invoke-Native docker @('exec', $Container, 'sh', '-c', "rm -rf $root && mkdir -p $root/packages/core")
 if ($r.Code -ne 0) { throw "Test-Verzeichnis im Container nicht anlegbar: $($r.Output -join ' | ')" }
-# tests/mock_llm = die echte KI-Attrappe fuer den Fall L.echter-weg; die Paket-Manifeste lesen die Paket-Fragen und -Antworten (Faelle P.*).
+# Die Paket-Manifeste lesen die Paket-Fragen und -Antworten (Faelle P.*).
 $manifestPairs = @()
 foreach ($d in Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory) {
     if ($d.Name -eq 'core' -or -not (Test-Path (Join-Path $d.FullName 'manifest.json'))) { continue }
@@ -44,21 +45,19 @@ foreach ($d in Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory) {
     if ($r.Code -ne 0) { throw "Paket-Verzeichnis $($d.Name) nicht anlegbar: $($r.Output -join ' | ')" }
     $manifestPairs += , @("packages\$($d.Name)\manifest.json", "packages/$($d.Name)/manifest.json")
 }
-# Workflow-Dateien aller Pakete: publish_order_cases.sh prueft die Veroeffentlichen-Reihenfolge am echten Baum (ohne Dateien waere der Fall leer gruen).
-foreach ($d in Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory) {
-    if (-not (Test-Path (Join-Path $d.FullName 'workflows'))) { continue }
-    $r = Invoke-Native docker @('exec', $Container, 'mkdir', '-p', "$root/packages/$($d.Name)")
-    if ($r.Code -ne 0) { throw "Paket-Verzeichnis $($d.Name) nicht anlegbar: $($r.Output -join ' | ')" }
-    $manifestPairs += , @("packages\$($d.Name)\workflows", "packages/$($d.Name)/workflows")
-}
 # tests/backup: altes Notfallblatt (fixtures/) und sein Erzeuger old_sheet_lib.sh fuer die Schluessel-Faelle B.*.
-foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales', 'packages/core/locales'), @('tests\mock_llm', 'tests/mock_llm'), @('tests\mock_runtime', 'mock_runtime'), @('tests\backup', 'backup'), @('scripts\build\layout_lint_allowlist.json', 'scripts/build/layout_lint_allowlist.json')) + $manifestPairs)) {
+foreach ($pair in (@(@('provisioning', 'provisioning'), @('packages\core\locales', 'packages/core/locales'), @('tests\mock_runtime', 'mock_runtime'), @('tests\backup', 'backup')) + $manifestPairs)) {
     $r = Invoke-Native docker @('cp', (Join-Path $RepoRoot $pair[0]), "${Container}:$root/$($pair[1])")
     if ($r.Code -ne 0) { throw "docker cp $($pair[0]) fehlgeschlagen: $($r.Output -join ' | ')" }
 }
 
 # cases.sh = die Betriebsart-Naht; seed_pipe_cases.sh = der Daten-Seed bricht an keiner Pipe mit fruehem Leser ab (141).
-$caseFiles = if ($Part -eq '2') { @('cases.sh') } else { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh', 'kern_cases.sh') }
+$caseFiles = switch ($Part) {
+    '1' { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh') }
+    '2' { @('cases.sh') }
+    '3' { @('cases.sh', 'kern_cases.sh') }
+    default { @('cases.sh', 'seed_pipe_cases.sh', 'seed_cron_disable_cases.sh', 'kern_cases.sh') }
+}
 foreach ($caseFile in $caseFiles) {
     $caseArgs = @('exec', $Container, 'bash', "$root/mock_runtime/$caseFile", $root)
     if ($Part -and $caseFile -eq 'cases.sh') { $caseArgs += $Part }

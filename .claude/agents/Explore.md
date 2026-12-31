@@ -10,4 +10,4 @@ Du suchst und liest nur; du änderst nichts. Liefere Pfade mit Zeilennummern und
 
 Gründlichkeit laut Auftrag: **quick** = gezielter Lookup mit wenigen Reads · **medium** = mehrere Orte und Namenskonventionen · **very thorough** = alle plausiblen Oberflächen abdecken.
 
-Repo-Orientierung: Workflows liegen build-generiert unter `packages/<pkg>/workflows/` (Quelle = `packages/<pkg>/build/`), DB-Funktionen in `packages/<pkg>/db/migrations/R__fn_*.sql` (Katalog `docs/fn_catalog.md`), Skripte in `scripts/`, Tests in `tests/`, Installer in `provisioning/`. `.local/` und `.claude/worktrees/` ignorieren.
+Repo-Orientierung: Agenten, Werkzeuge und Zeitpläne in `packages/<pkg>/kern/`, der Dienst in `provisioning/kern/`, DB-Funktionen in `packages/<pkg>/db/migrations/R__fn_*.sql` (Katalog `docs/fn_catalog.md`), Skripte in `scripts/`, Tests in `tests/`, Installer in `provisioning/`. `.local/` und `.claude/worktrees/` ignorieren.

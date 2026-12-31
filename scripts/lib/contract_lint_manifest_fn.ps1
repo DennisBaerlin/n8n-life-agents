@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $pkgDir, $RepoRoot, Read-Manifest, $errors): Pruefungen (45) und (46), beide: ein
-# Manifest-Block nennt eine fn des eigenen Pakets. Unten die Suche fuer Pakete im Dienst kern, zu (1), (6), (7), (9), (9b), (12b), (12g) und (27).
+# Manifest-Block nennt eine fn des eigenen Pakets. Unten die Suche in den Quellen des Dienstes kern, zu (1), (6), (7), (9), (9b), (12b), (12g) und (27).
 # ---------------------------------------------------------------
 # (45) PROMPT-ARTEN (docs/package-contract.md §2 prompt_kinds): jeder Eintrag ist ein Objekt {answer_fn, on_reply}; answer_fn
 #     zeigt ins eigene Paket-Schema und hat eine R__fn-Datei (sonst ueberspringt der Seeder still mit Warnung); on_reply ist
@@ -85,8 +85,7 @@ foreach ($sa in @(
 }
 
 # ---------------------------------------------------------------
-# PAKETE IM DIENST KERN (Manifest "runtime": "kern"): Was (1), (7), (9), (12b), (12g) und (27) sonst in den Ablaeufen suchen, steht dort in
-#     packages/<pkg>/kern/**/*.ts (Get-KernSources). Die Regeln selbst bleiben in contract_lint.ps1. Selbst-Asserts am Ende.
+# DIENST KERN: (1), (7), (9), (12b), (12g) und (27) suchen in packages/<pkg>/kern/**/*.ts (Get-KernSources). Die Regeln selbst bleiben in contract_lint.ps1. Selbst-Asserts am Ende.
 # ---------------------------------------------------------------
 . (Join-Path $PSScriptRoot 'config_reads.ps1')
 
@@ -119,13 +118,12 @@ function Get-KernDeadFnIssues($Files, [string]$SchemaAlt, $Known) {
 }
 
 # (12b) im Dienst: Er liest die Schluessel einzeln und nur, wenn das eigene Manifest sie nennt (secretNames in provisioning/kern/src/loader.ts).
-# $InWorkflows: Platzhalter, die ein in n8n gebliebener Dienst-Ablauf des Pakets noch traegt.
-function Get-KernCredentialIssues([string]$Pkg, $Block, [hashtable]$Read, [string[]]$InWorkflows) {
+function Get-KernCredentialIssues([string]$Pkg, $Block, [hashtable]$Read) {
     $declared = @()
     foreach ($c in @($Block.PSObject.Properties | Where-Object { $_ -and $_.Name -ne '_comment' })) {
         foreach ($e in @($c.Value.env.PSObject.Properties.Name)) {
             $declared += $e
-            if (-not $Read.ContainsKey($e) -and $InWorkflows -cnotcontains [string]$c.Value.placeholder) {
+            if (-not $Read.ContainsKey($e)) {
                 "CREDENTIALS ORPHAN: packages/$Pkg/manifest.json fragt credentials.$($c.Name).env.$e ab, aber keine Datei unter packages/$Pkg/kern/ liest ihn mit ctx.secret('$e') (tote Deklaration)."
             }
         }
@@ -192,7 +190,7 @@ $ksFiles = @{
 $ksUse = Get-KernUse @{ zz = @($ksFiles.Keys | Where-Object { $_ -clike 'packages/zz/*' } | ForEach-Object { @{ Rel = $_; Text = $ksFiles[$_] } }) }
 $ksTexts = Get-KernImportClosure @(@{ Rel = 'packages/zz/kern/crons/a.ts' }) { param($rel) $ksFiles[$rel] }   # lint-ignore: erfundener Pfad
 $ksRe = '(?i)UPDATE\s+agent\.core_contexts\b'
-$ksCred = '{"_comment":"x","c":{"placeholder":"__CRED_C__","env":{"ZZ_KEY":{},"ZZ_ID":{}}}}' | ConvertFrom-Json
+$ksCred = '{"_comment":"x","c":{"env":{"ZZ_KEY":{},"ZZ_ID":{}}}}' | ConvertFrom-Json
 $ksTaps = @(@{ Rel = 'provisioning/kern/src/ingress/callbacks/fixed.ts'; Text = "const X = [['nein', 1]];`nexport const FIXED: ReadonlyMap<string, Arm> = new Map<string, Arm>([`n  ['zza', a], ['zzb', b('x.fn_y', 'k')],`n]);" }
     @{ Rel = 'provisioning/kern/src/ingress/callbacks/dispatch.ts'; Text = "if (data.startsWith('zzc:')) x(); const f = prefix === 'zzd' ? t : FIXED.get(prefix); if (prefix === 'zze' && r) y();" })
 foreach ($sa in @(
@@ -207,8 +205,7 @@ foreach ($sa in @(
     @{ n = 'direktes SQL';           got = @(Get-KernContextWriteIssues 'c' @{ c = 'UPDATE agent.core_contexts SET x = 1' } $ksRe @()).Count; want = 1 },
     @{ n = 'Lesen bleibt still';     got = @(Get-KernContextWriteIssues 'c' @{ c = 'SELECT 1 FROM agent.core_contexts' } $ksRe @()).Count; want = 0 },
     @{ n = 'tote fn';                got = @(Get-KernDeadFnIssues @(@{ Rel = 'x.ts'; Text = "fn: 'zz.fn_da', 'SELECT zz.fn_weg(1), y.fn_fremd(), zz.fn_``${art}'" }) 'zz' @('fn_da')) -join ' '; like = "TOTE fn-REFERENZ: x.ts nennt 'zz.fn_weg' *" },
-    @{ n = 'Zugang ungelesen';       got = @(Get-KernCredentialIssues 'zz' $ksCred $ksUse.Secrets['zz'] @()) -join ' '; like = 'CREDENTIALS ORPHAN: *env.ZZ_ID *' },
-    @{ n = 'Zugang noch im Ablauf';  got = @(Get-KernCredentialIssues 'zz' $ksCred @{} @('__CRED_C__')).Count; want = 0 },
-    @{ n = 'Zugang ohne Eintrag';    got = @(Get-KernCredentialIssues 'zz' $null @{ ZZ_KEY = 'x.ts' } @()) -join ' '; like = "CREDENTIALS FEHLT: x.ts liest ctx.secret('ZZ_KEY')*" })) {
+    @{ n = 'Zugang ungelesen';       got = @(Get-KernCredentialIssues 'zz' $ksCred $ksUse.Secrets['zz']) -join ' '; like = 'CREDENTIALS ORPHAN: *env.ZZ_ID *' },
+    @{ n = 'Zugang ohne Eintrag';    got = @(Get-KernCredentialIssues 'zz' $null @{ ZZ_KEY = 'x.ts' }) -join ' '; like = "CREDENTIALS FEHLT: x.ts liest ctx.secret('ZZ_KEY')*" })) {
     if ($(if ($sa.like) { $sa.got -cnotlike $sa.like } else { $sa.got -cne $sa.want })) { $errors.Add("DIENST-KERN SELBST-ASSERT '$($sa.n)': erwartet $($sa.want)$($sa.like), gefunden $($sa.got) -- die Suche in kern/ ist defekt.") }
 }

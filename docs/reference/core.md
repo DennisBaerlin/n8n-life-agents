@@ -35,7 +35,7 @@ Terminiert, nicht vertagt: ein `BEFORE UPDATE OF content`-Trigger, eine engere C
 
 ## Zentral-Config und KI-Kosten
 
-- Der Dienst kern fragt Claude ohne den LLM-Gateway und schreibt seine Nutzung selbst nach `core.llm_usage` (`provisioning/kern/src/usage.ts`); über den Gateway zählte jede Anfrage doppelt.
+- Der Dienst kern schreibt die Nutzung jeder KI-Anfrage selbst nach `core.llm_usage` (`provisioning/kern/src/usage.ts`).
 
 ## Paket-Framework (`core`-Schema)
 
@@ -44,7 +44,7 @@ Terminiert, nicht vertagt: ein `BEFORE UPDATE OF content`-Trigger, eine engere C
 
 ## Mini-App „Übersicht“ (`core.app_*`)
 
-Vertrag → `docs/package-contract.md` §3.12; Owner-Doku `docs/site/content/docs/uebersicht-app.md`; Prüfkette, Sandkasten und CSP → Kopf `R__fn_app_screen.sql` und Stickies in `core.main_app_serve.ps1`.
+Vertrag → `docs/package-contract.md` §3.12; Owner-Doku `docs/site/content/docs/uebersicht-app.md`; Prüfkette, Sandkasten und CSP → Kopf `R__fn_app_screen.sql` und `provisioning/kern/src/app.ts`.
 
 - **Weg:** Menü-Knopf je Chat → `GET /webhook/<_app_path>` liefert die Seite → `POST` mit initData an denselben Pfad → `core.fn_app_screen` → Bildschirm-fn des Pakets. Der Pfad ist je Instanz geheim, der Zugriff hängt aber allein an der initData-Prüfung.
 - **Kosten der Startseite:** Jeder Abruf fragt alle Bildschirme kurz ab (`probe`) und dazu, was auf die Person wartet (`core.fn_open_items`: Pakete und Berater), bei einem Haushalt einige Millisekunden je Bildschirm.
@@ -124,7 +124,7 @@ Owner-Wunsch: persönlicher, ohne Mehrkosten und ohne Genauigkeitsverlust. Darum
 - **Onboarding-Status als `text + CHECK`** statt Cross-Schema-ENUM (der Cast scheiterte still unter `finance_rw`); Paketschlüssel → Tabelle per Konvention, keine Registry.
 - **`cron_labels`** trägt nur die Mitgliedschaft „im Chat schaltbar“; die Texte stehen im Katalog (`<pkg>.cron.<key>.*`).
 - **Attachment-Routing über den opaken Marker,** nie über Inhalts-Vorklassifikation: Inhalte sieht nur das Lese-Tool des Empfängers.
-- **Mini-App über `/webhook/*`** statt eines eigenen `/app/*` mit Datei-Dienst: Der Proxy läuft oft auf einem anderen Rechner und bräuchte dort Datei-Dienst und Firewall-Freigabe. Actual/Firefly als Oberfläche verworfen (eigene Wahrheit + Sync). Neu öffnen, wenn der Telegram-Client die Seite im n8n-Sandkasten nicht zeigt.
+- **Mini-App über `/webhook/*`** statt eines eigenen `/app/*` mit Datei-Dienst: Der Proxy läuft oft auf einem anderen Rechner und bräuchte dort Datei-Dienst und Firewall-Freigabe. Actual/Firefly als Oberfläche verworfen (eigene Wahrheit + Sync). Neu öffnen, wenn der Telegram-Client die Seite im Sandkasten (CSP `sandbox`) nicht zeigt.
 
 ## Nach dem Veröffentlichen: Plan-Durchlauf, Abfolge, Nachfassen
 

@@ -55,7 +55,7 @@
 --   Installation gehoert und darum nie mit Sicherung oder Umzug reist: app_button/* (Menue-Knopf dieses Bots belegt), app_intro/legacy_checked
 --   (einmalige Pruefung des Installers), heartbeat/* (Waechter des Hintergrund-Teils), release_update/* (Update-Karten dieser
 --   Installation), learn/* und morning_note/* (laufende Nummern nicht gesicherter Tabellen: ein fremder Merker hielte Neues mit derselben Nummer fuer gezeigt). Die eine Adresse fuer den Filter im core-Manifest (backup.filtered_tables) und fuer den Restore unten.
---   Setzer: provisioning/lib/deploy_workflows.sh (app_button, app_intro), core.fn_heartbeat_claim, core.fn_release_card_sent.
+--   Setzer: provisioning/lib/telegram_cli.sh (app_button, app_intro), core.fn_heartbeat_claim, core.fn_release_card_sent.
 CREATE OR REPLACE FUNCTION core.fn_notify_installation_source(p_source text, p_key text)
 RETURNS boolean
 LANGUAGE sql
@@ -268,7 +268,7 @@ BEGIN
         END LOOP;
     END IF;
 
-    -- core.llm_usage: zusammenfuehren (id = Gateway-Schluessel, idempotent wie core.fn_import_llm_usage).
+    -- core.llm_usage: zusammenfuehren (idempotent ueber id wie core.fn_import_llm_usage).
     IF jsonb_typeof(v_lu) = 'array' THEN
         INSERT INTO core.llm_usage SELECT * FROM jsonb_populate_recordset(NULL::core.llm_usage, v_lu) ON CONFLICT (id) DO NOTHING;
         GET DIAGNOSTICS v_lu_n = ROW_COUNT;

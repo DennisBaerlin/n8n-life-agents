@@ -2,23 +2,21 @@
 # =====================================================================================================
 # approval_matrix.ps1 — die eine Lese- + Pruef-Stelle der Maker-Checker-Stufen
 #
-# Jedes Paket deklariert seine Gate-Aufrufer (Workflows, die agent.tool_human_approval rufen) im eigenen
-# manifest.json-Block `approval_matrix` = { "_comment": …, "<workflow-name>": { "tier": …, "reason": … } }
+# Jedes Paket deklariert seine Schreib-Werkzeuge mit Freigabe im eigenen
+# manifest.json-Block `approval_matrix` = { "_comment": …, "agent.<pkg>.tool_<name>": { "tier": …, "reason": … } }
 # (docs/package-contract.md §3.10). Diese Funktion vereint die Bloecke aller Manifeste und prueft den Vertrag:
 #   (a) tier ∈ self | owner_info | owner_approval | owner_only, reason nicht leer (self: s. $ApprovalTierRank);
-#   (b) kein Workflow in zwei Bloecken;
+#   (b) kein Werkzeug in zwei Bloecken;
 #   (c) Verb-Praefix-Strenge: der tier ist mindestens so streng wie das Verb im Tool-Namen verlangt
 #       (strenger erlaubt; Ausnahme "break_glass": true, s. unter $ApprovalVerbFloor; ein neues Verb muss hier bewusst
 #       klassifiziert werden).
-# Besitz (deklarierendes Paket == Paket des Workflows) pruefen die Konsumenten: build.ps1 gegen das Paket
-# des erzeugenden Build-Defs, approval_lint gegen den Ablageort der gebauten Datei.
-# Konsumenten: build.ps1 (Set-ApprovalTier, throw bei Verstoss), scripts/approval_lint.ps1, scripts/derived_input_lint.ps1.
+# Besitz (deklarierendes Paket == Paket der Werkzeug-Datei) prueft der Konsument scripts/approval_lint.ps1.
 # Abhaengigkeitsfrei (nur Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann.
 # =====================================================================================================
 
 # self = die eigene Person bestaetigt, kein Owner beteiligt/informiert. Nur fuer Schreibwege, deren DB-fn die
 # Selbst-Beschraenkung strukturell erzwingt (agent.fn_set_own_context_facts, per_user fest) -> vom Verb-Floor
-# ausgenommen; approval_lint prueft am GEBAUTEN Workflow, dass er ausschliesslich diese fn ruft und keinen scope-Eingang hat.
+# ausgenommen; approval_lint prueft an der Werkzeug-Datei, dass sie ausschliesslich diese fn ruft und keinen scope-Eingang hat.
 $ApprovalTierRank = @{ self = -1; owner_info = 0; owner_approval = 1; owner_only = 2 }
 $ApprovalSelfFn   = 'agent.fn_set_own_context_facts'
 # Verb -> Mindest-Rang. save/publish/invite/sync = Plan-/Identitaets-Writes (owner_only); set/close/delete/… =

@@ -1017,7 +1017,7 @@ _review_edit() {
 _ANSWER_DENY_EXACT=" PATH IFS HOME SHELL ENV CDPATH GLOBIGNORE SHELLOPTS BASHOPTS PS1 PS2 PS3 PS4 PROMPT_COMMAND TMPDIR TERM
  LANG LANGUAGE TZ HOSTNAME USER LOGNAME PWD OLDPWD UID EUID PPID SCRIPT_DIR LIB_DIR REPO_ROOT TEMPLATE_DIR UNATTENDED
  UNATTENDED_ENV_FILE PROFILE LIFEAGENTS_RUNTIME LIFEAGENTS_DIR LIFEAGENTS_TELEGRAM_API LIFEAGENTS_LLM_UPSTREAM LIFEAGENTS_RESULT_FILE
- LIFEAGENTS_UPDATE_LOCK LIFEAGENTS_UPDATE_LOCK_HELD PROVISION_GH_API PROVISION_REPO_SLUG N8N_USER N8N_HOME N8N_USER_FOLDER
+ LIFEAGENTS_UPDATE_LOCK LIFEAGENTS_UPDATE_LOCK_HELD PROVISION_GH_API PROVISION_REPO_SLUG N8N_USER
  DB_SUPERUSER STATE_DIRECTORY "
 _answer_key_denied() {
   # Ausnahme vor den Mustern: die Antwort des Wizards „Wohin sichern?“. Der Wert ist nur ein Pfad-Argument fuer
@@ -1034,7 +1034,7 @@ _answer_key_denied() {
 
 # _answers_ts_authkey_guard — TS_AUTHKEY (Tailscale-Anmeldeschluessel) aus der Antwort-Datei wandert in die nicht
 #   exportierte Shell-Variable _reach_authkey (lib/reach.sh _reach_key_login), TS_AUTHKEY selbst wird geloescht: kein
-#   Kindprozess (curl, apt, npm, n8n, docker compose) erbt ihn. Die Loader loeschen TS_AUTHKEY vor dem Lesen, damit nur
+#   Kindprozess (curl, docker compose) erbt ihn. Die Loader loeschen TS_AUTHKEY vor dem Lesen, damit nur
 #   die Datei zaehlt, nie die Umgebung des Aufrufers. Bewusst nicht in _INSTALL_ENV_KEYS (einmal verbraucht, gespeichert
 #   waere er nur ein Risiko). Ohne Praefix tskey- ist es kein Schluessel -> Warnung ohne Wert, verworfen.
 _answers_ts_authkey_guard() {

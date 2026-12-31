@@ -13,7 +13,7 @@
 # Treffer, die sich im Block ueberlappen (eine Aenderung in der Mitte teilt eine Kopie in mehrere Treffer).
 # Ein alter Vermerk deckt das Gegenstueck nicht: Aendert man beide Seiten einer vermerkten Kopie gleich, braucht auch die andere einen.
 # Neu heisst: Der Wortlaut der Zeile stand noch nicht in der Datei.
-# Nicht geprueft: SQL in tests/ (jede Testdatei bringt ihren Aufbau selbst mit), packages/*/workflows/, docs/site/public/,
+# Nicht geprueft: SQL in tests/ (jede Testdatei bringt ihren Aufbau selbst mit), docs/site/public/,
 # vendor/, node_modules/, die erzeugten Bloecke aus dem Register in lib/ui_tokens.ps1, Vorlagen ohne bash-Shebang. Alte V__-Migrationen zaehlen als Gegenstueck, ihre Paare untereinander nicht.
 # Aufruf:
 #   .\scripts\clone_lint.ps1 -Staged        # Index gegen HEAD (Commit-Haken)

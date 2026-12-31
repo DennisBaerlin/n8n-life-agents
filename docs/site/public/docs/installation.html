@@ -327,13 +327,13 @@
 <h2 id="reverse-proxy">Reverse Proxy (bestehende Installationen)</h2>
 <p>Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine <strong>bestehende Installation</strong>, die früher mit <code>install.sh</code> und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Nur bei ihr kommen auch die Telegram-Nachrichten über den Proxy. Das kannst du tun: auf einen frischen Rechner umziehen, deine Daten kommen mit (siehe <a href="sicherung.html#neuer-rechner">Neuer Rechner</a>). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht <strong>nur</strong> die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.</p>
 <ul>
-<li>Leite <strong>ausschließlich</strong> diese Adress-Pfade an n8n weiter, alles andere soll der Proxy abweisen:
+<li>Leite <strong>ausschließlich</strong> diese Adress-Pfade an deinen Assistenten weiter, alles andere soll der Proxy abweisen (Adresse und Port stehen in der fertigen Konfiguration, siehe unten):
 <ul>
 <li><code>/webhook/*</code>, <code>/webhook-waiting/*</code>, <code>/webhook-waiting-telegram</code></li>
 <li><code>/webhook-waiting/*</code> und <code>/webhook-waiting-telegram</code> sind <strong>Pflicht</strong>: Darüber laufen die Bestätigungs-Knöpfe. Mit <code>/webhook-waiting-telegram</code> antworten die Knöpfe direkt im Chat (ein Tipp, kein Browserfenster); fehlt die Route, öffnen sie stattdessen eine Webseite. Ob alles passt, zeigt <code>lifeagents doctor</code>.</li>
 </ul>
 </li>
-<li>Reiche die Header <code>X-Forwarded-For</code>, <code>X-Forwarded-Host</code> und <code>X-Forwarded-Proto</code> an n8n durch (Caddy macht das automatisch).</li>
+<li>Reiche die Header <code>X-Forwarded-For</code>, <code>X-Forwarded-Host</code> und <code>X-Forwarded-Proto</code> durch (Caddy macht das automatisch).</li>
 <li>Sorge für ein gültiges HTTPS-Zertifikat (zum Beispiel Let&rsquo;s Encrypt) auf deiner Domain.</li>
 </ul>
 <p>Die fertige Konfiguration für deinen Proxy zeigt <code>lifeagents proxy show</code> (sie liegt auch in <code>/etc/lifeagents/reverse-proxy.caddyfile</code>); steht dein Proxy auf einem anderen Rechner, stellst du mit <code>lifeagents proxy set &lt;IP&gt;</code> um. Datei und Umstell-Befehl gibt es nur bei diesen alten Installationen. Läuft der Bot nach einer Änderung nicht, prüft <code>lifeagents doctor</code>.</p>

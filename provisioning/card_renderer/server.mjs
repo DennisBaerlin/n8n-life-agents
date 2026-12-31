@@ -1,4 +1,4 @@
-// Huelle des Bild-Malers: duenner HTTP-Dienst nur mit Node-Kern (wie provisioning/llm_gateway/server.js). Kennt weder Telegram
+// Huelle des Bild-Malers: duenner HTTP-Dienst nur mit Node-Kern. Kennt weder Telegram
 // noch Datenbank noch Schluessel; der Mal-Prozess (painter.mjs) laeuft als Kind, startet bei der ersten Anfrage und endet nach
 // CARDS_IDLE_MS ohne Anfrage (in Ruhe nur die Huelle im Speicher; der Container startet dabei nie neu).
 //   POST /render {template, theme: light|dark, lang, data}  -> 200 image/png

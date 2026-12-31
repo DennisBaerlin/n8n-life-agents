@@ -10,7 +10,7 @@
 #
 # -Down: Attrappe und State-Block entfernen; die Adresse bleibt (Aufrufe scheitern dann).
 #
-# Vorbedingung: laufender Verbund mit installiertem paperless-Paket, mit n8n (Test-TestStackNeedsN8n) samt der Credential 'Paperless-NGX API'.
+# Vorbedingung: laufender Verbund mit installiertem paperless-Paket.
 # Exit-Code: 0 = ok; jeder Fehler wirft ($ErrorActionPreference = 'Stop') und bricht das Skript ab (Exit ungleich 0).
 param(
     [switch]$Down
@@ -21,10 +21,9 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 . "$PSScriptRoot\test_n8n_state.ps1"
-$Container, $N8nUrl, $NeedsN8n, $Headers, $Target = Get-TestMockContext $RepoRoot
+$Container, $Target = Get-TestMockContext
 
 $MockLog    = '/tmp/mock_paperless.jsonl'
-$CredName   = 'Paperless-NGX API'
 
 # paperless_url lesen (Container-psql, Superuser).
 function Get-PaperlessUrl {
@@ -32,9 +31,6 @@ function Get-PaperlessUrl {
     if ($r.Code -ne 0) { throw "paperless_url lesen fehlgeschlagen: $($r.Output -join "`n")" }
     return (($r.Output -join '').Trim())
 }
-
-$credId = if ($NeedsN8n) { Get-TestN8nCredId $N8nUrl $Headers 'httpHeaderAuth' $CredName }
-if ($NeedsN8n -and -not $credId) { throw "Keine Credential '$CredName' gefunden — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 
 # --- Attrappe + Pruefung + Block (Adresse und Token stehen seit der Installation) -----------------------------------
 $MockUrl = $script:TestStackMockAnswers.CONFIG_GENERAL_PAPERLESS_URL
@@ -50,5 +46,5 @@ Start-TestStackMocks -Names (Get-TestStackNames $Target.Project) -RepoRoot $Repo
 $now = Get-PaperlessUrl
 if ($now -ne $MockUrl) { throw "paperless_url im Verbund ist '$now' statt $MockUrl - die Installation hat die Antwort nicht gesetzt. Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 $hostLog = Resolve-TestMockLogPath -Target $Target -LogFile $MockLog
-Set-TestN8nStateBlock -Name 'mock_paperless' -Block ([ordered]@{ port = ([uri]$MockUrl).Port; url = $MockUrl; log = $hostLog; container = $mockC; cred_id = $credId })
+Set-TestN8nStateBlock -Name 'mock_paperless' -Block ([ordered]@{ port = ([uri]$MockUrl).Port; url = $MockUrl; log = $hostLog; container = $mockC })
 Write-Host "Mock-Paperless aktiv (Verbund): $mockC an $MockUrl, Log $hostLog"

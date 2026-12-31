@@ -1,4 +1,4 @@
-# PSScriptAnalyzer settings for scripts/**/*.ps1 and packages/*/build/**/*.ps1 — used by scripts/ps_lint.ps1
+# PSScriptAnalyzer settings for scripts/**/*.ps1 — used by scripts/ps_lint.ps1
 # (prek hook `ps-lint` + CI). Every excluded rule carries a one-line reason.
 # Severity is Error+Warning only (Information rules are stylistic noise for our dev-tooling scripts).
 # Everything not excluded below stays on (correctness rules).
@@ -15,14 +15,10 @@
         'PSUseBOMForUnicodeEncodedFile'
 
         # Naming rules stay off.
-        #   PSUseApprovedVerbs — twelve internal helpers in test and build scripts use short verbs (Run-Case, Fmt-DateJs, Has-Answer,
+        #   PSUseApprovedVerbs — twelve internal helpers in test and build scripts use short verbs (Run-Case, Has-Answer,
         #     Web-Ok, Remote-Has, Sort-Ordinal ...); renaming them touches every call site and gains nothing (no exported cmdlets).
-        #   PSUseSingularNouns — conflicts with this repo's build convention "the constructor function name mirrors its n8n
-        #     workflow/tool name" (scripts/build): the mirror convention legitimately yields plural nouns where the
-        #     workflow/tool name is plural (cron.refresh_fx_rates, reconcile_accounts, set_household_facts,
-        #     import_stage_rows, monitor_check_triggers). Singularizing those would diverge the function
-        #     from its workflow file. The generic collection helpers (Get-ToolCall, Get-StringValue, ...)
-        #     are singular; only the workflow-mirroring Build-* names stay plural.
+        #   PSUseSingularNouns — helpers that return a list carry a plural noun (Get-RuntimePins, Select-StaleOwnImages);
+        #     renaming them touches every call site and gains nothing.
 
         # Same rationale: internal helpers, not user-facing cmdlets with a -WhatIf/-Confirm contract.
         'PSUseApprovedVerbs'
@@ -35,14 +31,12 @@
         # `try { <optional diagnostic> } catch { }`) — intentional, not hidden errors.
         'PSAvoidUsingEmptyCatchBlock'
 
-        # False positive: the flagged params are named *Cred*/*CredType*/*CredName* and hold n8n
-        # credential-REFERENCE metadata (id + name), never a plaintext secret — the rule matches the
-        # name substring. Actual secrets live in the n8n credential store, never in these params.
+        # The flagged params hold a signing passphrase (scripts/lib/native_process.ps1) or an invented test value; the
+        # passphrase reaches gpg over stdin, never as an argument (scripts/dev/secret_stdin_test.ps1).
         'PSAvoidUsingPlainTextForPassword'
 
-        # False positive from our build architecture: build.ps1 dot-sources the workflow defs into
-        # SCRIPT scope (see scripts/build/CLAUDE.md), so $CRED_* / $AiModels are consumed cross-file
-        # and read as "assigned but unused" per-file; likewise ForEach-Object inner-scope assignments.
+        # False positives: values a dot-sourced script reads look "assigned but unused" per file, likewise
+        # ForEach-Object inner-scope assignments.
         'PSUseDeclaredVarsMoreThanAssignments'
 
         # Known false positives: switch params consumed via preference vars or passed through
@@ -54,8 +48,7 @@
         # hashes require the algorithm stay stable, so this is intentional and must not change.
         'PSAvoidUsingBrokenHashAlgorithms'
 
-        # The sole hit is $AllNodes, which is an automatic variable only inside DSC configurations.
-        # This repo authors no DSC; the local variable (workflow nodes) is safe.
+        # The sole hit is $input in scripts/conversation_test.ps1: a local value inside a script that reads no pipeline.
         'PSAvoidAssignmentToAutomaticVariable'
     )
 }

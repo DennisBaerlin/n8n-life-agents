@@ -208,7 +208,7 @@ case "$cmd" in
     # Owner-Lifecycle am Haushalt (Personen-CRUD + Knocker-Sperre): common.sh + household_cli.sh
     # sourcen und dispatchen. Braucht root (DB-Zugriff via Postgres-Container).
     # `pair-owner` faehrt das gefuehrte Ende der Installation (owner_connect.sh: Erreichbarkeit, Pairing,
-    # Workflows mit der chat_id neu deployen) -> dieselben Install-Primitive wie der package-/backup-Arm.
+    # Dienst kern mit der chat_id) -> dieselben Install-Primitive wie der package-/backup-Arm.
     for f in common.sh release_inputs.sh apply_schema.sh seed_data.sh telegram_cli.sh pkg_lifecycle.sh install_kern.sh bootstrap_owner.sh owner_connect.sh household_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
     done

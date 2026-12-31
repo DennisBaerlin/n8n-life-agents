@@ -1,6 +1,6 @@
 ---
 name: build
-description: Schritt 2 von 5 – plant kurz, schreibt zuerst den Test, baut dann. Nutzen nach dem Ja des Owners und bei jeder Änderung an Code, Datenbank, Workflows, Prompts oder Tests.
+description: Schritt 2 von 5 – plant kurz, schreibt zuerst den Test, baut dann. Nutzen nach dem Ja des Owners und bei jeder Änderung an Code, Datenbank, Prompts oder Tests.
 ---
 
 # 2. Bauen (`/build`)
@@ -23,7 +23,6 @@ Eigener Zweig und Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>
 
 ## Bauen
 
-- Workflows: nur `packages/<pkg>/build/**` ändern, dann `build.ps1`; dann die Sticky-Notes gegen den Ablauf lesen.
 - Eine neue Sperre nennt und testet jeden Weg, den sie durchlassen muss.
 - Ändert sich etwas für Nutzer: auch Doku-Seite.
 - **Früh ausprobieren:** Ändert sich Verhalten, bedient `tester` die erste laufende Fassung. Doku-Seite und `fn_*` gratis, der Bot nur im Owner-Fenster (`.\scripts\grant_owner_window.ps1 -Minutes 240`; einmal bitten, Kosten nennen). Sonst offen für `/check`.

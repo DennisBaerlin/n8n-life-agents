@@ -4,7 +4,7 @@
 # Muster-Lint mit einer Datenfluss-Stufe innerhalb einer fn (kein Taint ueber mehrere Variablen, kein dynamisches SQL:
 # das deckt tests/db/finance/test_account_label_canary.sql zur Laufzeit).
 #
-# S (SQL: packages/*/db/**/*.sql und die SQL-Strings in packages/*/build/**/*.ps1 und packages/*/kern/**/*.ts):
+# S (SQL: packages/*/db/**/*.sql und die SQL-Strings in packages/*/kern/**/*.ts):
 #   Quelle  = <alias>.name mit Alias an finance.accounts gebunden (FROM/JOIN ... finance.accounts x), <var>.name einer
 #             Variable aus finance.accounts (%ROWTYPE, SELECT * INTO v FROM finance.accounts), eine Spalte/ein Schluessel
 #             mit Kontonamen (account_name, depot_name, <rolle>_account_name, settlement_name), und eine Variable, der eine
@@ -15,14 +15,12 @@
 #   Erlaubt = Argument von fn_account_label/fn_account_name_without_emoji/fn_app_account_value/fn_name_matches;
 #             Vergleich, WHERE/ON/ORDER BY/GROUP BY/PARTITION BY; Zuweisung (wird selbst zur Quelle);
 #             Regel R: Schluessel/Spalte X, wenn dasselbe Objekt bzw. Statement X_label, label oder symbol ausgibt.
-# W (Workflow-Defs packages/*/build/workflows/**/*.ps1): Eine Karten-Zeile (New-HitlLine/New-HitlNote/-Params/-TitleParams,
-#   Get-UiTextExpr, Aufruf einer Zeilen-Closure "& $x") liest ein Konto-Namensfeld (*account_name, depot_name,
-#   settlement_name, ...) -> rot; ein Label-Key aus der Konto-Vokabel muss einen Ausdruck mit "label" lesen.
-#   Bedingungen (-If "...") zaehlen nicht. Im Dienst kern (packages/*/kern/**/*.ts) ebenso fuer jeden Aufruf mit Text-Key vorn, jede Funktion
-#   mit Rueckgabe CardLine, { label: ... } und (title_)params: { ... }; ein Konto-Key darf dort auch keine Modell-Eingabe
-#   (p.x, i.x, entry.x, chosen.x) und kein x.name zeigen. Ein roher Name unter anderem Feldnamen faellt nur in der Abfrage auf (S).
+# K (Karten im Dienst kern, packages/*/kern/**/*.ts): Jeder Aufruf mit Text-Key vorn, jede Funktion mit Rueckgabe CardLine,
+#   { label: ... } und (title_)params: { ... } liest ein Konto-Namensfeld (*account_name, depot_name, settlement_name, ...) -> rot;
+#   ein Label-Key aus der Konto-Vokabel darf keine Modell-Eingabe (p.x, i.x, entry.x, chosen.x) und kein x.name zeigen.
+#   Bedingungen (x_name ? ... , x_name && ...) zaehlen nicht. Ein roher Name unter anderem Feldnamen faellt nur in der Abfrage auf (S).
 # Ausnahmen: scripts/build/account_label_allowlist.json (scripts/lib/lint_allowlist.ps1, Form {name, reason}; neue Eintraege
-#   zeigt rule-changes in der Anfrage bei GitHub, das Ja des Owners gibt sie frei). Listen: "sql" und "workflow" (dauerhaft, mit Grund),
+#   zeigt rule-changes in der Anfrage bei GitHub, das Ja des Owners gibt sie frei). Listen: "sql" und "card" (dauerhaft, mit Grund),
 #   "followup" (Stelle mit beschlossenem Folgeplan: Mini-App, Monats-Check-Welle, Datei einer anderen Session; Treffer
 #   werden gemeldet, nicht als Fehler gezaehlt). Name =
 #   "<pfad>|<fn oder Datei>|<Ausdruck>". Ein Eintrag ohne Treffer ist rot (Liste schrumpft nur).
@@ -45,12 +43,12 @@ if (-not $AllowFile -and -not $isRepo) { $AllowFile = Join-Path $Root 'scripts\b
 $allowLists = @{}
 if ($AllowFile -and (Test-Path $AllowFile)) {
     $json = [System.IO.File]::ReadAllText($AllowFile, $u8) | ConvertFrom-Json
-    foreach ($n in 'sql', 'workflow', 'followup') { $allowLists[$n] = @(@($json.$n) | Where-Object { $null -ne $_ }) }
+    foreach ($n in 'sql', 'card', 'followup') { $allowLists[$n] = @(@($json.$n) | Where-Object { $null -ne $_ }) }
 } elseif ($AllowFile) {
-    foreach ($n in 'sql', 'workflow', 'followup') { $allowLists[$n] = @() }
+    foreach ($n in 'sql', 'card', 'followup') { $allowLists[$n] = @() }
 } else {
     . (Join-Path $PSScriptRoot 'lib\lint_allowlist.ps1')
-    foreach ($n in 'sql', 'workflow', 'followup') { $allowLists[$n] = Read-LintAllowlist 'account_label' $n }
+    foreach ($n in 'sql', 'card', 'followup') { $allowLists[$n] = Read-LintAllowlist 'account_label' $n }
 }
 $fails = 0
 $hits = New-Object System.Collections.Generic.List[object]
@@ -237,7 +235,7 @@ function Find-SqlHits([string]$rel, [string]$raw, [switch]$NoColumnSources) {
             foreach ($a in $aliases.Keys) { if ($a -ne '__bare__') { $pats += "\b$a\.name\b" } }
             foreach ($v in @($rowVars.Keys) + @($dynRow.Keys)) { $pats += "\b$v\.name\b" }
             if ($aliases.ContainsKey('__bare__') -and $aliases.Count -eq 1) { $pats += '(?<![\.\w''])\bname\b(?!\s*(=>|:=|\())' }
-            # In Workflow-Defs stehen neben SQL auch JS-Ausdruecke (json.account_name = Tool-Eingabe): dort nur Alias-Quellen.
+            # In einer Dienst-Quelle ist x.account_name meist ein Feld im Code: dort nur Alias-Quellen.
             if (-not $NoColumnSources) { $pats += '\b[a-z_]+\.(account_name|depot_name|settlement_name|[a-z]+_account_name)\b' }
             foreach ($v in $taint.Keys) { $pats += "(?<![\.\w''])\b$v\b(?!\s*:=)" }
             if ($pats.Count -eq 0) { continue }   # leeres Muster traefe jede Stelle
@@ -298,34 +296,8 @@ function Find-SqlHits([string]$rel, [string]$raw, [switch]$NoColumnSources) {
 
 $acctNameField = '(?i)\.(?:[a-z_]*account_name|depot_name|settlement_name|settlement_account|rate_pot_name)\b'
 $acctLabelKeys = '(?i)^(finance\.label\.(account|from|to|depot|settlement_account|debit_account|debit_account_instalment|reserve_pot|credited_to|proceeds_account|disbursement_account|target_account|source_account))$'
-function Find-WorkflowHits([string]$rel, [string]$raw) {
-    $lines = $raw -split "`n"
-    for ($n = 0; $n -lt $lines.Count; $n++) {
-        $l = $lines[$n]
-        if ($l -match '^\s*#') { continue }
-        # Karten-Zeile, Text-Parameter oder Eintrag einer Parameter-Tabelle ueber mehrere Zeilen (account = "...")
-        if ($l -notmatch '(New-HitlLine|New-HitlNote|-Params\s|-TitleParams|Get-UiTextExpr|&\s*\$[a-z]+\s+"|^\s*(account|accounts|from|to|depot|pot|name|value)\s*=\s*")') { continue }
-        # Einfach gequotete Werte sind SQL-Parameter der Pg-Knoten ('$(''Start'')...'), keine Anzeige
-        $v = [regex]::Replace($l, "'[^']*'", "''")
-        $v = [regex]::Replace($v, '-If\s+"[^"]*"', '')
-        # Vorhanden-Pruefung im Ausdruck (S.x_name ? <label> : null) zeigt den Namen nicht
-        $v = [regex]::Replace($v, '!*[\$A-Za-z_\.]+(_name|settlement_account)\s*\?', '?')
-        $v = [regex]::Replace($v, '-If\s+\$[a-z]+', '')
-        if ($v -match $acctNameField) {
-            $script:hits.Add([pscustomobject]@{ Kind = 'workflow'; File = $rel; Line = $n + 1; Name = "$rel|$($Matches[0].TrimStart('.'))|$($l.Trim())" })
-            continue
-        }
-        if ($l -match "New-HitlLine\s+'([a-z_\.]+)'\s+(""[^""]*""|\`$[a-z]+)") {
-            $key = $Matches[1]; $val = $Matches[2]
-            if ($key -match $acctLabelKeys -and $val -notmatch '(?i)label' -and $l -notmatch '-Kind\s+tpl') {
-                $script:hits.Add([pscustomobject]@{ Kind = 'workflow'; File = $rel; Line = $n + 1; Name = "$rel|$key|$($l.Trim())" })
-            }
-        }
-    }
-}
-
 . (Join-Path $PSScriptRoot 'lib\config_reads.ps1')   # Get-KernSources, Get-TsLiterals, Get-TsMask, Find-Close
-# Karten-Zeilen im Dienst kern. "x.y_label || s.y": erst das Label, der Name nur als Rueckfall fuer ein noch nicht angelegtes Konto.
+# "x.y_label || s.y": erst das Label, der Name nur als Rueckfall fuer ein noch nicht angelegtes Konto.
 # $lineFns: Namen der Funktionen, die Karten-Zeilen bauen.
 function Find-KernCardHits([string]$rel, [string]$code, [string[]]$lineFns) {
     $mask = Get-TsMask $code
@@ -341,26 +313,17 @@ function Find-KernCardHits([string]$rel, [string]$code, [string[]]$lineFns) {
         $key = [regex]::Match($body, "^(?:\(|\{\s*label:)\s*'([a-z_.]+)'").Groups[1].Value
         $hit = if ($v -match ($acctNameField -replace '\\\.', '(?<!\w)')) { $Matches[0] }
                elseif ($key -match $acctLabelKeys -and $v -match ',\s*(?:(?:p|i|entry|chosen)\.(?!\w*label)\w+|[\w.]+\.name)\s*(?:[,?|]|$)') { $key }
-        if ($hit) { $script:hits.Add([pscustomobject]@{ Kind = 'workflow'; File = $rel; Line = (Get-LineNo $code $m.Index); Name = "$rel|$hit|$($m.Value)$(($body -replace '\s+', ' ').Substring(1))" }) }
+        if ($hit) { $script:hits.Add([pscustomobject]@{ Kind = 'card'; File = $rel; Line = (Get-LineNo $code $m.Index); Name = "$rel|$hit|$($m.Value)$(($body -replace '\s+', ' ').Substring(1))" }) }
     }
 }
 
 # --- Lauf -----------------------------------------------------------------------------------------------------
 $sqlFiles = @(Get-ChildItem (Join-Path $Root 'packages') -Recurse -File -Include '*.sql' -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -match '[\\/]db[\\/]' })
-$psFiles = @(Get-ChildItem (Join-Path $Root 'packages') -Recurse -File -Include '*.ps1' -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -match '[\\/]build[\\/]' })
 foreach ($f in $sqlFiles) {
     $rel = $f.FullName.Substring($Root.Length + 1) -replace '\\', '/'
     Find-SqlHits $rel ([System.IO.File]::ReadAllText($f.FullName, $u8))
 }
-foreach ($f in $psFiles) {
-    $rel = $f.FullName.Substring($Root.Length + 1) -replace '\\', '/'
-    $raw = [System.IO.File]::ReadAllText($f.FullName, $u8)
-    if ($raw -match '(?i)finance\.accounts|account_name|depot_name|settlement_name') { Find-SqlHits $rel $raw -NoColumnSources }
-    if ($rel -match '/build/workflows/') { Find-WorkflowHits $rel $raw }
-}
-
 $tsFiles = @(Get-ChildItem (Join-Path $Root 'packages') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-KernSources $_.FullName })
 $lineFns = @($tsFiles | ForEach-Object { [regex]::Matches($_.Text, '\b(?:const|function)\s+(\w+)\s*(?:=\s*)?(?:<[^>]*>)?\((?:[^()]|\([^()]*\))*\)\s*:\s*[^=;]*?\bCardLine\b') } |
     ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -ne 'lines' } | Select-Object -Unique)
@@ -381,7 +344,7 @@ $used = @{}
 $pending = 0
 foreach ($h in $hits) {
     if ($List) { Write-Host "$($h.File):$($h.Line)  $($h.Name)" ; continue }
-    $listName = if ($h.Kind -eq 'sql') { 'sql' } else { 'workflow' }
+    $listName = if ($h.Kind -eq 'sql') { 'sql' } else { 'card' }
     $hitAllow = @($allowLists[$listName] | Where-Object { $_.name -eq $h.Name })
     if ($hitAllow.Count) { $used["$listName|$($h.Name)"] = 1; continue }
     $hitApp = @($allowLists['followup'] | Where-Object { $_.name -eq $h.Name })

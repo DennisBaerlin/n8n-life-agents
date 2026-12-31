@@ -1,8 +1,8 @@
 -- ============================================================
--- fn_ui_texts (READ-ONLY) — Text-Buendel fuer Workflows
+-- fn_ui_texts (READ-ONLY) — Text-Buendel fuer den Dienst
 --   Eingabe: p_lang text, p_keys text[].
 --   Key -> Text fuer eine Liste von Keys in einer Sprache, Fallback-Kette wie core.fn_ui_text (lang -> 'en' -> Key
---   selbst), ohne Platzhalter-Ersetzung (die macht der Workflow-Renderer mit den Laufzeitwerten) — mit einer
+--   selbst), ohne Platzhalter-Ersetzung (die macht der Renderer mit den Laufzeitwerten) — mit einer
 --   Ausnahme: {owner} loest diese fn selbst auf (der einzige Ort, ueber den alle Leser laufen). Steht der Vorname des
 --   Owners fest (core.fn_owner_first_name), wird er eingesetzt; sonst nimmt der Key seinen Schwester-Text
 --   '<key>.fallback' (gleiche Sprach-Kette, ohne {owner}; locale_lint erzwingt ihn je {owner}-Key). Zweite Ausnahme:

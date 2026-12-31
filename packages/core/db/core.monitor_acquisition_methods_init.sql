@@ -2,7 +2,7 @@
 -- core.monitor_acquisition_methods — Registry der Wert-Beschaffungs-Methoden des Trigger-Monitorings
 --   (docs/package-contract.md §3.9). Muster core.callback_handlers: die Core-Methoden
 --   web_search | sql | none sind Host-Zeilen (acquire_fn/validate_fn NULL — direkt in den Monitor-fns
---   verdrahtet: web_search beschafft der Workflow, sql laeuft unter core_ro, none ist der reine Reminder);
+--   verdrahtet: web_search beschafft der Dienst, sql laeuft unter core_ro, none ist der reine Reminder);
 --   Paket-Methoden (z. B. finance 'fx_rate') deklariert das Paket im manifest.json-Block
 --   "monitor_acquisition_methods", der Host upsertet sie (seed_data.sh _seed_monitor_acquisition_methods,
 --   own-schema-Boundary). Der Core kennt keine Paket-Methode (eine CHECK-IN-Liste mit 'fx_rate'

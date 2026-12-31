@@ -1,5 +1,4 @@
-// Karten-Zeilen als fertiges HTML für Telegram, höchstens eine Nachricht lang. Zwilling von Get-CardRenderJs (scripts/build/lib/build_helpers.ps1),
-// das die Karten aus der Übersicht-App setzt; verglichen in test/ingress_deliver.test.ts.
+// Karten-Zeilen als fertiges HTML für Telegram, höchstens eine Nachricht lang.
 export interface Line { kind?: string; text?: string; title?: string; items?: { state?: string; text?: string }[]; symbol?: string; name?: string; value?: string; note?: string; flag?: string }
 export interface Card { lines?: Line[] }
 

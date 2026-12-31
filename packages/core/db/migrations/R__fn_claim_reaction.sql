@@ -2,7 +2,7 @@
 -- agent.fn_claim_reaction (Emoji-Reaktion an der Nutzer-Nachricht)
 --   Die eine Entscheidung, ob der Bot eine Reaktion an die Nachricht setzt (kein LLM, das LLM liefert nur das Rohsignal
 --   der Router-Zeile). Der Orchestrator ruft sie an zwei Stellen: event 'seen' beim Eingang eines Fotos/Dokuments,
---   event 'reply' nach der Antwort-Komposition (Relay compose) zusammen mit dem Sticker. Der Gateway setzt das Emoji
+--   event 'reply' nach der Antwort-Komposition (Relay compose) zusammen mit dem Sticker. Der Dienst setzt das Emoji
 --   (setMessageReaction; je Nachricht hoechstens eine Reaktion, eine neue ersetzt die alte).
 --   Zero-Trust: re-resolvt den Absender selbst aus p->>'chat_id' (wie agent.fn_claim_persona_sticker).
 --   Auswahl (hoechstens eine, Prioritaet):

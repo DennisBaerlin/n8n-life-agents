@@ -34,7 +34,7 @@ trap 'rc=$?; printf "\n[x] provision.sh: unerwarteter Abbruch bei Zeile %s (Exit
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="$SCRIPT_DIR/lib"
 TEMPLATE_DIR="$SCRIPT_DIR/templates"
-# Repo-Wurzel = provisioning/.. — traegt die getrackte Installationsquelle (packages/*/db, packages/*/workflows/).
+# Repo-Wurzel = provisioning/.. — traegt die getrackte Installationsquelle (packages/*/db, packages/*/kern).
 # Im Release-Tarball bleibt der Baum erhalten, im gespiegelten Runtime-Baum (/usr/local/lib/lifeagents)
 # liegt packages/ als Geschwister daneben.
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -92,8 +92,6 @@ TRUSTED_PROXIES="${TRUSTED_PROXIES:-}"   # Weg proxy: Adresse(n) des eigenen Rev
 
 # Versions-Pins: die eine Adresse; compose.yml, master.Dockerfile und Doku folgen (contract_lint 33, doc_lint 11b).
 PG_VERSION="${PG_VERSION:-17}"
-# shellcheck disable=SC2034  # der Pin des angehaltenen n8n (compose.yml): Der Rueckweg auf eine Version mit n8n braucht das Abbild
-N8N_VERSION="${N8N_VERSION:-2.50.19}"
 NODE_MAJOR="${NODE_MAJOR:-24}"
 
 # Feste Pfade und Namen.

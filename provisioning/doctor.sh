@@ -75,7 +75,7 @@ _doctor_n8n_still() {
 #   core.env und ein inzwischen gesperrter Schluessel fielen sonst erst bei der ersten Nachricht auf. Mit Test-Weiche nie: Die Schluessel sind dort erfunden.
 _doctor_keys() {
   local v rc
-  if [ -n "$(_kern_switch LIFEAGENTS_LLM_UPSTREAM LLM_GATEWAY_UPSTREAM)" ]; then _skip "API-Schlüssel nicht geprüft (Test-Adresse für die KI gesetzt)"; return 0; fi
+  if [ -n "$(_kern_switch LIFEAGENTS_LLM_UPSTREAM)" ]; then _skip "API-Schlüssel nicht geprüft (Test-Adresse für die KI gesetzt)"; return 0; fi
   v="$(read_env_value "$1" ANTHROPIC_API_KEY 2>/dev/null || true)"
   if [ -n "$v" ]; then
     rc=0; _validate_anthropic "$v" || rc=$?

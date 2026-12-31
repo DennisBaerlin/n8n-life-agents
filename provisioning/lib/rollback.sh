@@ -3,7 +3,7 @@
 # `set -e`), damit auch eine aeltere CLI die Datei laedt.
 #
 # Die Sicherung entsteht neben der laufenden Datenbank; erst wenn sie ganz da ist, tauschen beide in einer Transaktion ihre Namen.
-# So zeigt der App-Name immer auf eine ganze Datenbank, n8n steht nur fuer den Tausch, und ein Abbruch davor aendert nichts.
+# So zeigt der App-Name immer auf eine ganze Datenbank, der Dienst kern steht nur fuer den Tausch, und ein Abbruch davor aendert nichts.
 # Verworfen: umbenennen, dann unter dem App-Namen herstellen; dort muesste die Erholung eine halbe Datenbank erkennen.
 #
 # Vermerk RB_NOTE (KEY=wert, wird immer als Ganzes ersetzt):
@@ -140,14 +140,14 @@ bot_wait_tag() {
 
 # _rb_recover [quiet] — nach einem Abbruch (Strom, Strg-C) aus Vermerk und Kennungen den Stand bestimmen und aufraeumen. RB_STATE:
 #   none    nichts offen
-#   undone  Versuch vor dem Tausch abgebrochen: die Daten sind, wie sie waren, n8n laeuft wieder
+#   undone  Versuch vor dem Tausch abgebrochen: die Daten sind, wie sie waren, der Assistent laeuft wieder
 #   swapped die Daten sind zurueck, das Programm noch nicht
 #   healed  ein Rueckweg einer aelteren Fassung war mitten im Herstellen gestorben: die Daten von davor sind wieder da
 #   done    die beiseitegelegte Datenbank ist schon weg, das alte Release lief also; oder ein neueres Update ist fertig (_rb_stale)
 #   unknown (rc 1) Postgres antwortet nicht oder die App-Datenbank fehlt: nichts angefasst; stuck (rc 1) = Platte voll oder der
 #           Dienst kern laesst sich nicht anhalten
-#   n8n geht vor jedem Vermerk wieder an. Nach dem Tausch startet es nur der Aufrufer: Vor dem Einspielen des alten Releases liefe sonst
-#   das neue n8n noch einmal ueber die alten Daten.
+#   Der Assistent geht vor jedem Vermerk wieder an. Nach dem Tausch startet ihn nur der Aufrufer: Vor dem Einspielen des alten Releases liefe sonst
+#   das neue Programm noch einmal ueber die alten Daten.
 _rb_recover() {
   local app try toid keep have undone=0
   RB_STATE=none
@@ -180,7 +180,7 @@ _rb_recover() {
 # _rb_old_leftover — Aeltere Fassungen legten die App-Datenbank beiseite und stellten die Sicherung unter ihrem Namen her, ohne Vermerk.
 #   Starb das mittendrin, fehlt sie oder ist halb: dann kommt die beiseitegelegte zurueck, die halbe wird nur umbenannt. "Halb" sagt
 #   allein der Vergleich: pg_restore vergibt Rechte zuletzt, also hat nur die beiseitegelegte welche am Schema core.
-#   HEAL im Vermerk: Stirbt es zwischen Zurueckbenennen und Start, waere sonst nichts mehr zu erkennen und n8n bliebe aus.
+#   HEAL im Vermerk: Stirbt es zwischen Zurueckbenennen und Start, waere sonst nichts mehr zu erkennen und der Assistent bliebe aus.
 #   Eine ganze App-Datenbank ist der normale Weg jener Fassung (oder ein Rest davon) und bleibt, wie sie ist.
 _rb_old_leftover() {
   local keep="${N8N_DB_NAME}_before_rollback" have app='' k=1 a=0
@@ -192,7 +192,7 @@ _rb_old_leftover() {
   fi
   if [ -n "$have" ] && [ "$k" != 0 ] && [ "$a" = 0 ]; then
     _rb_set HEAL 1 || true   # auch bei voller Platte: die Daten zurueckzuholen geht vor
-    _upg_stop_n8n >/dev/null 2>&1 || true
+    kern_stop >/dev/null 2>&1
     if [ -n "$app" ]; then _rb_rename '' "$N8N_DB_NAME" "${N8N_DB_NAME}_incomplete_$(date -u +%Y%m%dT%H%M%S)" "$keep" "$N8N_DB_NAME" || return 1
     else _rb_rename '' "$keep" "$N8N_DB_NAME" || return 1; fi
   elif [ "$(_rb_get HEAL)" != 1 ]; then RB_STATE=none; return 0; fi
@@ -237,7 +237,7 @@ rollback_minute() {
     unknown|stuck)
       [ "$note" = 0 ] || warn "Rückweg: Stand nicht bestimmbar (${RB_STATE}) — nichts geändert. Prüfen: $(rt_master_cli_hint) doctor"
       [ -z "$(_rb_oid "$N8N_DB_NAME" || true)" ] || assistant_runs || assistant_start ;;
-    none)   # Rest einer aelteren Fassung: Ihr Rueckweg liess n8n aus, wenn der master-Wechsel gar nicht erst begann.
+    none)   # Rest einer aelteren Fassung: Ihr Rueckweg liess den Assistenten aus, wenn der master-Wechsel gar nicht erst begann.
       [ -z "$(_rb_oid "${N8N_DB_NAME}_before_rollback" || true)" ] || assistant_runs || assistant_start ;;
   esac
   return 0
@@ -403,7 +403,7 @@ upgrade_rollback() {
   # Ein Merkzettel aelterer Fassungen konnte ein anderes Programm nennen; es faende Daten vor, die nicht zu ihm passen.
   _upg_is_release "$from_rel" rt_image_release_tag "$from_img" \
     || die "Das gemerkte Programm-Paket gehört nicht zu ${from_rel} — Rückweg abgebrochen, es wurde nichts geändert. Vorwärts geht es mit „${cli} update“."
-  # Auch die Dienste des vorherigen Stands (nach einem Versionssprung ein anderes n8n): fehlte eines erst beim Einspielen,
+  # Auch die Dienste des vorherigen Stands (nach einem Versionssprung ein anderes PostgreSQL-Abbild): fehlte eines erst beim Einspielen,
   # waeren die Daten schon zurueckgesetzt.
   rt_target_images "$from_compose" "$from_img" \
     || die_because net "Teile der vorherigen Version ließen sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Rückweg abgebrochen, es wurde nichts geändert. Beides prüfen, dann 'lifeagents rollback' erneut starten."
@@ -473,8 +473,6 @@ _rb_data() {
   pg_su_psql -X -q -v ON_ERROR_STOP=1 -d "$new" -c "UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded' WHERE finished_at IS NULL" >/dev/null </dev/null \
     || warn "Der alte Update-Auftrag ließ sich nicht schließen. Meldet dein Assistent gleich ein unterbrochenes Update, brauchst du nichts zu tun."
   log "Den Assistenten kurz anhalten und die Datenbank tauschen ..."
-  svc_stop n8n 2>/dev/null || true
-  ! svc_is_active n8n || die "n8n ließ sich nicht anhalten."
   kern_stop   # der Tausch beendet seine Sitzungen, aber er verbaende sich sofort neu
   ! svc_is_active lifeagents-kern || die "Der Dienst kern ließ sich nicht anhalten."
   N8N_DB_NAME="$new" _upg_carry_backup_keys "$app" \
@@ -486,10 +484,10 @@ _rb_data() {
 
 # _rb_restore <datenbank> — ohne `-1`: eine einzige Transaktion hielte fast die Haelfte aller Sperren von Postgres.
 _rb_restore() {
-  local st
+  local rcs
   gpg_sym_decrypt "$key" "$backup" | pg_su_stdin pg_restore -e -d "$1"
-  st=("${PIPESTATUS[@]}")
-  [ "${st[0]}" -eq 0 ] && [ "${st[1]}" -eq 0 ]
+  rcs=("${PIPESTATUS[@]}")
+  [ "${rcs[0]}" -eq 0 ] && [ "${rcs[1]}" -eq 0 ]
 }
 
 # _rb_program — jetzt das Programm: den master auf das vorherige Image wechseln (lib/master_swap.sh, Modus rollback, Downgrade erlaubt);

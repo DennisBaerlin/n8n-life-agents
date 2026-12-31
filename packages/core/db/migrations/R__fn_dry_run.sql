@@ -6,8 +6,8 @@
 --   auf etwas, das die fn danach ablehnt. Der echte Write laeuft nach dem Gate erneut (Bestand kann sich aendern).
 --   Eingabe: p_fn (regprocedure der Write-fn), p (jsonb-Payload).
 --   Rueckgabe: das jsonb der fn || {dry_run:true}. Nutzer-korrigierbare Ablehnungen sind laut Konvention Daten
---   ({ok:false, reason}); eine echte Exception der fn wird nicht abgefangen (Owner-Alert ueber errorWorkflow bleibt).
---   Verwendung (Build-Helper New-FnWriteGate):
+--   ({ok:false, reason}); eine echte Exception der fn wird nicht abgefangen (der Owner bekommt die Stoerung gemeldet).
+--   Verwendung (provisioning/kern/src/write_tool.ts):
 --     SELECT core.fn_dry_run('finance.fn_create_account(jsonb)'::regprocedure, $1::jsonb)
 --   Der fn-Name ist eine Build-Konstante, nie Nutzer-Input. Nur fn(jsonb) RETURNS jsonb (sonst RAISE = Build-Fehler).
 --   Der Aufruf wird aus pg_proc/pg_namespace mit quote_ident gebaut (nicht aus der search_path-abhaengigen
@@ -48,7 +48,7 @@ BEGIN
         WHEN SQLSTATE 'LA001' THEN
             NULL;
         -- bewusst kein WHEN OTHERS: eine echte Exception der fn (Bug, kein Nutzerfehler) bricht den Probelauf ab
-        -- wie den Write -> n8n-Node scheitert -> errorWorkflow alarmiert den Owner (nie still verschluckt).
+        -- wie den Write -> der Lauf scheitert und der Owner erfaehrt es (nie still verschluckt).
     END;
 
     RETURN COALESCE(v_res, '{}'::jsonb) || pg_catalog.jsonb_build_object('dry_run', true);

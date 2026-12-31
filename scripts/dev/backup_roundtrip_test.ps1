@@ -34,7 +34,7 @@ function Step([string[]]$CaseArgs, [hashtable]$Env = @{}) {
 }
 # Die geseedeten Wechselkurse samt Waehrungen stehen mit genauem Wert in der Datenbank (Fall fx: Soll 3/2), der Kurs-Abruf des Crons ist
 # per Install-Schalter aus und es liegen nur diese Kurse da (Fall fxcfg: false|3/3). Der Fingerabdruck zaehlt bei den Kursen nur Zeilen,
-# weil ein echtes Ziel eigene schreiben darf. Waere der Abruf an, holt der n8n-Start-Eingang des Crons 30 s nach dem Start echte Kurse, und
+# weil ein echtes Ziel eigene schreiben darf. Waere der Abruf an, holt der Zeitplan kurz nach dem Start echte Kurse, und
 # je nachdem, ob vor oder nach dem Einspielen, unterscheiden sich Quelle und Ziel. Kein Datum im Soll: der Test haengt nicht an der Uhrzeit.
 function Assert-Kurse([string]$Name, $Fx, $Cfg) {
     $c = @($Cfg.Output) | Where-Object { "$_" -match '^(true|false)\|\d+/\d+$' } | Select-Object -Last 1

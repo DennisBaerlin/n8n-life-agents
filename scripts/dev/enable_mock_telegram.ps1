@@ -8,15 +8,13 @@
 #   1) Die Test-Dokumente (tests/mock_telegram/docs; CSV-Dateien mit {{date:..}} aufgeloest, Bezugstag core.fn_today()) in einen
 #      Ordner im Log-Ordner des Verbunds legen und die Attrappe <p>-tgmock damit neu starten (tests/mock_pod/start_mocks.sh tg,
 #      MOCK_TG_DOCS).
-#   2) Das Ziel pruefen: das des Dienstes kern, oder solange der Verbund n8n braucht (Test-TestStackNeedsN8n), das des Telegram-Relays im
-#      LLM-Gateway (/__health.telegram.upstream).
+#   2) Das Telegram-Ziel des Dienstes kern pruefen.
 #   3) Bot-Name per core.fn_set_bot_username('mock_test_bot') setzen.
 #   4) Einen `mock_telegram`-Block ins State-File schreiben (Port/URL/Log-Pfad auf dem Rechner/Container) fuer die Tier-Skripte.
 #
 # -Down: Attrappe und State-Block entfernen; die Ziele bleiben (Aufrufe scheitern dann).
 #
-# Vorbedingung: laufender Verbund (.local/n8ntest_state.<container>.json), mit n8n samt der Credential 'Telegram account'
-# (der Telegram-Node braucht eine gebundene Credential, die Attrappe selbst ignoriert das Token).
+# Vorbedingung: laufender Verbund (.local/n8ntest_state.<container>.json).
 # Exit-Code: 0 = ok; jeder Fehler wirft ($ErrorActionPreference = 'Stop') und bricht das Skript ab (Exit ungleich 0).
 param(
     [switch]$Down
@@ -28,21 +26,18 @@ $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 
 . "$PSScriptRoot\test_n8n_state.ps1"
-$Container, $N8nUrl, $NeedsN8n, $Headers, $Target = Get-TestMockContext $RepoRoot
+$Container, $Target = Get-TestMockContext
 
 $MockLog    = '/tmp/mock_telegram.jsonl'
 
 # Get-KernTelegramUrl -- wie Get-TestKernModelUrl (scripts/lib/test_stack.ps1), fuer das Telegram-Ziel; leer = api.telegram.org.
 function Get-KernTelegramUrl {
     $sh = 'set -e; if [ -s /kern/kern.env ]; then sed -n "s/^TELEGRAM_API_URL=//p" /kern/kern.env; else cd /opt/lifeagents/provisioning/lib; ' +
-        '. ./common.sh; . ./runtime.sh; . ./install_kern.sh; _kern_switch LIFEAGENTS_TELEGRAM_API LLM_GATEWAY_TELEGRAM_API; fi'
+        '. ./common.sh; . ./runtime.sh; . ./install_kern.sh; _kern_switch LIFEAGENTS_TELEGRAM_API; fi'
     $r = Invoke-Native docker @('exec', $Container, 'bash', '-c', $sh)
     if ($r.Code -ne 0) { throw "Telegram-Ziel des Dienstes kern nicht lesbar: $($r.Output -join ' | ') - Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
     return ($r.Output -join ' ').Trim()
 }
-
-$credId = if ($NeedsN8n) { Get-TestN8nCredId $N8nUrl $Headers 'telegramApi' 'Telegram account' -AnyName }
-if ($NeedsN8n -and -not $credId) { throw "Keine telegramApi-Credential gefunden — Verbund neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 
 # --- Teardown ---------------------------------------------------------------------------------------
 if ($Down) {
@@ -90,16 +85,12 @@ if (Test-Path $DocsHost) {
 }
 Write-Host "Starte Mock-Telegram-Attrappe $mockC (Dokumente aus $docsDir) ..."
 Start-TestStackMocks -Names (Get-TestStackNames $Target.Project) -RepoRoot $RepoRoot -LogDir $stackLogDir -Which tg -Env @{ MOCK_TG_DOCS = ($docsDir -replace '\\', '/') }
-if (-not $NeedsN8n) {
-    $to = Get-KernTelegramUrl
-    if ($to -cne $MockUrl) { throw "Der Dienst kern zeigt mit Telegram-Aufrufen auf '$to' statt $MockUrl (leer = echtes Telegram) - die Installation hat die Test-Weiche nicht gesetzt. Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
-} elseif (-not ($h = Get-LlmGatewayHealth -Container $Container) -or -not $h.telegram -or [string]$h.telegram.upstream -ne $MockUrl) {
-    throw "Gateway-Telegram-Relay im Verbund zeigt nicht auf $MockUrl - die Installation hat die Test-Weiche nicht gesetzt. Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset"
-}
+$to = Get-KernTelegramUrl
+if ($to -cne $MockUrl) { throw "Der Dienst kern zeigt mit Telegram-Aufrufen auf '$to' statt $MockUrl (leer = echtes Telegram) - die Installation hat die Test-Weiche nicht gesetzt. Neu bauen: .\scripts\dev\bootstrap_test_stack.ps1 -Reset" }
 $MockLog = Resolve-TestMockLogPath -Target $Target -LogFile $MockLog
 
 # --- 4) State-Block schreiben -----------------------------------------------------------------------
-$mockBlock = [ordered]@{ port = [int]$MockPort; url = $MockUrl; log = $MockLog; container = $mockC; cred_id = $credId }
+$mockBlock = [ordered]@{ port = [int]$MockPort; url = $MockUrl; log = $MockLog; container = $mockC }
 Set-TestN8nStateBlock -Name 'mock_telegram' -Block $mockBlock
 
 Write-Host ""
@@ -110,7 +101,7 @@ Write-Host "============================================================"
 Write-Host "  Mock-Telegram aktiv"
 Write-Host "  Attrappe:  $mockC  (127.0.0.1:$MockPort im Verbund)"
 Write-Host "  Log:       $MockLog  (lesen: Get-MockTelegramRequests)"
-Write-Host "  Ziel:      $(if ($NeedsN8n) { 'n8n und Gateway-Relay' } else { 'Dienst kern' }) -> $MockUrl (Test-Weiche der Installation)"
+Write-Host "  Ziel:      Dienst kern -> $MockUrl (Test-Weiche der Installation)"
 Write-Host ""
 Write-Host "  deaktivieren:  .\scripts\dev\enable_mock_telegram.ps1 -Down"
 Write-Host "============================================================"

@@ -3,8 +3,6 @@
   "allow": [
     { "file": "docs/package-contract.md", "token": "db/", "count": 1,
       "reason": "package-relative -- Contract-Feld `migrations` = Pfad zum paket-eigenen `db/`-Migration-Set (eigenes Schema)." },
-    { "file": "scripts/build/lib/build_helpers.ps1", "token": "n8n/", "count": 1,
-      "reason": "prose-fp -- 'roher n8n/JS-Ausdruck' = n8n- oder JS-Ausdruck, der Slash ist Prosa-Trenner (kein Pfad)." },
     { "file": "scripts/gen_fn_catalog.ps1", "token": "db/", "count": 1,
       "reason": "retired-note -- Kommentar: 'kein flacher db/-Rest mehr' (Katalog-Quellen liegen paket-bewusst unter packages/<pkg>/db/migrations/)." }
   ]

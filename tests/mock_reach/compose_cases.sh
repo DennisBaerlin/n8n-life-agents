@@ -404,7 +404,8 @@ grep -q "REACH_PUBLIC_TARGET='http://127.0.0.1:8088'" "$ROOT/provisioning/lib/re
 
 # Speicher (128 MB je Caddy): Ohne kleines Empfangsfenster hält der Kernel je Leitung bis 32 MB ungelesene Daten vor, zwanzig große Anfragen beendeten
 # den Rand. Die Größengrenze allein reicht nicht: Ohne Längenangabe hilft sie kaum, bei falschem Pfad dann gar nicht.
-eq C_window_every_caddy "$(grep -c '^    image: \*img_caddy$' "$CY")" "$(grep -c '^    sysctls: \*small_window$' "$CY")"
+# n8n und gateway (Profil abgeloest) nennen das Abbild nur für ältere Update-Programme und werden nie damit angelegt.
+eq C_window_every_caddy "$(awk '/^  [a-z0-9-]+:/ { off = 0 } /^    profiles: \[abgeloest\]$/ { off = 1 } /^    image: \*img_caddy$/ && !off { n++ } END { print n }' "$CY")" "$(grep -c '^    sysctls: \*small_window$' "$CY")"
 win="$(sed -n 's/^  net\.ipv4\.tcp_rmem: "[0-9]* [0-9]* \([0-9]*\)"$/\1/p' "$CY")"
 [ -n "$win" ] && [ "$win" -ge 65536 ] && [ "$win" -le 131072 ] && pass C_window_small || fail C_window_small "groesstes Empfangsfenster '${win}', erwartet 65536 bis 131072"
 # Eine Grenze für den ganzen öffentlichen Eingang, knapp über der des Dienstes: Der sagt selbst, dass etwas zu groß ist.
@@ -675,15 +676,14 @@ grep -q '^  \[FAIL\] Keine Versionsnummer eingetragen (VERSION: dev)' <<<"$out" 
 out="$(dv release v1.2.3)"; grep -q '^  \[WARN\]' <<<"$out" && fail D_version_tag_kein_warn "$out" || eq D_version_tag_fail 'fail=0' "$(printf '%s' "$out" | tail -n1)"
 out="$(dv dev dev)";        grep -q '^  \[WARN\]' <<<"$out" && fail D_version_devprofil_still "$out" || pass D_version_devprofil_still
 
-# doctor, Adresse nach aussen (echter Code, Teilschale): Telegram stellt nirgends mehr zu. Eine leere Webadresse und ein abgeschalteter
-# n8n-Verteiler sind der Normalfall; gefragt wird nur noch, ob die Uebersicht von aussen erreichbar ist.
+# doctor, Adresse nach aussen (echter Code, Teilschale): Telegram stellt nirgends mehr zu. Eine leere Webadresse ist
+# der Normalfall; gefragt wird nur noch, ob die Uebersicht von aussen erreichbar ist.
 di() {   # di <domain> <http-code der Domain> [app-pfad] -> Zeilen von _doctor_ingress + "fail=<n>"
   printf '%s\n' WEBHOOK_URL=https://alt.example.org/ > "$W/di.n8n"; : > "$LOG"
   ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
     _fail=0; DOMAIN="$1"; N8N_ENV_FILE="$W/di.n8n"; code="$2"; app="${3-app}"
     https_code() { printf '%s' "$code"; }; reach_mode() { printf fritzbox; }; _app_path() { printf '%s' "$app"; }
     _doctor_app_check() { printf 'app %s\n' "$*"; }; http_fp() { printf '000||7'; }
-    n8n_api_curl() { printf 'n8n\n' >> "$LOG"; printf '{"data":[{"id":"w1","name":"agent.orchestrator.main_route","active":false}]}'; }
     tg_api_curl() { printf 'tg %s\n' "$2" >> "$LOG"; printf '{"ok":true,"result":{"url":"","pending_update_count":0}}'; }
     read_env_value() { case "$2" in TELEGRAM_BOT_TOKEN) printf 123:fantasy ;; WEBHOOK_URL) printf 'https://alt.example.org/' ;; *) return 1 ;; esac; }
     _doctor_ingress test-api; echo "fail=$_fail" )
@@ -691,7 +691,7 @@ di() {   # di <domain> <http-code der Domain> [app-pfad] -> Zeilen von _doctor_i
 out="$(di bot.example.org 404)"; eq O_leere_webadresse_kein_rot 'fail=0' "$(printf '%s' "$out" | tail -n1)"
 grep -q '^  \[ OK \] HTTPS-Ingress erreichbar (bot.example.org, HTTP 404)' <<<"$out" && pass O_adresse_geprueft || fail O_adresse_geprueft "$out"
 grep -qx 'app https://bot.example.org app' <<<"$out" && pass O_uebersicht_geprueft || fail O_uebersicht_geprueft "$out"
-eq O_fragt_weder_telegram_noch_n8n '' "$(tr '\n' ';' < "$LOG")"
+eq O_fragt_telegram_nicht '' "$(tr '\n' ';' < "$LOG")"
 out="$(di bot.example.org 404 '')"; grep -q '^  \[WARN\] Adresse der Übersicht fehlt' <<<"$out" && eq O_domain_ohne_app_adresse 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_domain_ohne_app_adresse "$out"
 out="$(di bot.example.org 000)"; grep -q '^  \[SKIP\] HTTPS bot.example.org nicht erreichbar' <<<"$out" && eq O_adresse_antwortet_nicht 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_adresse_antwortet_nicht "$out"
 out="$(di '' 000)"; grep -q '^  \[SKIP\] Keine Internet-Adresse' <<<"$out" && eq O_ohne_adresse 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail O_ohne_adresse "$out"

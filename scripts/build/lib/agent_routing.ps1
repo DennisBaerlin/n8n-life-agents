@@ -15,7 +15,7 @@
 #   (c) fallback_for ist eine Liste aus $AgentFallbackKinds, nicht am 'orchestrator', und jede Art
 #       beansprucht hoechstens ein Agent ueber alle Pakete;
 #   (d) audience ist adults (Default) oder all (Kinder-Sicht, Tor in provisioning/kern/src/agent.ts);
-#   (e) runtime auf oberster Ebene des Manifests fehlt (n8n) oder ist kern (die Agenten laufen in provisioning/kern).
+#   (e) runtime auf oberster Ebene des Manifests ist kern: install_kern.sh laedt nur solche Pakete, ohne liefen die Agenten still nicht.
 # Konsumenten: contract_lint.ps1 Check 19 (freundliche Meldung + synthetische Negativ-Asserts) und die Test-Treiber ueber scripts/dev/test_n8n_state.ps1
 # Get-TestRouteAgent (kein Paket im Treiber).
 # Laden ohne Abhaengigkeiten (Manifest-JSON rein, Objekte raus), damit der Lint sie dot-sourcen kann.
@@ -124,11 +124,8 @@ function Get-AgentRouting($Manifests) {
     $claimed = @{}
     foreach ($m in $Manifests) {
         $pkg = [string]$m.Json.name
-        $runtime = 'n8n'
-        if ($m.Json.PSObject.Properties.Name -ccontains 'runtime') {
-            if ([string]$m.Json.runtime -ceq 'kern') { $runtime = 'kern' }
-            else { $errors.Add("$($m.Path): runtime '$($m.Json.runtime)' unbekannt (erlaubt: kern; fehlt = n8n).") }
-        }
+        $runtime = [string]$m.Json.runtime
+        if ($runtime -cne 'kern') { $errors.Add("$($m.Path): runtime '$runtime' unbekannt (erlaubt nur: kern; ohne laedt der Dienst das Paket nicht).") }
         foreach ($a in @($m.Json.provides.agents)) {
             if ($null -eq $a) { continue }
             if ($a -is [string]) {
@@ -205,29 +202,4 @@ function Get-AgentRouting($Manifests) {
         }
     }
     return @{ List = @($entries | Sort-Object Order, Name); Errors = @($errors); Warnings = @($warnings | Select-Object -Unique) }
-}
-
-# Nie zwei Formen: Ein Paket mit runtime 'kern' hat keinen Ablauf mehr. Nur core behält bis zum Ende von n8n genau die aus doubleForm
-# (scripts/build/layout_lint_allowlist.json); auch ein fehlender ist ein Verstoß, sonst bliebe die Liste länger als der Baum.
-# $WorkflowNames: Paket -> Namen seiner Abläufe; $Stays: die Namen aus doubleForm. Rückgabe: ein Satz je Verstoß.
-function Get-DoubleFormIssue($Manifests, [hashtable]$WorkflowNames, [string[]]$Stays) {
-    foreach ($m in @($Manifests | Where-Object { [string]$_.Json.runtime -ceq 'kern' })) {
-        $names = @($WorkflowNames[[string]$m.Json.name] | Where-Object { $_ })
-        $want = @(if ([string]$m.Json.name -ceq 'core') { $Stays })
-        foreach ($n in @($names | Where-Object { $want -cnotcontains $_ })) { "$($m.Path): runtime 'kern', aber der Ablauf '$n' liegt noch in n8n." }
-        foreach ($n in @($want | Where-Object { $names -cnotcontains $_ })) { "$($m.Path): der Ablauf '$n' aus doubleForm fehlt in n8n." }
-    }
-}
-
-# Ziel eines Vermittler-Aufrufs mit fester workflow_id: ein vorhandener Ablauf; leer nur mit runtime 'kern' und der Datei des Agenten.
-# $KernAgents: '<paket>/<agent>' je Datei packages/<paket>/kern/agents/<agent>.ts. Rückgabe: der Verstoß oder nichts.
-function Get-DispatchTargetIssue($Bind, [string[]]$WorkflowIds, [string[]]$KernAgents) {
-    $id = [string]$Bind.workflow_id
-    if ($id) {
-        if ($WorkflowIds -cnotcontains $id) { "uebergibt workflow_id '$id', die im State nicht existiert." }
-    } elseif ([string]$Bind.runtime -cne 'kern') {
-        "uebergibt eine leere workflow_id ohne runtime 'kern'."
-    } elseif ($KernAgents -cnotcontains "$($Bind.package)/$($Bind.agent)") {
-        "nennt runtime 'kern', aber packages/$($Bind.package)/kern/agents/$($Bind.agent).ts fehlt."
-    }
 }

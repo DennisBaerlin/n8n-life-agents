@@ -1,5 +1,5 @@
 -- tests/db/cross/test_role_call_probe.sql
--- Rollen-Probe Stufe 2: jede fn, die ein gebauter Workflow unter einer engen Rolle aufruft, wird hier wirklich unter dieser
+-- Rollen-Probe Stufe 2: jede fn, die ein Werkzeug unter einer engen Rolle aufruft, wird hier wirklich unter dieser
 -- Rolle aufgerufen (SET LOCAL ROLE), mit leerem und mit NULL-Payload. Jede kontrollierte Ablehnung (RAISE, Validierung,
 -- NULL-Fehler) ist ok; ein Postgres-eigenes "permission denied" (SQLSTATE 42501) ist ein Fehler. db_test laeuft als
 -- Superuser und sieht fehlende Tabellen-/Sequenzrechte sonst nie; zur Laufzeit stuenden sie als "permission denied" in der

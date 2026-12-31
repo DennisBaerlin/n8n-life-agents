@@ -118,14 +118,13 @@ try {
         Assert-True "$rel nimmt die Sperre" ((& $read $rel) -match '(?m)^[^#\n]*Enter-TestContainerLock\b')
     }
     foreach ($rel in 'scripts\dev\enable_mock_llm.ps1', 'scripts\dev\enable_mock_telegram.ps1', 'scripts\dev\enable_mock_paperless.ps1') {
-        Assert-True "$rel nimmt die Sperre" ((& $read $rel) -match '(?m)^[^#\n]*\bGet-TestMockContext\b')
+        Assert-True "$rel nimmt die Sperre" ((& $read $rel) -match '(?m)^[^#\n]*= Get-TestMockContext\b')
     }
-    Assert-True 'test_stack: Get-TestMockContext nimmt die Sperre' ((& $read 'scripts\lib\test_stack.ps1') -match 'function Get-TestMockContext\([^)]*\) \{\s*Enter-TestSubstrateLock\b')
+    Assert-True 'Get-TestMockContext nimmt die Sperre' ((& $read 'scripts\lib\test_stack.ps1') -match '(?m)^function Get-TestMockContext[^\n]*\n\s+Enter-TestSubstrateLock\b')
     $tokens = $null; $errs = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'scripts\dev\test_n8n_state.ps1'), [ref]$tokens, [ref]$errs)
     # Erste veraendernde Aktion eines Laufs: nimmt die Sperre selbst oder ruft einen Helfer, der sie nimmt.
-    $mutating = 'Initialize-AgentTestState', 'Invoke-TestCaseSetup', 'Clear-MockTelegramRequests', 'Clear-ContainerLogFiles',
-        'Restart-TestLlmGateway', 'Clear-HitlPending'
+    $mutating = 'Initialize-AgentTestState', 'Invoke-TestCaseSetup', 'Clear-MockTelegramRequests', 'Clear-ContainerLogFiles', 'Clear-HitlPending'
     $fns = @{}
     foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $fns[$fn.Name] = $fn.Body.Extent.Text }
     $direct = @($fns.Keys | Where-Object { $fns[$_] -match 'Enter-TestSubstrateLock' })

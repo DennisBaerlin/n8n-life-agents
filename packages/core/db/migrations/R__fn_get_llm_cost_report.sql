@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_get_llm_cost_report(p) — das Datenmodell von /costs (/kosten): KI-Kosten der letzten 7 und 30 Tage
 --   p: { chat_id, top_n? (1..10, Default 5) }
---   Quelle core.v_llm_usage_cost (Gateway-Mitschrift x agent.ai_models.pricing_usd_per_mtok, USD je Mio Tokens, aktuelle
+--   Quelle core.v_llm_usage_cost (core.llm_usage x agent.ai_models.pricing_usd_per_mtok, USD je Mio Tokens, aktuelle
 --   Preisliste; die Formel je Zeile samt Langkontext-Stufe steht dort). Warmhalte-Zeilen (keepalive) zaehlen ganz
 --   in den Topf keepalive. Zeilen ohne Preis (Modell nicht im Register) zaehlen nicht in Summen, nur als
 --   unpriced_requests.

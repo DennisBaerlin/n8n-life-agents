@@ -4,7 +4,7 @@
 --   dort zuletzt die Frage eines anderen Spezialisten, ging die Antwort an diesen, auch mit Folge-Bindung; eine
 --   schaerfere Prompt-Regel half nicht, der Lauf im Verlauf schon. Nach dem Relay schreibt diese fn den Lauf in
 --   agent.orchestrator_chat_memory, in der Zeilenform eines normalen Router-Turns: Mensch, Tool-Aufruf, Tool-Ergebnis, Signal.
---   Tabelle fehlt (frische DB, n8n legt sie beim ersten Gebrauch an) / kein Privatchat / Agent ungueltig / Antwort leer =
+--   Tabelle fehlt (frische DB, sie entsteht beim ersten Gebrauch) / kein Privatchat / Agent ungueltig / Antwort leer =
 --   no-op. Nie RAISE (der Relay ist schon gelaufen).
 --   p: { chat_id, agent ('agent.<name>', build-fix aus dem Arm, nie LLM), output (die weitergereichte Antwort) }
 --   Rueckgabe: {ok:true, recorded}

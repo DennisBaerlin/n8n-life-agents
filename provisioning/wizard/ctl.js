@@ -2,7 +2,7 @@
 //   issue | url        -> {"url":"http://127.0.0.1:<port>/start?t=…"}: neuer Einmal-Wert (10 Min, ersetzt jeden älteren)
 //   status            -> {"phase":"questions|installing|failed|pairing|connected|handoff","step":"<seite>"}
 //   finish | power-done -> {"ok":true}: Wizard löscht Fortschritt + Schlüssel und beendet sich (nach Dauerbetrieb/Fertig der App)
-// Der Kanal ist ein Unix-Socket (0600 root) unter WIZARD_RUN_DIR — n8n im selben Netz-Namensraum erreicht ihn nicht.
+// Der Kanal ist ein Unix-Socket (0600 root) unter WIZARD_RUN_DIR — der Dienst kern im selben Netz-Namensraum erreicht ihn nicht.
 'use strict';
 const net = require('net');
 const path = require('path');

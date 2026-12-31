@@ -1,9 +1,9 @@
 -- tests/db/core/test_fn_import_llm_usage.sql
 -- core.fn_import_llm_usage(p) — Import der Mitschrift des Dienstes nach core.llm_usage:
 --   idempotent ueber id (zweiter Import = 0 neu), ungueltige Zeilen werden gezaehlt und uebersprungen (nie RAISE),
---   ungueltiger Workflow-Name -> wf NULL ("Sonstige"), Retention 13 Monate inline, `after` = Cursor fuer den
---   naechsten Abruf (13-stellige ms von max(ts) minus 10 Min Ueberlappung). rows kein Array -> RAISE (Bau-Fehler).
---   Unmoegliche Daten / zu grosse Zahlen brechen die Seite nicht ab; Zeilen > 1 Tag in der Zukunft werden verworfen.
+--   ungueltiger Name in wf -> wf NULL ("Sonstige"), Retention 13 Monate inline, `after` =
+--   13-stellige ms von max(ts) minus 10 Min. rows kein Array -> RAISE (Bau-Fehler).
+--   Unmoegliche Daten / zu grosse Zahlen brechen den Aufruf nicht ab; Zeilen > 1 Tag in der Zukunft werden verworfen.
 BEGIN;
 
 DO $$
@@ -75,8 +75,8 @@ BEGIN
     jsonb_build_object('id', lpad(ms0::text, 13, '0') || '-0a1b2c-000001', 't', to_char(t0 AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'wf','agent.finance'))));
   IF (r->>'imported')::int <> 0 OR (r->>'skipped')::int <> 0 THEN RAISE EXCEPTION 'FAIL [idempotent, vorhandene id ist kein Fehler]: %', r; END IF;
 
-  -- Ablauf des naechtlichen Imports (core.sub_import_llm_usage): Cursor lesen, Seite ab Cursor einspielen. Der Abruf ab
-  -- Cursor (jüngste Zeile - 10 Min) ueberlappt die schon vorhandenen Zeilen; Wiederholung darf nichts aendern.
+  -- Wiederholung mit denselben und neuen Zeilen (so wiederholt der Dienst ein gescheitertes Schreiben): Vorhandene Zeilen
+  -- darf sie nicht aendern; after = juengste Zeile - 10 Min.
   DELETE FROM core.llm_usage;
   r := core.fn_import_llm_usage(jsonb_build_object('rows', jsonb_build_array(
     jsonb_build_object('id', lpad(ms0::text, 13, '0') || '-0c1d2e-000001', 't', to_char(t0 AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'wf','agent.finance','output_tokens',4),

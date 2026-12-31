@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_sync_role_search_paths (ATOMIC WRITE, privilegiert — Rollen-search_path Desired-State-Recompute)
---   Setzt den Default-search_path einer host-weiten Rolle (core_ro / Host-Rolle n8n) generisch aus dem
+--   Setzt den Default-search_path einer host-weiten Rolle (core_ro / Host-Rolle N8N_DB_USER) generisch aus dem
 --   Ist-Zustand der installierten Pakete: Basis `pg_catalog, agent, core` + ein Tail-Eintrag je Paket,
 --   dessen Schema physisch existiert (`to_regnamespace(package) IS NOT NULL`), sortiert. Full-Replace
 --   (ein `ALTER ROLE … SET search_path = <ganze Liste>`) — kein rolconfig-Parsing, kein Append.
@@ -19,7 +19,7 @@
 --
 --   Konsumenten: (i) core.fn_provision_package_roles fuer 'core_ro' (neben
 --   dem unbedingten core_ro-SELECT-Grant, §4.1 "package declares, host executes"); (ii) apply_schema.sh
---   _emit_pkg_owner_grants fuer die n8n-Owner-Rolle. Basis/Tail-Trennung: der Tail ist die generische
+--   _emit_pkg_owner_grants fuer die Host-Rolle. Basis/Tail-Trennung: der Tail ist die generische
 --   Naht; die Basis `pg_catalog, agent, core` ist eine stabile Host-Konstante (core+agent = die
 --   Host-Schemata, kein Paket).
 --

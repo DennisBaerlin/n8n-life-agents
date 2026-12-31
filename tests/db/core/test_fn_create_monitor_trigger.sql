@@ -218,7 +218,7 @@ BEGIN
   END;
 
   -- TEST 8 (package-Ownership, Advisor<->Monitor): expliziter Wert wird gespeichert, Default = 'core',
-  -- Format-Verstoss -> freundlich {ok:false} (kein $fromAI; CHECK = Backstop).
+  -- Format-Verstoss -> freundlich {ok:false} (CHECK = Backstop).
   v := agent.fn_create_monitor_trigger(jsonb_build_object(
     'domain', '__test__', 'package', 'finance', 'label', 'Pkg explicit finance',
     'trigger_type', 'date', 'due_date', (CURRENT_DATE + 400)::text, 'check_interval', '7 days'));

@@ -8,23 +8,23 @@
 --   im Core) — Geschwister zu core.context_validators/_renderers/advisors/cron_labels (gleiche dyn.-EXECUTE-
 --   Dispatcher-Mechanik wie core.fn_advisor_review_evaluate).
 --
---   Die hartkodierten Orchestrator-Switch-Arme (confirm/reject/block/unblock/cron_on/cron_off/
---   help/onboarding/learn) sind Multi-Node-Workflow-Ketten (keine Einzel-fn) und laufen nicht ueber die Registry.
---   Nur Einzel-fn-Prefixes (z. B. 'job' -> career.fn_handle_job_feedback) laufen ueber diese
---   Registry — verdrahtet an der 'extra'-Fallback-Ausgabe des 'Callback action'-Switch.
---   Ein Prefix hier darf keinen der hartkodierten Arme doppeln (sonst faengt der Switch-Arm zuerst -> tote
---   Registry-Zeile) -> contract_lint erzwingt die Kollisionsfreiheit statisch gegen den gebauten Switch.
+--   Die festen Knoepfe des Owners (confirm/reject/block/unblock/cron_on/cron_off/help/onboarding/learn) haben
+--   mehrere Schritte im Dienst kern (ingress/callbacks/fixed.ts, onboarding.ts) und laufen nicht ueber die Registry.
+--   Jeder andere Prefix (z. B. 'job' -> career.fn_handle_job_feedback) laeuft ueber diese Registry
+--   (ingress/callbacks/dispatch.ts).
+--   Ein Prefix hier darf keinen festen Knopf doppeln (der greift beim Owner zuerst -> tote Registry-Zeile);
+--   Ausnahme member_permeable, denn Mitglieder kommen nur hierher. contract_lint (9b) erzwingt es.
 --
 -- Boundary (Deklaration vs. Ausfuehrung, docs/package-contract.md §3): das Paket deklariert die Bindung nur
 --   im manifest.json ("callback_handlers"-Block { "<prefix>": "<pkg>.<fn>" }); der Host (seed_data.sh, jq)
 --   upsertet die Zeile (own-schema-scoped: handler_fn muss <pkg>.* sein; der privilegierte Core core.*/agent.*).
 --   Paket-Rollen sind via D10 schema-isoliert -> koennen die Registry strukturell nicht schreiben.
---   Host-Rollen-Invariante (docs/package-contract.md §8): der Dispatcher laeuft SECURITY INVOKER unter dem
---   Orchestrator-RW/Host-Credential (N8N_DB_USER), das per _emit_pkg_owner_grants EXECUTE auf <pkg>.* hat ->
+--   Host-Rollen-Invariante (docs/package-contract.md §8): der Dispatcher laeuft SECURITY INVOKER unter der
+--   Host-Rolle des Dienstes (N8N_DB_USER), die per _emit_pkg_owner_grants EXECUTE auf <pkg>.* hat ->
 --   die dynamisch ausgefuehrte Handler-fn ist erreichbar (kein DEFINER-Eskalationsfenster).
 --
 -- Sicherheit (dyn. SQL im Dispatcher, CVE-2018-1058): handler_fn ist nur installer-geschrieben (nie
---   $fromAI/User-Input). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner ohne
+--   vom Modell oder vom Nutzer). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner ohne
 --   Injection-Zeichen; der Dispatcher pinnt search_path=pg_catalog + to_regprocedure-Guard auf die Arity.
 --
 -- Ein Handler je Prefix (PRIMARY KEY prefix).

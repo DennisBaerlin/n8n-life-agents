@@ -4,7 +4,7 @@
 --   Die eine Stelle, die den Sperr-Check ausdrueckt, konsumiert von fn_register_knock (keine
 --   Owner-Notiz) und fn_claim_/fn_consume_pairing_challenge (gesperrte uid pairt nicht).
 --   NULL-uid -> false (kein Block). Laeuft als Caller (SECURITY INVOKER): die Pairing-/Knock-fns
---   sind invoker und rufen es unter der Haupt-Credential (Blanket-Grant deckt access_blocks).
+--   sind invoker und rufen es unter der Host-Rolle (Blanket-Grant deckt access_blocks).
 --   RUECKGABE: boolean
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_is_blocked(p_uid bigint)

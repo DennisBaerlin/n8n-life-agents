@@ -2,7 +2,7 @@
 -- fn_update_request_finish (ATOMIC WRITE) — Ergebnis eines Update-Auftrags festhalten
 --   Der root-Runner haelt das Ergebnis eines uebernommenen Auftrags fest (aus der Ergebnis-Datei von provision.sh
 --   bzw. aus seinen eigenen Vor-Pruefungen). Nur ein uebernommener, offener Auftrag laesst sich abschliessen.
---   stage/reason_code nur als feste Codes ([a-z][a-z0-9_], z. B. n8n_start), sonst NULL; detail auf 500 Zeichen
+--   stage/reason_code nur als feste Codes ([a-z][a-z0-9_], z. B. master_image), sonst NULL; detail auf 500 Zeichen
 --   gekuerzt (nur Anzeige im Owner-Chat, nie in Links).
 --   report (Objekt) markiert die Meldung als faellig (report_state='due', core.fn_update_report_due); ohne den Key bleibt
 --   report_state NULL, damit ein Runner ohne Merker, der selbst meldet, nicht zusaetzlich nachgesendet wird.

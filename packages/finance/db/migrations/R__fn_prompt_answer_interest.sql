@@ -9,7 +9,7 @@
 --   Eingabe p: {prompt (Zeile agent.chat_prompts), key, chat_id, lang}.
 --   Rueckgabe {ok:true, append, then, keep_open?} | {ok:false, reason, toast}; reasons not_allowed, gone (inzwischen gebucht, uebersprungen
 --   oder abgeglichen; die Frage schliesst selbst), set_failed, unknown_option.
---   INVOKER unter der Host-Cred des Dispatchers. Tests: tests/db/finance/test_fn_interest_morning.sql
+--   INVOKER unter der Host-Rolle des Dispatchers. Tests: tests/db/finance/test_fn_interest_morning.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_prompt_answer_interest(p jsonb)
 RETURNS jsonb

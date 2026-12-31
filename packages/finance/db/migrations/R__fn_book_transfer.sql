@@ -10,7 +10,7 @@
 --     deutsch geschrieben, unlesbar -> {ok:false}) (Pflicht); to_amount (nur Cross-Currency), transaction_date (ISO
 --     oder relativ, core.fn_resolve_input_dates; leer = heute), from_account_name, to_account_name (Buchungstext),
 --     purpose (optional). chat_id (optional; Empfaenger-Markierung des reserve_breach-Latch).
---   Interne Flags (nie $fromAI): suppress_breach=true (fn_book_savings_goal_transfer: kein Reserve-Fold und kein
+--   Interne Flags (nie vom Modell): suppress_breach=true (fn_book_savings_goal_transfer: kein Reserve-Fold und kein
 --     Latch-Touch) und skip_opening_leg=true + opening_date (nur fn_apply_bank_statement): das Bein im Startbetrag
 --     wird nicht gebucht (fn_reconciled_reason dafuer nicht geprueft), seine Tx-ID und sein Saldo in der Rueckgabe
 --     sind NULL, opening_date = der fuer die Regel massgebliche echte Buchungstag (spaete Export-Zeile, gebucht am
@@ -50,10 +50,10 @@ DECLARE
     v_card     JSONB;
     v_reason   TEXT;
     v_refusal  JSONB;
-    v_suppress BOOLEAN := COALESCE(p->>'suppress_breach', '') = 'true';   -- INTERN (nie $fromAI): fn_book_savings_goal_transfer
+    v_suppress BOOLEAN := COALESCE(p->>'suppress_breach', '') = 'true';   -- INTERN (nie vom Modell): fn_book_savings_goal_transfer
                                                               -- ruft mit true -> kein Fold und kein Latch-Touch. COALESCE:
                                                               -- ohne den Key waere (NULL = 'true') = NULL -> NOT NULL -> Block uebersprungen.
-    v_skip_leg BOOLEAN := COALESCE(p->>'skip_opening_leg', '') = 'true';   -- INTERN (nie $fromAI): fn_apply_bank_statement
+    v_skip_leg BOOLEAN := COALESCE(p->>'skip_opening_leg', '') = 'true';   -- INTERN (nie vom Modell): fn_apply_bank_statement
     v_from_open TEXT;                                  -- Grund, wenn das Soll-Bein im Startbetrag liegt
     v_to_open  TEXT;                                   -- Grund, wenn das Haben-Bein im Startbetrag liegt
     v_open_date DATE;                                  -- Datum fuer die Startbetrag-Regel

@@ -9,7 +9,7 @@
 --          /etc/lifeagents/<pkg>.env, frei neu-wuerfelbar): der Installer ueberschreibt ihn nie (sonst
 --          waeren bereits erstellte Backups und das Notfallblatt wertlos) -> eigene, schwer-versehentlich-
 --          ueberschreibbare DB-Heimat (ON CONFLICT DO NOTHING), getrennt vom Datei-Secret-Lebenszyklus.
--- ACL:     nur der Haupt-Credential-Owner (postgres/Write-Pfad) liest sie. finance_ro/context_ro/
+-- ACL:     nur die Host-Rolle (postgres/Write-Pfad) liest sie. finance_ro/context_ro/
 --          core_ro bekommen explizit REVOKE — ein prompt-injizierter Agent erreicht den Schluessel
 --          strukturell nicht. Der Schluessel ist strukturell nicht im Backup-Bundle (Schema `core`
 --          steht in keinem manifest.json-`backup`-Block; contract_lint erzwingt das).

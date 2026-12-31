@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS agent.core_contexts (
     name        varchar(128) NOT NULL UNIQUE,         -- slug, eindeutiger Identifier des Dokuments
     description text NOT NULL,                         -- Kurzbeschreibung fuer das Manifest-Pattern
     agent_name    varchar(64),                                       -- optionale Zugehoerigkeit; NULL = global
-    load_strategy varchar(16) NOT NULL DEFAULT 'lazy'               -- 'static': Workflow laedt immer in System-Prompt
+    load_strategy varchar(16) NOT NULL DEFAULT 'lazy'               -- 'static': steht immer im System-Prompt
                       CHECK (load_strategy IN ('static', 'lazy')), -- 'lazy': Agent holt bei Bedarf per SELECT
     content       text NOT NULL DEFAULT '',                         -- Markdown-Body
     package     text NOT NULL DEFAULT 'core',         -- besitzendes Paket (Lifecycle/Uninstall-Purge-Key); 'core' | '<paket>'
@@ -367,7 +367,7 @@ $$;
 -- Haertung (CVE-2018-1058): search_path hart auf pg_catalog gepinnt + alle Nicht-pg_catalog-Objekte schema-qualifiziert.
 --   * per_user-Zeilen '<base>__<pid>' pruefen gegen den Validator ihres Basis-Namens (nicht des exakten NEW.name).
 --   * Ihre Meldung traegt keine Werte (nur den Basis-Namen, ERRCODE check_violation): ein RAISE erreicht ueber
---     core.sub_error_notify den Owner, und per_user-Fakten gehoeren dem Mitglied. Die freundlichen Vorpruefungen
+--     die Fehler-Meldung des Dienstes den Owner, und per_user-Fakten gehoeren dem Mitglied. Die freundlichen Vorpruefungen
 --     melden den Grund mit Wert an den Schreibenden selbst.
 --   * Ein UPDATE mit unveraenderten facts (z. B. ein Notiz-Append, der nur content aendert) wird nicht neu geprueft:
 --     die facts wurden beim Schreiben geprueft; ein Altbestand aus der Zeit vor einer Regel blockiert sonst jeden
@@ -413,7 +413,7 @@ CREATE TRIGGER trg_validate_household_facts
 -- nur der Host/Deinstall (Paket-Rollen sind via D10 von Schema core ausgesperrt -> tamper-proof,
 -- ohne "Waechter-des-Waechters"-Trigger). Leere Registry = nichts blockiert (graceful: ein Seed-
 -- Fehlschlag kann Context-Writes nicht bricken).
--- Kein SECURITY DEFINER: nur die Host-Credential (Eigentuemer beider Schemata) loescht core_contexts;
+-- Kein SECURITY DEFINER: nur die Host-Rolle (Eigentuemer beider Schemata) loescht core_contexts;
 -- DEFINER braechte nur Eskalations-Oberflaeche ohne Gewinn. search_path=pg_catalog gepinnt (CVE-2018-1058).
 -- ============================================================
 

@@ -28,9 +28,9 @@
 --   Haushaltsplan: nur der Owner bekommt Schritte; per_user: jede Person ihre eigenen, ohne watch:on und plan:share.
 --   Beansprucht ueber core.fn_should_notify('plan_rollout', key, '30 minutes'); festschreiben macht der Sender (core.fn_notify_commit).
 --   Rueckgabe {step (0..5, 'fix' oder 'check'), wait?, loser?, messages:[{msg:[tpl] | lines:[[tpl…]|null], buttons:[{text_key,params?,data}], memory_agent?, picture? ({domain}, nur Schritt 1: Zeilen fuer das Bild liegen vor),
---   latch:{source,key}, latches?}]} (lines = mehrzeilige Nachricht eines Paket-Schritts, core.sub_plan_rollout_next);
+--   latch:{source,key}, latches?}]} (lines = mehrzeilige Nachricht eines Paket-Schritts, provisioning/kern/src/ingress/menus/rollout.ts);
 --   unbekannte Domain, fremde Person oder kein aktiver Plan -> {step:null, messages:[]}.
---   Nachrichten ohne Knopf werden verworfen. INVOKER unter der Host-Cred. Tests: tests/db/core/test_fn_plan_rollout_next.sql
+--   Nachrichten ohne Knopf werden verworfen. INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_plan_rollout_next.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_plan_rollout_next(p_domain text, p_person text)
 RETURNS jsonb
@@ -136,7 +136,7 @@ BEGIN
             RETURN jsonb_build_object('step', 1, 'messages', jsonb_build_array(jsonb_build_object(
                 'msg', jsonb_build_array(v_res->'msg') || CASE WHEN jsonb_typeof(v_res->'effect') = 'object' THEN jsonb_build_array(v_res->'effect') ELSE '[]'::jsonb END,
                 'buttons', jsonb_build_array(jsonb_build_object('text_key', 'core.handoff.btn_go', 'data', 'handoff:' || p_domain || ':' || v_max)),
-                -- picture = Zeilen fuer das Bild liegen vor (handoff_item_fn): core.sub_plan_rollout_next versucht zuerst core.sub_send_handoff_picture,
+                -- picture = Zeilen fuer das Bild liegen vor (handoff_item_fn): Der Dienst (ingress/menus/rollout.ts) versucht zuerst das Bild,
                 -- msg bleibt die Text-Fassung (Rueckfall, nie Bild und Text zugleich)
                 'picture', CASE WHEN jsonb_typeof(v_res->'rows') = 'array' THEN jsonb_build_object('domain', p_domain) END,
                 'latch', jsonb_build_object('source', 'plan_rollout', 'key', v_key))));

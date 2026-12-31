@@ -138,7 +138,7 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS set [disable]';
 
-  -- TEST 7b: Tool-Payload-Form — das Werkzeug schickt nicht genannte Felder als '' (n8n-$fromAI-Default).
+  -- TEST 7b: Tool-Payload-Form — das Werkzeug darf nicht genannte Felder als '' schicken.
   -- Ein leeres reset_peak ('') darf nicht mit "invalid input syntax for type boolean" abbrechen,
   -- sonst liesse sich kein Trigger aendern, ohne reset_peak ausdruecklich zu senden.
   v := agent.fn_set_monitor_trigger(jsonb_build_object(

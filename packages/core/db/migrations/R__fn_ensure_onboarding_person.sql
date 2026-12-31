@@ -12,10 +12,10 @@
 --   'unknown' = nicht complete -> kein vacuous-true, Gate bleibt fuer eine nie-onboardete Person zu).
 --
 --   Auth: SECURITY INVOKER (Paritaet core.fn_set_onboarding_section) — der INSERT kreuzt keine Schema-Grenze,
---   die der Aufrufer nicht ohnehin darf: fn_set laeuft fuer career unter der Haupt-RW-Cred (schreibt career.* und
+--   die der Aufrufer nicht ohnehin darf: fn_set laeuft fuer career unter der Host-Rolle (schreibt career.* und
 --   liest agent.*); fuer household-Pakete (finance/guide) wird diese fn nie gerufen (kein person-Scope). search_path
 --   gepinnt; Suffix '.onboarding_state' ist literal (nie 2. %I) + Name-Regex + to_regclass-Guard. p_package ist
---   build-time-konstant (nie $fromAI). p_pid kommt deterministisch aus fn_resolve_sender (FK -> agent.persons
+--   fest im Code (nie vom Modell). p_pid kommt deterministisch aus fn_resolve_sender (FK -> agent.persons
 --   sichert, dass nur eine reale Person materialisiert wird).
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_ensure_onboarding_person(p_package text, p_pid text)

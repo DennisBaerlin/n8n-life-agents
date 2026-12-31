@@ -16,7 +16,7 @@
 --   Per-User-Scope: traegt der Basis-Name in core.context_scopes scope='per_user', liegt der
 --   physische Inhalt suffigiert als '<base>__<person_id>' (Name-Suffix; career_profile/
 --   career_preferences). Die person_id kommt deterministisch aus der nicht-spoofbaren chat_id via
---   agent.fn_resolve_sender (nie LLM/$fromAI; Numerik-Guard wie fn_check_write_permission). person_id NULL
+--   agent.fn_resolve_sender (nie vom Modell; Numerik-Guard wie fn_check_write_permission). person_id NULL
 --   (unaufgeloeste/Sentinel-chat_id) -> physischer Name = Basis-Name -> die leere Basis-
 --   Zeile -> leere Menge = fail-closed (liest niemandes Daten; das echte Gate fuer unaufgeloeste Sender).
 --   Ein physischer Name '<base>__<pid>' als p_name -> leere Menge (agent.fn_is_per_user_row).
@@ -88,7 +88,7 @@ BEGIN
     -- Kinder-Sicht (core.fn_sender_sees_household): ein Absender ohne Haushalts-Sicht bekommt keine Paket-Kontexte
     -- (Haushalts-Inhalt; eigene per_user-Kontexte ausgenommen, keine Scope-Zeile = Haushalt) und von family nur Vornamen
     -- und Rollen. p_chat_id NULL = Systempfad ohne Absender (Tests, Renderer) -> voller Inhalt; jedes Agenten-Werkzeug
-    -- uebergibt die build-fixe chat_id (contract_lint LOAD-CONTEXT-CHAT).
+    -- uebergibt die chat_id des Laufs (contract_lint LOAD-CONTEXT-CHAT).
     IF p_chat_id IS NOT NULL THEN
         v_sees := core.fn_sender_sees_household(p_chat_id);
         -- Besitzendes Paket auch dann, wenn die Zeile 'core' traegt (restauriertes Alt-Bundle): Plan-Kontext eines Paket-

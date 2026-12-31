@@ -24,7 +24,7 @@
 --   (fehlt sie -> en). Abgeleiteter Install-Zustand, kein Owner-Edit.
 --
 -- Werkszustand-Reset: Die Tabellen bleiben (Marker am Ende).
---   ui_texts bildet alle gebuendelten Pakete ab (auch nicht installierte: Menue/Vermittler nennen
+--   ui_texts bildet alle gebuendelten Pakete ab (auch nicht installierte: Menue und Absagen des Dienstes nennen
 --   sie beim Namen) -> die Purge fasst sie nicht an, der Core-Seed raeumt Pakete ausserhalb des Release; help_catalog komponiert der
 --   Host nach jedem Paket-Statuswechsel neu.
 -- ============================================================

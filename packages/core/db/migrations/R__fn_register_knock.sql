@@ -34,7 +34,7 @@ BEGIN
 END;
 $$;
 
--- Schreibpfad-fn (Orchestrator unter der Haupt-Credential): EXECUTE-REVOKE fuer die Leserollen.
+-- Schreibpfad-fn (Orchestrator unter der Host-Rolle): EXECUTE-REVOKE fuer die Leserollen.
 REVOKE ALL ON FUNCTION agent.fn_register_knock(bigint, interval) FROM public;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN

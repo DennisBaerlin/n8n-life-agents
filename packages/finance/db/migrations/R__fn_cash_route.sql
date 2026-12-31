@@ -89,7 +89,7 @@ $$;
 -- ============================================================
 -- fn_set_cash_tracking (ATOMIC WRITE) -- Antwort auf die Bargeld-Frage fuer den Haushalt merken
 --   UPDATE-only auf core.config finance.cash_tracking_declined (Zeile vom Manifest-Seed; Muster core.fn_set_cron_enable).
---   Aufrufer nur der Knopf-Handler fn_handle_cash_cb (Haupt-Credential), nie das Modell. Eingabe p: {declined: bool}.
+--   Aufrufer nur der Knopf-Handler fn_handle_cash_cb (Host-Rolle), nie das Modell. Eingabe p: {declined: bool}.
 --   Rueckgabe {ok:true, declined} | {ok:false, reason} (kein bool, Zeile fehlt). Kein RAISE.
 --   Tests: tests/db/finance/test_fn_cash_route.sql
 -- ============================================================

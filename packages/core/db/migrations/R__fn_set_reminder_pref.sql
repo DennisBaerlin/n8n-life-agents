@@ -7,7 +7,7 @@
 --   - Upsert in agent.reminder_prefs (idempotent).
 --   Rueckgabe: {ok:true, key, enabled, person_id} | {ok:false, reason: unresolved_sender | unknown_key | not_person_scoped |
 --     'invalid chat_id or enabled' | 'enabled must be true|false'}. Nie RAISE (Callback-Pfad).
---   INVOKER: gerufen von core.fn_handle_reminder_cb unter der Host-Cred des Dispatchers. search_path gepinnt.
+--   INVOKER: gerufen von core.fn_handle_reminder_cb unter der Host-Rolle des Dispatchers. search_path gepinnt.
 --   Tests: tests/db/core/test_fn_reminder_prefs.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_set_reminder_pref(p jsonb)

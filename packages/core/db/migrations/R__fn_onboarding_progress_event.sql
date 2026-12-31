@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_onboarding_progress_event (WRITE)
---   Die Einmal-Ereignisse nach einem Onboarding-Schritt. Aufgerufen von jedem tool_set_onboarding_section (geteilter
---   Build-Schwanz New-OnboardingProgressCallNode) direkt nach core.fn_set_onboarding_section. Entscheidet deterministisch,
+--   Die Einmal-Ereignisse nach einem Onboarding-Schritt. Aufgerufen vom Dienst (provisioning/kern/src/ingress/onboarding_progress.ts)
+--   vor der Antwort eines Laufs, der mit core.fn_set_onboarding_section einen Bereich geschlossen hat. Entscheidet deterministisch,
 --   welche Karten der Schritt ausloest:
 --     * send_all_done    — der Schritt hat den letzten fuer die Person offenen Bereich geschlossen ("alles
 --                          eingerichtet"); genau einmal je Person (Latch source 'onboarding', key 'all_done:<pid>'),
@@ -12,7 +12,7 @@
 --                          Mitglied erfaehrt es mit seiner naechsten Morgen-Nachricht (core.fn_morning_note), mit einer Beispielfrage
 --                          fuer genau diese Person und, bei einem aktiven per_user-Paket, dem Knopf "Meine Bereiche". Genau einmal
 --                          ueberhaupt (Latch 'household_ready', kein Re-Arm: erneutes Abschliessen ist fuer Mitglieder keine Neuigkeit).
---   p: { chat_id (build-fix, nie LLM), package (Default 'core'), area_completed_now (Rueckgabe von fn_set_onboarding_section), order? (Paket-Reihenfolge fuer die Beispielfrage) }
+--   p: { chat_id (setzt der Dienst, nie das Modell), package (Default 'core'), area_completed_now (Rueckgabe von fn_set_onboarding_section), order? (Paket-Reihenfolge fuer die Beispielfrage) }
 --   Ohne area_completed_now sendet die fn nie etwas (kein Ueberraschungs-Send auf Bestandsinstallationen, deren
 --   Onboarding laengst fertig ist); sie re-armt dann nur den all_done-Latch, falls wieder etwas offen ist.
 --   "Fuer die Person relevant" = genau die Sicht von core.fn_onboarding_overview(chat_id): Owner = alle Sektionen,
@@ -22,8 +22,7 @@
 --     berechnet} (fail-closed: keine Karte an Unbekannte). Nie RAISE (area_completed_now ohne
 --     boolean-Text zaehlt als false).
 --
---   D10 / Auth: SECURITY DEFINER, gerufen nur von core.sub_onboarding_progress unter der Core-Cred (kein Paket-Grant:
---   die Paket-Tools rufen den Core-Dienst, nicht die fn). Liest agent.* (Personen, Haushalt), core.notification_state
+--   D10 / Auth: SECURITY DEFINER, gerufen nur unter der Host-Rolle (kein Paket-Grant). Liest agent.* (Personen, Haushalt), core.notification_state
 --   (ueber die Latch-fns, fuer den all_done-Re-Arm auch direkt) und ueber fn_onboarding_overview alle
 --   <pkg>.onboarding_state. search_path gepinnt, Body
 --   schema-qualifiziert, kein Caller-Input in dynamischem SQL; person_id nur aus agent.fn_resolve_sender (nie LLM).

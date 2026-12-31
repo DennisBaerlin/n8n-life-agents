@@ -2,7 +2,7 @@
 -- Der naechste Schritt nach einem Plan in der Morgen-Nachricht: der Blick darauf beansprucht nichts, die Zeile kommt nur, wenn wirklich etwas
 -- dran ist, derselbe Schritt fruehestens nach sieben Tagen wieder; der Tipp startet die Abfolge genau dieses Plans. Werte erfunden.
 BEGIN;
-DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks; DELETE FROM agent.advisor_plans; DELETE FROM agent.ingress_buffer;
+DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks; DELETE FROM agent.advisor_plans;
 DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending; DELETE FROM core.proactive_budget; DELETE FROM core.notification_state;
 DELETE FROM core.app_screens; DELETE FROM core.advisors;
 UPDATE agent.guide_onboarding_state SET status = 'completed', status_changed_at = now() - interval '90 days';

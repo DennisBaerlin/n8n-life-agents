@@ -2,7 +2,7 @@
 -- core.fn_package_source_fns(p_name) (READ) — welche aktiven Pakete liefern <pkg>.<p_name>(jsonb)?
 --   Fuer die Sammel-Konventionen fn_open_items und fn_morning_due. Nur eine fn, deren Eigentuemer der des Schemas core ist: sie laeuft
 --   mit den Rechten des Aufrufers. RUECKGABE: Zeilen (package, fn) nach Paketname.
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_open_items.sql, tests/db/core/test_fn_morning_claim.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_open_items.sql, tests/db/core/test_fn_morning_claim.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_package_source_fns(p_name text)
 RETURNS TABLE (package text, fn regprocedure)

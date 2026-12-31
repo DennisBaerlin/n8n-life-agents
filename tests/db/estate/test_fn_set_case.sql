@@ -65,7 +65,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [null loescht die Aussage nicht]'; END IF;
   IF (SELECT status FROM estate.case_tasks WHERE case_id=v_case AND template_key='tenancy') <> 'open' THEN
     RAISE EXCEPTION 'FAIL [nach register: tenancy aus dem Register nicht open]'; END IF;
-  -- relatives Kenntnisdatum: DB rechnet, Probelauf meldet es als effective (New-FnWriteGate -> Write)
+  -- relatives Kenntnisdatum: DB rechnet, Probelauf meldet es als effective (-> Write nach der Karte)
   v_r := estate.fn_set_case(jsonb_build_object('chat_id','111','case_id', v_case, 'knowledge_date','yesterday'));
   IF v_r->'effective'->>'knowledge_date' IS DISTINCT FROM to_char(core.fn_today() - 1, 'YYYY-MM-DD')
      OR (SELECT knowledge_date FROM estate.cases WHERE id=v_case) IS DISTINCT FROM core.fn_today() - 1 THEN

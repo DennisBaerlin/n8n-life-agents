@@ -80,7 +80,6 @@ DECLARE
         {"code":"base",      "pct":15, "key":"core.update.stage.base"},
         {"code":"backup",    "pct":25, "key":"core.update.stage.backup"},
         {"code":"postgres",  "pct":40, "key":"core.update.stage.postgres"},
-        {"code":"n8n",       "pct":45, "key":"core.update.stage.n8n"},
         {"code":"gateway",   "pct":62, "key":"core.update.stage.gateway"},
         {"code":"schema",    "pct":66, "key":"core.update.stage.schema"},
         {"code":"access",    "pct":74, "key":"core.update.stage.access"},
@@ -116,8 +115,8 @@ BEGIN
         WHEN 'not_found' THEN 'core.update.reason.not_found'  WHEN 'checksum'   THEN 'core.update.reason.checksum'
         WHEN 'signature' THEN 'core.update.reason.signature'  WHEN 'disk'       THEN 'core.update.reason.disk'
         WHEN 'backup'    THEN 'core.update.reason.backup'     WHEN 'db'         THEN 'core.update.reason.db'
-        WHEN 'n8n_start' THEN 'core.update.reason.n8n_start'  WHEN 'package'    THEN 'core.update.reason.package'
-        WHEN 'locked'    THEN 'core.update.reason.locked'     WHEN 'downgrade'  THEN 'core.update.reason.downgrade'
+        WHEN 'package'   THEN 'core.update.reason.package'    WHEN 'locked'     THEN 'core.update.reason.locked'
+        WHEN 'downgrade' THEN 'core.update.reason.downgrade'
         WHEN 'master_image' THEN 'core.update.reason.master_image' WHEN 'pg_major' THEN 'core.update.reason.pg_major'
         WHEN 'telegram'  THEN 'core.update.reason.telegram'
         ELSE 'core.update.reason.unknown' END;

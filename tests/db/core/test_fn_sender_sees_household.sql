@@ -1,6 +1,6 @@
 -- tests/db/core/test_fn_sender_sees_household.sql
 -- core.fn_sender_sees_household(p_chat_id text) — die eine Regel "sieht der Absender den Haushalt?" fuer den Chat
--- (Tor im Vermittler, Monitor, Hilfe-Agent, fn_fetch_context, Trigger-fns); Rollenteil = core.fn_app_sees_household.
+-- (Tor vor den Agenten, Hilfe-Agent, fn_fetch_context, Trigger-fns); Rollenteil = core.fn_app_sees_household.
 --   1) owner/partner -> true; child, unbekannte uid, NULL, '' -> false
 --   2) Test-Sentinel nur 'test_...' -> true; jede andere Form (Gruppe negativ, ueberlang, Leerzeichen, Buchstaben) -> false
 --   3) DEFINER, gepinnter search_path, kein EXECUTE fuer PUBLIC und die engen Paket-Rollen, EXECUTE fuer core_ro

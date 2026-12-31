@@ -2,10 +2,10 @@
 -- estate.fn_handle_case_task_callback (CALLBACK HANDLER)
 --   Callback-Handler hinter der Registry core.callback_handlers (prefix 'est' -> diese fn). Der Owner tippt an
 --   der Erinnerungs-Karte (Zeitplan estate.remind_case_tasks) einen Button 'est:done:<task_id>' / 'est:skip:<task_id>'
---   -> der Orchestrator dispatcht ueber core.fn_dispatch_callback hierher (Eingabe p->>'data', p->>'chat_id').
+--   -> der Dienst kern dispatcht ueber core.fn_dispatch_callback hierher (Eingabe p->>'data', p->>'chat_id').
 --   Muster career.fn_handle_job_feedback.
 --   Rollenmodell: SECURITY INVOKER + SET search_path=pg_catalog (CVE-2018-1058). Der Dispatcher laeuft
---   unter dem Host-RW-Credential (N8N_DB_USER) -> agent.fn_resolve_sender + estate.fn_set_case_task sind
+--   unter der Host-Rolle (N8N_DB_USER) -> agent.fn_resolve_sender + estate.fn_set_case_task sind
 --   erreichbar (anders als in den estate_rw-Write-fns).
 --   Member-permeabel (core.callback_handlers.member_permeable=true; der Dispatcher core.fn_dispatch_callback
 --   enforced es fail-closed + routet ein aufgeloestes Nicht-Owner-Mitglied hierher): der Sender muss ein

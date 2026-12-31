@@ -11,7 +11,7 @@
 --   keine Folge-Aufgabe und war beim Berater (Merker ...:checked:<id> aus core.fn_handle_plan_cb). Wiederholt = kein Fehler.
 --   Rueckgabe {ok:true, recorded, task_ids} | {ok:false, code, reason}: invalid_outcome, handoff_task_invalid (leer, mehr als 20,
 --     unbekannt, andere Domain oder Person), handoff_task_not_legacy, handoff_task_followed, handoff_not_checked.
---   INVOKER unter der Host-Cred. Tests: tests/db/core/test_fn_record_handoff_check.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_record_handoff_check.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_record_handoff_check(p jsonb)
 RETURNS jsonb

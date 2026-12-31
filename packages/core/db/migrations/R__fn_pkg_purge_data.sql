@@ -19,7 +19,7 @@
 --        sonst zeigen validate_fn/render_fn/review_fn/handler_fn auf eine gedroppte fn (Orphan-Dispatch-Ziel
 --        in den generischen Core-Wrappern).
 --        Nicht core.ui_texts: der Textkatalog bildet die gebuendelten Dateien ab, unabhaengig vom Installationsstand
---        (Onboarding-Menue und Vermittler nennen auch nicht installierte Pakete beim Namen); Pakete, die das Release
+--        (Onboarding-Menue und Absagen des Dienstes nennen auch nicht installierte Pakete beim Namen); Pakete, die das Release
 --        verlassen, raeumt der Seed (seed_data.sh _seed_ui_texts).
 --        Vor core.cron_labels: agent.reminder_prefs der cron_keys des Pakets (kein FK, nicht gezaehlt).
 --     3b. agent.monitor_triggers WHERE package=<pkg> AND origin='user' — paket-erzeugte Monitor-Trigger

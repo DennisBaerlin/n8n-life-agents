@@ -4,8 +4,7 @@
 --   ueber pg_su_psql (provisioning/lib/common.sh heartbeat_record): update --run-requested, Release-Check, backup auto,
 --   Einrichtung. Der erste Beat legt alle drei Signal-Zeilen an (die anderen als 'pending' ab jetzt) -> „lief nach der
 --   Einrichtung nie" wird meldbar. Jeder Beat setzt die beobachtete Zeit seines Signals auf 0.
---   p: {signal: loop|check|backup, status (je Signal: core.heartbeats CHECK), runtime (veraltet, wird ignoriert: ein
---       master vor V043 schickt es beim Tausch noch),
+--   p: {signal: loop|check|backup, status (je Signal: core.heartbeats CHECK),
 --       busy_s (Pflicht bei status busy: Sekunden bis busy_until, 1..14400), notified_at (nur backup: Epoch der letzten
 --       eigenen Sicherungs-Meldung; fehlt -> alter Wert), help_url (optional, https; fehlt -> gespeicherter Link),
 --       at (nur Test: Zeitpunkt statt now())}

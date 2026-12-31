@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_advisor_plan_status(p_chat_id) — Plan-Zustand je Berater-Domaene fuer den Onboarding-Plan-Schritt
 --   Die eine Adresse fuer "welcher Plan-Schritt, in welchem Zustand, darf ich, reichen die Daten": gelesen vom
---   Menue-Sub core.sub_send_onboarding_menu (Fertig-Karte, Bereichsansicht, Uebersicht; Haupt-Credential) und von
+--   Einrichtungs-Menue (provisioning/kern/src/ingress/menus/onboarding.ts: Fertig-Karte, Bereichsansicht, Uebersicht; Host-Rolle) und von
 --   core.fn_handle_plan_cb (Knopf plan:<domain>). Bewusst nicht in core.fn_onboarding_overview: deren weitere Aufrufer
 --   (fn_onboarding_progress_event, fn_onboarding_nudges_due) brauchen nur die Abschnitte und sollen weder die Paket-
 --   fns bezahlen noch an ihnen scheitern.
@@ -31,7 +31,7 @@
 --   ("nie RAISE") duerfen an einem Paket-Fehler nicht brechen; die Paket-fn ist dann im eigenen db_test rot.
 --   Rueckgabe jsonb-Array [{domain, package, state, open, part, parts_total, handoffs_open, handoffs_deferred, ready, missing, per_user, can_write}] ORDER BY domain.
 --   SECURITY DEFINER (owned by der DDL-Cred): liest agent.advisor_plans (RLS), core.* und ruft die Paket-fns; EXECUTE
---   nur die Host-Cred (Menue, Knopf-Handler), nie core_ro (util_create_core_ro.sql). STABLE, search_path
+--   nur die Host-Rolle (Menue, Knopf-Handler), nie core_ro (util_create_core_ro.sql). STABLE, search_path
 --   gepinnt, Body schema-qualifiziert. LANGUAGE plpgsql: ruft alphabetisch spaetere R__-fns -> late-bound.
 --   Tests: tests/db/core/test_fn_advisor_plan_status.sql, tests/db/core/test_core_ro_deny_acl.sql
 -- ============================================================

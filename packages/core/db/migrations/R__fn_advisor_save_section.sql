@@ -3,7 +3,7 @@
 --   Upsertet eine Interview-Sektion in interview_state des Draft-Plans der Domain; existiert kein Draft, wird er angelegt (version = MAX(version)+1
 --     der Domain — die DB zaehlt, nicht das LLM), nach allen Pruefungen und mit dem ganzen Inhalt des gueltigen Plans: was die Ueberarbeitung nicht
 --     anspricht, gilt weiter (Auffuellen und Marken carried/was: agent.fn_advisor_fill_draft). Aufgerufen vom HITL-gegateten Tool
---     agent.tool_save_plan_section (domain ist dort fixer Binding-Input, nie $fromAI).
+--     agent.tool_save_plan_section (domain ist dort fixer Binding-Input, nie vom Modell).
 --   Person-Scope (Paritaet fn_set_context_facts): Plan-Schluessel = (domain, person_id). household-Domains (finance/financial_planning) -> person_id
 --     NULL (ein Haushalts-Plan); per_user (career/career_planning, core.context_scopes) -> person_id = der Sender selbst (own_user_only), aus der
 --     chat_id via fn_resolve_sender (nie LLM); unaufgeloester Sender bei per_user -> {ok:false}. Permission via fn_check_write_permission (owner_only

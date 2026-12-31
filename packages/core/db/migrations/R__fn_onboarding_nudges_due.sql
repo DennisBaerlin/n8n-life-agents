@@ -3,8 +3,8 @@
 --   Sanftes Nachfassen bei liegengebliebenem Einrichten: nach 3 Tagen Stillstand eine Karte, nach 10 Tagen eine
 --   letzte, dann Ruhe, bis neue offene Abschnitte entstehen (Paket installiert). Sequenz mit Exit-Regel +
 --   dauerhafte Abmeldung als Praeferenz, Dedup ueber die geteilte Latch-Schicht (kein eigener Journey-Store).
---   p: { order: ["core","finance",...] }  = Menue-Reihenfolge der Bereiche (build-time $OnboardingPackageOrder, vom
---      Cron eingesetzt) -> die Karte zeigt denselben naechsten Schritt wie der 👉-Knopf des /onboarding-Menues.
+--   p: { order: ["core","finance",...] }  = Menue-Reihenfolge der Bereiche (aus den Manifesten, vom
+--      Aufrufer mitgegeben) -> die Karte zeigt denselben naechsten Schritt wie der 👉-Knopf des /onboarding-Menues.
 --      Pakete ausserhalb von order stehen hinten, danach zaehlt nur ord. person_id (optional): nur diese Person.
 --   Je Person mit Telegram-Verbindung (agent.persons + agent.fn_person_chat_id):
 --     * relevant = die Sicht von core.fn_onboarding_overview(chat_id): Owner alle Abschnitte, Mitglied nur per_user-
@@ -24,8 +24,8 @@
 --     * hoechstens eine Karte je Person und Lauf: der erste offene Abschnitt in p.order-Reihenfolge, dann ord.
 --   RUECKGABE: {ok:true, nudges:[{person_id, chat_id, stage, package, section_key, latch}]} (latch = reservierter Merker) (section_key = key der Sektion in
 --     core.fn_onboarding_overview; immer genau eine Zeile). VOLATILE (schreibt Latches)
---     -> im Cron einmal in einer MATERIALIZED CTE aufrufen.
---   INVOKER: laeuft unter der Core-Host-Cred des Crons (liest agent.* + ueber die DEFINER-Fenster alle Bereiche).
+--     -> Aufrufer core.fn_morning_claim, einmal je Person.
+--   INVOKER: laeuft unter der Host-Rolle des Crons (liest agent.* + ueber die DEFINER-Fenster alle Bereiche).
 --   search_path gepinnt, alle Refs voll-qualifiziert, kein dynamisches SQL.
 --   Tests: tests/db/core/test_fn_onboarding_nudges_due.sql
 -- ============================================================

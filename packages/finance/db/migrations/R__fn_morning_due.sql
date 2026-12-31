@@ -9,7 +9,7 @@
 --   p: {person_id, chat_id, role, on (Stichtag, default heute)}. RUECKGABE: [{key, latches:[{source, key}]}]; die Schluessel liefert
 --   finance.fn_open_items (bank_end, loan_end und die Kurse nur auf Nachfrage). Wirft eine Quelle, steht dafuer {source, error}, die uebrigen gelten.
 --   Familie: fn_docs_morning(kind statements|pensions, on) (WRITE) = die Unterlagen allein.
---   INVOKER unter der Host-Credential. Tests: tests/db/finance/test_fn_morning_due.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/finance/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_docs_morning(p_kind text, p_on date)
 RETURNS jsonb

@@ -23,5 +23,5 @@ CREATE TABLE IF NOT EXISTS agent.access_blocks (
     reason           text                            -- optionaler Owner-Vermerk
 );
 
--- Lesepfad: das CLI-`blocked`-Listing laeuft als Superuser, fn_is_blocked unter der Haupt-Credential; kein Grant an core_ro
+-- Lesepfad: das CLI-`blocked`-Listing laeuft als Superuser, fn_is_blocked unter der Host-Rolle; kein Grant an core_ro
 -- (Erlaubnisliste in util_create_core_ro.sql).

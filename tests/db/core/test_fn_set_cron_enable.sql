@@ -3,7 +3,7 @@
 -- UPDATE-only; die Togglability-Sicherung ist die Mitgliedschaft in core.cron_labels — ein Key ist genau dann
 -- chat-schaltbar, wenn er dort eine Zeile hat. always-on Crons (Default 'true', keine cron_labels-Zeile) +
 -- unbekannte Keys werden abgelehnt = die Sicherung gegen beliebige Config-Writes aus dem Chat. Die fn bleibt
--- rein {ok,key,enabled} (keine Label-Rueckgabe). Owner-Auth liegt am Orchestrator-Callback.
+-- rein {ok,key,enabled} (keine Label-Rueckgabe). Owner-Auth liegt im Dienst vor dem Aufruf.
 BEGIN;
 
 -- Setup (self-contained, BEGIN..ROLLBACK): die cron_enable-Config-Zeilen (UPDATE-only braucht Existenz) +

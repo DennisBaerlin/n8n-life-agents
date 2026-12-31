@@ -9,7 +9,7 @@
 --   Nicht aufloesbare Werte bleiben unveraendert (der Validator lehnt sie dann mit Grund ab); andere Keys,
 --   Nicht-Strings und JSON-null bleiben unberuehrt. Keine Paket-Keys im Core: die Regel haengt nur am Suffix.
 --   Aufrufer: agent.fn_set_context_facts (facts), agent.fn_advisor_save_section (section_data) und die
---   Tool-Knoten "Resolve dates" vor der Karte (Karte = Speicher, ein Aufloesungszeitpunkt). Idempotent.
+--   Werkzeuge vor der Karte (Karte = Speicher, ein Aufloesungszeitpunkt). Idempotent.
 --   STABLE, INVOKER. Tests: tests/db/core/test_fn_resolve_date.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_resolve_fact_dates(p jsonb, p_today date DEFAULT NULL)

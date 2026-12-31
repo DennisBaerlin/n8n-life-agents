@@ -3,7 +3,7 @@
 --   finance.fn_bank_export_facts({table}): Datei-Fakten aus fn_bank_export_normalize, das Konto aus fn_bank_export_load
 --   (ohne Kontoname). Nur Fakten, die das Modell sonst raten wuerde: Profil, Bank, das Konto bzw. die Kandidaten (Namen),
 --   bestaetigt bis (fn_account_confirmed_until), Zeitraum und Zeilenzahl der Datei. Nie Zeilen-Inhalte, nie Space-Namen.
---   Unbekannte Datei -> recognised:false (der Workflow reicht sie unveraendert ans Modell, kein Abbruch).
+--   Unbekannte Datei -> recognised:false (der Dienst reicht sie unveraendert ans Modell, kein Abbruch).
 --   I1 unbekannt; I2 ein Konto; I3 zwei Konten -> Kandidaten; I4 kein Konto; I5 keine Zeilen-Inhalte. Werte erfunden.
 -- ============================================================
 BEGIN;

@@ -1,6 +1,6 @@
 -- ============================================================
 -- agent.fn_hitl_repeat_key (Wiederhol-Sperre des HITL-Gates: die eine Schluessel-Ableitung)
---   Schluessel einer Bestaetigungskarte: repeat_key des strukturierten Summary (New-HitlSummary -RepeatKey, z. B. die
+--   Schluessel einer Bestaetigungskarte: repeat_key des strukturierten Summary (z. B. die
 --   Plan-Tools, deren Text das Modell neu formuliert), sonst der Hash des ganzen Summary. jsonb normalisiert die
 --   Feld-Reihenfolge -> der Hash ist stabil. Ohne Summary (NULL, JSON null, leerer Text) gibt es keinen Schluessel:
 --   md5(NULL) waere NULL und traefe nie, ein Hash von 'null' traefe jede andere Karte ohne Summary.

@@ -7,7 +7,7 @@
 -- Muster:  PagerDuty dedup_key / Alertmanager-Gruppe: hoechstens ein offener Vorfall, Entwarnung schliesst ihn.
 -- Kinds:   spend_limit (eigenes Monatslimit oder Stufen-Obergrenze), credit_empty, auth, outage (ueberlastet,
 --          Serverfehler, Netz weg). rate_limited/other oeffnen keinen Vorfall (fn).
--- Privacy: llm_held_messages haelt das rohe Telegram-Update wie agent.ingress_buffer; geloescht beim Beantworten,
+-- Privacy: llm_held_messages haelt das rohe Telegram-Update wie agent.tg_updates; geloescht beim Beantworten,
 --          Verwerfen und spaetestens 7 Tage nach Ende des Vorfalls (core.fn_llm_probe_due). Kein Backup (fluechtig).
 -- Tests:   tests/db/core/test_fn_llm_incident_note.sql, test_fn_llm_probe_due.sql, test_fn_handle_llm_cb.sql
 -- ============================================================
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS agent.llm_held_messages (
     from_id      bigint      NOT NULL,
     message_id   bigint      NOT NULL,
     kind         text        NOT NULL CHECK (kind IN ('text', 'file', 'voice')),
-    payload      jsonb       NOT NULL,                     -- rohes Update (Form wie agent.ingress_buffer.payload)
+    payload      jsonb       NOT NULL,                     -- rohes Update (Form wie agent.tg_updates.payload)
     sent_at      timestamptz NOT NULL,                     -- message.date (Anzeige „von 21:14“)
     held_at      timestamptz NOT NULL DEFAULT now()
 );

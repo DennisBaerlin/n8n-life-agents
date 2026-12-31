@@ -1,10 +1,10 @@
 -- ============================================================
 -- fn_get_hitl_pending_state (Karte-offen-Sperre, READ)
---   Zustand des Chats fuer den Orchestrator-Pre-Router ('Card open check', core_ro). Die eine Stelle der
+--   Zustand des Chats fuer den Eingang (provisioning/kern/src/ingress/message.ts). Die eine Stelle der
 --   Ablauf-Logik (expires_at > now()): 'own' = mindestens eine Karte im Chat selbst offen (auch kurz nach dem
 --   Tipp, solange die Kette noch antwortet); 'other' = nur Freigaben durch jemand anderen offen; NULL = frei.
 --   SECURITY DEFINER: agent.hitl_pending traegt den Auftragstext und steht auf der
---   core_ro-Deny-Liste (util_create_core_ro.sql) -> der Pre-Router liest nur den Zustand ueber dieses Fenster.
+--   core_ro-Deny-Liste (util_create_core_ro.sql) -> nur der Zustand verlaesst dieses Fenster.
 --   Eingabe: p_chat_id (bigint; NULL -> NULL).
 --   Rueckgabe: text ('own' | 'other' | NULL)
 --   Tests: tests/db/core/test_fn_hitl_pending.sql, tests/db/cross/test_role_permissions.sql

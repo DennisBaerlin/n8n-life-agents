@@ -6,11 +6,11 @@
 --     guide  (Owner): owner_choice raise, Nachschau spaetestens in 10 Min; reply = Anleitung (Limit, Guthaben bzw. neuer
 --            KI-Schluessel) mit dem Knopf core.llm_pause.btn_check; edit keep_text (Knoepfe der Karte weg). Stoerung -> Toast.
 --     wait   (Owner, nur spend_limit mit Datum): owner_choice wait, Nachschau resume_at + 1 Min; reply mit [Limit erhoehen].
---     check  (Owner): Nachschau sofort faellig; route 'llm_probe' (der Orchestrator ruft core.sub_llm_probe, trigger button).
+--     check  (Owner): Nachschau sofort faellig; route 'llm_probe' (der Dienst schaut sofort nach, packages/core/kern/lib/llm_probe.ts, trigger button).
 --     replay (jede Person, nur eigene gemerkte Nachrichten des Vorfalls auf dem Knopf; solange irgendein Vorfall offen ist
 --            -> ok:false paused mit Toast, nichts nachgespielt oder geloescht): Texte und Dateien in Reihenfolge zu einem
 --            Update zusammengefuehrt (agent.fn_merge_ingress_updates), diese Zeilen geloescht (Sprachnachrichten werden nicht nachgespielt);
---            route 'replay' + update -> der Orchestrator speist es in 'Trigger normalize' wie eine neue Nachricht.
+--            route 'replay' + update -> der Dienst stellt es mit agent.fn_requeue_update wie eine neue Nachricht in die Schlange.
 --     drop   (jede Person): eigene gemerkte Nachrichten des Vorfalls auf dem Knopf loeschen.
 --   ok:false (immer mit Toast, nie RAISE): invalid (Gruppenchat, unbekannte Aktion, Vorfall-id keine Zahl), paused (replay
 --   waehrend einer KI-Pause), owner_only (guide/wait/check von einem Mitglied), over (Vorfall beendet oder unbekannt), no_guide (Schluessel/Stoerung), no_date (wait ohne Datum).

@@ -10,7 +10,7 @@
 --   Eingabe jsonb: context_name (Pflicht), facts (Objekt, partielle Roh-Fakten), content (optional, Prosa-
 --     Replace; der system-verwaltete "## Gelernt"-Block bleibt erhalten, ein mitgeschickter wird verworfen —
 --     core.fn_split_learned_block, Paritaet fn_advisor_publish_plan), description (optional, nur per_user-Erstanlage), chat_id (Identitaet, nie LLM), scope (optional,
---     fest aus der Tool-Bindung, nie $fromAI: 'household' Guide / 'per_user' career -> Abweichung = {ok:false}).
+--     fest aus der Tool-Bindung, nie vom Modell: 'household' Guide / 'per_user' career -> Abweichung = {ok:false}).
 --
 --   Reservierte Core-Form-Keys (gelten fuer jedes Sidecar; Merge-Key = Core-Konstante, kein Registry-Feld):
 --     persons   = Liste von Personen-Objekten, Merge-Key person_id (vorhanden: Key-Merge, neu: anhaengen),

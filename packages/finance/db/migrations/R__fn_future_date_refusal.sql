@@ -3,7 +3,7 @@
 --   Der Kontostand aendert sich beim Buchen sofort, darum bucht der Chat nur Geschehenes. Die eine Adresse fuer
 --   fn_book_transaction, fn_book_transfer, fn_book_stock_buy, fn_book_stock_sell, fn_book_dividend, fn_book_loan_payment
 --   und die Bestands-Zeilen von fn_import_bundle.
---   Eingabe: p = deren Eingabe; in_transit = 'true' laesst die Sperre aus (INTERN, nie $fromAI: der Kontoauszug legt ein Bein
+--   Eingabe: p = deren Eingabe; in_transit = 'true' laesst die Sperre aus (INTERN, nie vom Modell: der Kontoauszug legt ein Bein
 --   unterwegs auf den Tag nach dem Abgleich des Gegenkontos, das kann morgen sein;
 --   Tests spielen damit kuenftige Raten durch). p_date = Buchungsdatum.
 --   Rueckgabe: NULL = buchbar, sonst {ok:false, code:'future_date', reason} mit dem naechsten Schritt.

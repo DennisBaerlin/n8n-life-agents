@@ -9,7 +9,7 @@
 --   Paket-fn. Merker bleiben unberuehrt.
 --   Eingaben: p_alerts (jsonb-Array mit _latched), p_first_run. Rueckgabe {alerts (Rest, unveraendert), prompts:[{key
 --   '<open_key>:<prompt_id>', prompt_id, latched}]}.
---   VOLATILE, INVOKER wie der Evaluate-Aufrufer (Host-Credential), search_path gepinnt; Paket-fn nur ueber Registry +
+--   VOLATILE, INVOKER wie der Evaluate-Aufrufer (Host-Rolle), search_path gepinnt; Paket-fn nur ueber Registry +
 --   to_regprocedure.
 --   Tests: tests/db/core/test_fn_advisor_alert_prompts.sql
 -- ============================================================

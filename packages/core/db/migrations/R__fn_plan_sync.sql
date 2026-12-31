@@ -21,7 +21,7 @@
 --   Korrigierbar {ok:false, code, reason}: invalid_reminders, invalid_date, duplicate_reminder, sync_conflict, retire_unknown, retire_protected,
 --     too_many_reminders, no_active_plan, accept_unknown (+candidates: abwaehlbare bzw. angenommene Schluessel), accept_not_allowed,
 --     sync_stale (Rollback, wenn ein Eintrag erst im Write scheitert).
---   SECURITY INVOKER: laeuft unter der Host-Cred, keine Grants an Paket-Rollen. Tests: tests/db/core/test_fn_plan_sync.sql
+--   SECURITY INVOKER: laeuft unter der Host-Rolle, keine Grants an Paket-Rollen. Tests: tests/db/core/test_fn_plan_sync.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_plan_sync(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$

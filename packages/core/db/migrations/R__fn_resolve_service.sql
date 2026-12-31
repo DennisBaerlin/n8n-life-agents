@@ -16,8 +16,8 @@
 --     Primitiv agent.fn_check_write_permission (kein Rollen-Duplikat hier; der Name sagt "write", die Stufen-
 --     Auswertung ist aber lese-neutral — wie beim gegateten READ-Egress estate.fn_render_emergency_binder).
 --
---   Rollenmodell (wie core.fn_package_status / fn_dispatch_callback): SECURITY INVOKER; Aufruf ueber das
---   Host-/RW-Credential (USAGE auf agent fuer den Re-Resolve). search_path gepinnt,
+--   Rollenmodell (wie core.fn_package_status / fn_dispatch_callback): SECURITY INVOKER; Aufruf ueber die
+--   Host-Rolle (USAGE auf agent fuer den Re-Resolve). search_path gepinnt,
 --   alles schema-qualifiziert. Kein Grant an Lese-/Paket-Rollen.
 --   Tests: tests/db/core/test_fn_resolve_service.sql
 -- ============================================================
@@ -47,7 +47,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'error', 'unknown_service', 'service', v_name);
     END IF;
 
-    -- (2) Paket nutzbar? (eine Wahrheit: dieselbe Registry-Zeile wie agent.sub_dispatch_agent)
+    -- (2) Paket nutzbar? (eine Wahrheit: dieselbe Registry-Zeile wie vor jedem Paket-Agenten)
     v_status := core.fn_package_status(jsonb_build_object('package', v_pkg, 'chat_id', p->>'chat_id'));
     IF COALESCE((v_status->>'ok')::boolean, false) IS NOT TRUE THEN
         SELECT NULLIF(r.display_name, '') INTO v_label FROM core.package_registry r WHERE r.package = v_pkg;

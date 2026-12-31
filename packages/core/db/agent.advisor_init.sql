@@ -175,7 +175,7 @@ CREATE TABLE IF NOT EXISTS agent.dispatch_followup (
 );
 
 -- Uebergabe Berater -> Buchhalter (Task-Lebenszyklus nach A2A; Uebergabe ueber einen
--- deterministischen Orchestrator-Callback-Arm statt Agent->Agent). Was der Nutzer in einem Plan-Abschnitt vereinbart hat
+-- deterministischen Knopf statt Agent->Agent). Was der Nutzer in einem Plan-Abschnitt vereinbart hat
 -- und gebucht werden muss (Sparziel, Sparplan, Dauerauftrag ...), legt agent.fn_advisor_save_section mit dem Abschnitt
 -- an (hinter der Abschnitts-Karte); der Knopf [Jetzt eintragen] (core.fn_handle_handoff_cb) beansprucht die Aufgaben,
 -- der Buchhalter fuehrt sie einzeln hinter seinen normalen Karten aus.
@@ -344,7 +344,7 @@ CREATE TRIGGER trg_handoff_tasks_final
 -- advisor_plans nicht (nicht auf der Erlaubnisliste in util_create_core_ro); die RLS unten bleibt als zweiter
 -- Riegel fuer die Personen-Plaene stehen; den Schreibpfad faehrt der Owner (fn_advisor_save_section/publish_plan);
 -- die Core-Advisor-Engine (core.fn_advisor_hint_due via core.fn_advisor_review_evaluate,
--- agent.advisor.cron_review via core.fn_advisor_review_read) liest den Plan ueber das DEFINER-Fenster.
+-- der Zeitplan core.review via core.fn_advisor_review_read) liest den Plan ueber das DEFINER-Fenster.
 -- ============================================================
 
 -- Row-Level-Security ("strikt privat"): Personen-Plaene (person_id NOT NULL, per_user-

@@ -1,19 +1,19 @@
 -- ============================================================
--- core.fn_hitl_texts (READ, Text-Buendel des HITL-Gates agent.tool_human_approval)
+-- core.fn_hitl_texts (READ, Text-Buendel des HITL-Gates, provisioning/kern/src/park.ts)
 --   Liefert je moeglichem Empfaenger die Sprache, das Intl-Locale und alle Texte, die der Gate-Renderer
---   ('Compose messages', Get-HitlComposeJs) braucht: die Gate-Chrome-Keys (Hinweis, Knoepfe, Mitglied-Texte,
---   "Teil n/N" langer Karten, Format-Woerter) + jeden key-foermigen String des strukturierten Summary (New-HitlSummary: title, labels,
+--   braucht: die Gate-Chrome-Keys (Hinweis, Knoepfe, Mitglied-Texte,
+--   "Teil n/N" langer Karten, Format-Woerter) + jeden key-foermigen String des strukturierten Summary (title, labels,
 --   note-/key-/tpl-Werte, Parameter) und bei kind=enum den Wert-Key <enum>.<wert> (Wert lower + Nicht-[a-z0-9_]
 --   -> '_', dieselbe Regel im Renderer).
 --   Ein Lookup-Pfad: beide Buendel kommen aus agent.fn_ui_texts_for (dieselbe Key-Sammlung + Sprach-Kette wie die
 --   Cron-/Gate-Texte), ohne den DEFINER-Wrapper -> das Gate braucht unter core_ro keinen weiteren Grant.
 --     owner  = Sprache des Owners (agent.fn_person_lang, Kette Person -> Owner -> en)
 --     member = nur wenn chat_id numerisch ist und zu einem Nicht-Owner aufloest (agent.fn_resolve_sender —
---              dieselbe Quelle wie der Gate-Zweig 'Is member?'), sonst null; traegt den Namen fuer die
+--              dieselbe Quelle wie die Absender-Aufloesung des Dienstes), sonst null; traegt den Namen fuer die
 --              Owner-Texte "Mitglied X beantragt" / "X hat bestaetigt".
---   Sicherheit: liefert nie eine chat_id — Texte entscheiden nie ueber Empfaenger/approverIds (die bleiben im
---   Gate an Resolve sender/$OWNER_CHAT_ID gebunden). Wirft nie bei kaputtem/String-Summary (dann nur die
---   Chrome-Keys); ein DB-Fehler stoppt das Gate fail-closed (kein onError am Knoten).
+--   Sicherheit: liefert nie eine chat_id — Texte entscheiden nie ueber Empfaenger/approverIds (die bestimmt
+--   allein das Gate). Wirft nie bei kaputtem/String-Summary (dann nur die
+--   Chrome-Keys); bei einem DB-Fehler geht keine Karte hinaus und nichts wird geschrieben (fail-closed).
 --   languages = Code -> Eigenname (Zeilen kind=language).
 --   Eingabe p: {summary, chat_id}
 --   Rueckgabe: {owner:{lang, locale, t:{key:text}}, member:{lang, locale, name, t}|null, languages:{code:name}, today (Stand im Bild)}

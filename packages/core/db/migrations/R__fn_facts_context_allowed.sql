@@ -6,11 +6,11 @@
 --   core.fn_note_context_allowed.
 --   TRUE gdw: 'family' (Host-Kontext) oder der Name ist in core.context_validators registriert, sein Paket ist
 --   aktiv (core.package_registry direkt — das DEFINER-Fenster fn_package_active ist nur an die Paket-Rollen
---   gegrantet, die Aufrufer laufen unter dem Haupt-Cred) und der Kontext ist household-skopiert (core.context_scopes scope
+--   gegrantet, die Aufrufer laufen unter der Host-Rolle) und der Kontext ist household-skopiert (core.context_scopes scope
 --   'household' bzw. keine Scope-Zeile). per_user-Kontexte (career_profile) laufen ueber den per_user-Zweig von
 --   agent.fn_set_context_facts mit Personen-Suffix und sind hier bewusst FALSE. (Kein fn-Name vor einer Klammer
 --   in diesem Kopf: contract_lint Check 9 liest Aufrufe textuell — ein Cron ruft diese fn als Vorfilter.)
---   Roh-INVOKER (kein Secret) — die Schreib-Aufrufer laufen unter dem Haupt-RW-Cred, der Waechter unter core_ro
+--   Roh-INVOKER (kein Secret) — die Schreib-Aufrufer laufen unter der Host-Rolle, der Waechter unter core_ro
 --   (liest nur agent/core-Tabellen, die core_ro sieht).
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_facts_context_allowed(p_name text)

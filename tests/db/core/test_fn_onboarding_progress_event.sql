@@ -8,7 +8,7 @@
 --   Ohne area_completed_now (blosses Markieren) sendet die fn nie etwas (kein Ueberraschungs-Send auf Bestands-
 --   installationen, deren Onboarding schon lange fertig ist).
 -- db_test hat KEIN seed_data -> family/registry/sections self-seeden. BEGIN..ROLLBACK.
--- Aufrufer ist nur core.sub_onboarding_progress (Core-Cred) -> kein Paket-Rollen-Perspektiv-Test noetig.
+-- Aufrufer ist nur der Dienst unter der Host-Rolle -> kein Paket-Rollen-Perspektiv-Test noetig.
 BEGIN;
 
 DO $$

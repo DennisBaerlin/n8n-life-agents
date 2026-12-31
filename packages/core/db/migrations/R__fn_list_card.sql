@@ -19,7 +19,7 @@
 --   packages/core/build/cards/list_picture.js)
 --   + allen Keys in der Karte (Sprache des
 --   Empfaengers; Geld/Datum formatiert erst der Renderer im Werkzeug).
---   INVOKER unter der Host-Credential (Muster core.fn_app_screen); handler_fn ist installer-geschrieben und per CHECK
+--   INVOKER unter der Host-Rolle (Muster core.fn_app_screen); handler_fn ist installer-geschrieben und per CHECK
 --   schema-qualifiziert, nie Caller-Input.
 --   p: {list, package, chat_id} (alle Pflicht)
 --   RUECKGABE: Handler-Ergebnis {ok:true, v:1, count, gaps, card (+ card.more, card.question, card.picture_question)} + picture (Vorlagen-Schluessel aus
@@ -129,7 +129,7 @@ BEGIN
                'chat_id', p->>'chat_id', 'keys', v_keys, 'doc', v_res->'card')));
 END;
 $$;
--- Nur die Host-Credential (agent.tool_show_list) ruft den Verteiler; keine Leser- oder Paket-Rolle (Muster core.fn_app_screen).
+-- Nur die Host-Rolle (agent.tool_show_list) ruft den Verteiler; keine Leser- oder Paket-Rolle (Muster core.fn_app_screen).
 REVOKE ALL ON FUNCTION core.fn_list_card(jsonb) FROM public;
 DO $$ BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN

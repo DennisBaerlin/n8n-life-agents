@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_claim_thinking_draft ("Bot denkt nach"-Schalter)
---   core.sub_show_thinking fragt sie vor jedem Draft. Reihenfolge fest:
+--   Der Dienst kern (ingress/thinking.ts) fragt sie vor jedem Draft. Reihenfolge fest:
 --     1. keine/abgelaufene Zeile bzw. keine execution_id  -> 'stop' (auch bei offener Karte)
 --     2. offene Bestaetigungskarte im Chat der Zeile       -> 'pause' (keine Punkte ueber der Karte); verlaengert
 --        (agent.hitl_pending: released_at NULL, nicht abgelaufen)   expires_at auf mind. now()+5 min (begrenzt,

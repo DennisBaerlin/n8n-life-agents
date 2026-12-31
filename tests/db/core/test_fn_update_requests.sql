@@ -1,5 +1,5 @@
 -- tests/db/core/test_fn_update_requests.sql
--- Update-Hinweis: Auftrags-Bruecke n8n -> root-Runner + Fehler-Hilfe.
+-- Update-Hinweis: Auftrags-Bruecke Bot -> root-Runner + Fehler-Hilfe.
 --   core.fn_handle_update_cb(p)       = Registry-Handler 'upd' (owner-only): upd:now|retry:<tag> -> Auftrag + Toast.
 --   core.fn_update_retry_allowed(tag) = eine Regel fuer [Erneut versuchen] (Handler + Hilfe-Knopf).
 --   core.fn_update_request_claim(p)   = Runner (unter der Sperre): Haengende schliessen, offenen Auftrag uebernehmen.
@@ -218,13 +218,13 @@ BEGIN
   IF r#>>'{start,pct}' IS DISTINCT FROM '0' OR position('P v0.15.0 ---------- 0' IN r#>>'{start,text}') = 0 THEN RAISE EXCEPTION 'FAIL [9a start]: %', r; END IF;
   IF r#>>'{done,text}' IS DISTINCT FROM 'D v0.15.0 ########## 100' THEN RAISE EXCEPTION 'FAIL [9b done]: %', r; END IF;
   IF (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(r->'stages') k) IS DISTINCT FROM
-     (SELECT array_agg(k ORDER BY k) FROM unnest(ARRAY['download','verify','preflight','base','backup','postgres','n8n','gateway',
+     (SELECT array_agg(k ORDER BY k) FROM unnest(ARRAY['download','verify','preflight','base','backup','postgres','gateway',
                                                        'schema','access','packages','workflows','cli','backup_dir','final']) k)
   THEN RAISE EXCEPTION 'FAIL [9c jeder Schritt-Code hat ein Gewicht]: %', r->'stages'; END IF;
   DECLARE
     v_prev int := 0; v_pct int; v_code text;
   BEGIN
-    FOREACH v_code IN ARRAY ARRAY['download','verify','preflight','base','backup','postgres','n8n','gateway',
+    FOREACH v_code IN ARRAY ARRAY['download','verify','preflight','base','backup','postgres','gateway',
                                   'schema','access','packages','workflows','cli','backup_dir','final'] LOOP
       v_pct := (r->'stages'->v_code->>'pct')::int;
       IF v_pct <= v_prev OR v_pct >= 100 THEN RAISE EXCEPTION 'FAIL [9d % steigt nicht: % nach %]', v_code, v_pct, v_prev; END IF;
@@ -233,9 +233,9 @@ BEGIN
   END;
   v_txt := r#>'{stages,postgres}'->>'text';
   IF position('####------ 40 core.update.stage.postgres' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [9e Balken 40 %%]: %', v_txt; END IF;
-  v_txt := r#>'{stages,n8n}'->>'text';
-  IF position('####------ 45' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [9f Balken rundet ab]: %', v_txt; END IF;
-  IF r#>'{stages,n8n}'->>'stopped' IS DISTINCT FROM 'S v0.15.0 ####------ 45' THEN RAISE EXCEPTION 'FAIL [9g gestoppt]: %', r#>'{stages,n8n}'; END IF;
+  v_txt := r#>'{stages,schema}'->>'text';
+  IF position('######---- 66' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [9f Balken rundet ab]: %', v_txt; END IF;
+  IF r#>'{stages,schema}'->>'stopped' IS DISTINCT FROM 'S v0.15.0 ######---- 66' THEN RAISE EXCEPTION 'FAIL [9g gestoppt]: %', r#>'{stages,schema}'; END IF;
   -- unbekannter Auftrag -> kein Plan, kein RAISE
   r := core.fn_update_report('{"request_id":-1,"phase":"progress_plan"}');
   IF r ? 'stages' THEN RAISE EXCEPTION 'FAIL [9h unbekannt]: %', r; END IF;
@@ -489,14 +489,15 @@ BEGIN
     END LOOP;
   END;
 
-  -- ---------- 17) Codes mit Ziffer (Schritt "n8n", Grund "n8n_start"): gespeichert und im Bericht benannt ----------
+  -- ---------- 17) Codes mit Ziffer werden gespeichert; bekannte Codes nennt der Bericht ----------
   DELETE FROM core.update_requests;
   INSERT INTO core.update_requests (tag, claimed_at, from_version) VALUES ('v0.16.0', now(), 'v0.15.0') RETURNING id INTO v_id;
-  r := core.fn_update_request_finish(jsonb_build_object('id', v_id, 'outcome', 'failed', 'stage', 'n8n',
-         'reason_code', 'n8n_start', 'changed', true));
-  IF (SELECT stage FROM core.update_requests WHERE id = v_id) IS DISTINCT FROM 'n8n'
-     OR (SELECT reason_code FROM core.update_requests WHERE id = v_id) IS DISTINCT FROM 'n8n_start'
+  r := core.fn_update_request_finish(jsonb_build_object('id', v_id, 'outcome', 'failed', 'stage', 'zz4step',
+         'reason_code', 'zz4step_start', 'changed', true));
+  IF (SELECT stage FROM core.update_requests WHERE id = v_id) IS DISTINCT FROM 'zz4step'
+     OR (SELECT reason_code FROM core.update_requests WHERE id = v_id) IS DISTINCT FROM 'zz4step_start'
   THEN RAISE EXCEPTION 'FAIL [17a Code mit Ziffer verworfen]: %', (SELECT row_to_json(u) FROM core.update_requests u WHERE id = v_id); END IF;
+  UPDATE core.update_requests SET stage = 'schema', reason_code = 'db' WHERE id = v_id;
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'cli', 'docker exec -i la-x-master lifeagents'));
   IF position(core.fn_ui_text('core.update.stage.unknown', 'de') IN r->>'text') > 0
      OR position(core.fn_ui_text('core.update.reason.unknown', 'de') IN r->>'text') > 0

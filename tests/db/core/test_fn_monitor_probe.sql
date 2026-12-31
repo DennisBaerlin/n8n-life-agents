@@ -3,7 +3,7 @@
 -- Vertrag: fuehrt die Beschaffung exakt wie der Cron aus — sql: EXECUTE unter
 --   SET LOCAL ROLE core_ro (Scalar-Subquery-Wrap, Shape-Guard); Paket-Methode: Registry-Dispatch
 --   ueber validate_fn + acquire_fn (hier eine Test-Methode zz_test mit Stub-fns — die echte finance-fx_rate
---   testet tests/db/finance/test_fn_monitor_acquire_fx_rate.sql); web_search: nimmt die im Workflow beschaffte
+--   testet tests/db/finance/test_fn_monitor_acquire_fx_rate.sql); web_search: nimmt die im Dienst beschaffte
 --   Observation entgegen; none: ok ohne Wert. Danach Validierungs-Kaskade
 --   (fn_validate_observation). Kein Write (Probe laeuft vor dem Gate).
 --   Eingabe jsonb: acquisition_method, acquisition_sql|acquisition_params|observation,
@@ -110,7 +110,7 @@ BEGIN
   UPDATE core.package_registry SET status = 'active' WHERE package = 'zz_pkg';
   RAISE NOTICE 'PASS fn_monitor_probe [Paket-Methode ungueltig/Sentinel/unbekannt/inaktiv -> {ok:false}]';
 
-  -- TEST 5: web_search — Workflow liefert die Observation, Probe validiert sie
+  -- TEST 5: web_search — der Dienst liefert die Observation, Probe validiert sie
   v := agent.fn_monitor_probe(jsonb_build_object(
     'acquisition_method', 'web_search',
     'expected_unit', 'USD/t',

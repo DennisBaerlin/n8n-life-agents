@@ -19,7 +19,7 @@
 --   FK-strukturell). finance_profile koexistiert (nicht mitgezogen).
 --
 -- Rollenmodell: trg_project_persons ist SECURITY INVOKER (wie trg_validate_household_facts).
---   `family` wird ausschließlich vom Owner-/Host-Credential geschrieben (Eigentümer beider
+--   `family` wird ausschließlich von der Host-Rolle geschrieben (Eigentümer beider
 --   Schemata, siehe agent.core_init.sql trg_core_contexts_protect-Kommentar) → der Trigger
 --   schreibt agent.persons mit Owner-Rechten, kein SECURITY-DEFINER-Fenster nötig. core_ro
 --   liest agent.persons nicht (nicht auf der Erlaubnisliste in util_create_core_ro; Inhalt steht im family-Kontext);

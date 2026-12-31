@@ -4,7 +4,7 @@
 --   heiss (< 2 h) -> nur interview_advisor; 3 Tage -> nur paused_advisor; aelter als advisor.rollout_draft_stale_days
 --   -> beide leer; Entwurf eines anderen Mitglieds / Haushalts-Entwurf fuer ein Mitglied -> leer; eigener Entwurf eines
 --   Mitglieds -> seiner; zwei Entwuerfe -> der juengste; Paket inaktiv -> leer; leere Eingabe -> leer; genau drei Keys.
---   Rechte (nur Host-Cred; core_ro und Paket-Rolle abgewiesen): tests/db/cross/test_role_permissions.sql (3e-PINS).
+--   Rechte (nur Host-Rolle; core_ro und Paket-Rolle abgewiesen): tests/db/cross/test_role_permissions.sql (3e-PINS).
 -- db_test hat kein seed_data -> Registry, Berater, Plaene self-seeden. BEGIN..ROLLBACK.
 BEGIN;
 

@@ -54,7 +54,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [1c] schon bei der Bank mit Hinweis: %', v_r; END IF;
   RAISE NOTICE 'PASS [1] Dauerauftrag anlegen: Hinweis mit Bankname als letzte Zeile, nicht bei manual/bank';
 
-  -- [2] until_free_money: der Workflow-Schlusssatz sagt es schon -> kein zweiter Bank-Satz (anlegen und aendern);
+  -- [2] until_free_money: der Schlusssatz des Werkzeugs sagt es schon -> kein zweiter Bank-Satz (anlegen und aendern);
   --     Ziel-Geld auf der Quelle, damit das Ende vor dem Horizont liegt
   DECLARE v_src INT; v_g INT; BEGIN
     v_src := (finance.fn_create_account('{"name":"__bn_src__","account_type":"cash"}'::jsonb)->>'account_id')::int;

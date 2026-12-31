@@ -2,7 +2,7 @@
 -- career.fn_read_job_matches(chat_id, limit) — gebundenes Lesefenster der eigenen Job-Treffer (READ)
 --   career.job_matches ist person-privat (person_id NOT NULL in einem per_user-Paket) -> fuer die Frei-SQL-Rollen
 --   career_ro/core_ro gesperrt (core.fn_provision_package_roles).
---   Der career_advisor liest seine Treffer ueber das Werkzeug read_job_matches: Credential career_rw (keine
+--   Der career_advisor liest seine Treffer ueber das Werkzeug read_job_matches: Rolle career_rw (keine
 --   Frei-SQL-Rolle), chat_id vom laufenden Gespraech (nie vom Modell). Person aus agent.fn_resolve_sender
 --   (fail-closed: unaufgeloest -> leer); ein Aufruf aus einer Frei-SQL-Sitzung (core.fn_is_free_sql_session) -> leer
 --   (Defense in depth: die *_ro-Rollen haben ohnehin kein EXECUTE).

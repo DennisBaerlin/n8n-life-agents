@@ -5,7 +5,7 @@
 --   Eingabe: p_person_id (NULL = Owner), p_slot. Rueckgabe boolean: false bei laufender Pause oder wenn der Slot heute
 --   schon belegt ist (Kein zweiter Lauf am Tag); true, wenn verschiedene Slots heute < general.proactive_daily_max oder
 --   der Slot seit general.proactive_age_days ohne Unterbrechung wartet. Fehler -> true (fail-open), ausser config_missing (laut). Schreibt nichts.
---   DEFINER: Aufrufer sind core.fn_proactive_claim, die Monitor-fns unter der Haupt-Credential und Paket-Crons unter <pkg>_rw
+--   DEFINER: Aufrufer sind core.fn_proactive_claim, die Monitor-fns unter der Host-Rolle und Paket-Crons unter <pkg>_rw
 --   (Grant in core.fn_provision_package_roles), die vor dem Anlegen einer offenen Frage nachsehen.
 --   Tests: tests/db/core/test_fn_proactive_has_room.sql
 -- ============================================================

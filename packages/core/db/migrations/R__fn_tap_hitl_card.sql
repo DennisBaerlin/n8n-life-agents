@@ -4,8 +4,8 @@
 --   atomar die Wahl (nur der erste Tipp). Der Dispatcher hat den Absender schon neu aufgeloest; im Privatchat ist chat_id die Person.
 --   Eingabe p: {data, chat_id, chat_type}.
 --   Rueckgabe: Entscheidung {ok:true, route:'hitl', action:'decide', choice, stage, resume_url} | Als Text zeigen {ok:true, route:'hitl',
---     action:'text', token} (vermerkt nichts; die Texte liest core.sub_hitl_send aus der Zeile) | {ok:false, reason, toast}; reasons not_private_chat,
---     not_yours, expired (auch unbekanntes Token und abgelaufene Wartegrenze), already_decided, unknown_choice, error (unerwarteter Fehler). Nie RAISE.
+--     action:'text', token} (vermerkt nichts; die Texte liest der Dienst aus der Zeile) | {ok:false, reason, toast}; reasons not_private_chat,
+--     not_yours, expired (auch unbekanntes Token und abgelaufene Karte), already_decided, unknown_choice, error (unerwarteter Fehler). Nie RAISE.
 --   Die Info an den Owner laeuft nicht ab: sie entscheidet nichts, und der Owner liest sie oft erst spaeter.
 --   resume_url ist kein Schutz: geschrieben wird nur mit der hier vermerkten Wahl.
 --   Seiteneffekt: UPDATE agent.hitl_cards. SECURITY DEFINER.

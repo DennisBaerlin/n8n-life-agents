@@ -8,7 +8,7 @@
 --   Der Auto-Complete-Trigger kann den Fall danach auf 'completed' kippen -> der
 --   Post-State liest den Fall-Status frisch (nach dem Trigger, in derselben Tx).
 --   Wird von zwei Aufrufern genutzt: dem Tool (unter estate_rw) und dem est:-Callback-Handler
---   (fn_handle_case_task_callback, unter dem Host-RW-Credential) — beide erreichen die core-Windows.
+--   (fn_handle_case_task_callback, unter der Host-Rolle) — beide erreichen die core-Windows.
 --   Eingabe jsonb: chat_id, case_task_id (Pflicht), status (Pflicht). Rueckgabe: {ok:true, case_task_id, status,
 --     case_id, case_status, case_completed} | {ok:false, reason}; reasons: 'Write rejected (<perm>): …',
 --     'case_task_id is required.', 'status must be open, done or not_applicable.', 'task not found.',

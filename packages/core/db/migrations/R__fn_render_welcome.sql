@@ -1,9 +1,9 @@
 -- ============================================================
 -- fn_render_welcome (READ-ONLY) — die eine Textquelle der Owner-Begruessung
 --   Eingabe: p_lang text (optional, s. Sprache).
---   Zwei Konsumenten, ein Text: (a) der Orchestrator bei einem nackten /start des Owners (liest unter core_ro,
---   'Start onboarding read', mit der Sprache des Owners) und (b) der Installer direkt nach dem Pairing + _oc_finalize
---   (owner_connect.sh, Superuser, ohne Argument; erst dann sind echte Owner-chat_id + Re-Deploy durch, sonst liefe ein
+--   Zwei Konsumenten, ein Text: (a) der Orchestrator bei einem nackten /start des Owners
+--   (mit der Sprache des Owners) und (b) der Installer direkt nach dem Pairing + _oc_finalize
+--   (owner_connect.sh, Superuser, ohne Argument; erst dann kennt der Dienst die Nummer des Owners, sonst liefe ein
 --   frueher Knopf-Tipp ins Leere). Reiner Text ohne Markdown (beide senden ohne parse_mode).
 --   Sprache: p_lang (NULL/leer -> Sprache des Owners, agent.fn_person_lang); alle Texte aus dem Textkatalog
 --   (core.ui_texts, Keys core.welcome.*, Paketnamen <pkg>.package.name; fehlender Key -> en, docs/package-contract.md §3.11).

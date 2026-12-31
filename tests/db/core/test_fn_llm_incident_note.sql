@@ -68,7 +68,7 @@ BEGIN
          'chat_id','7701','update', jsonb_set(jsonb_set(upd_a, '{update_id}', '9100002'), '{message,message_id}', '502')));
   IF (r->>'incident_id')::bigint <> inc OR position('AGAIN' in r->>'reply_text') = 0 OR COALESCE(jsonb_array_length(r->'reply_buttons'), 0) <> 0 THEN
     RAISE EXCEPTION 'FAIL [2 erneut]: %', r; END IF;
-  -- dieselbe update_id noch einmal (Webhook-Wiederholung) -> keine zweite Zeile
+  -- dieselbe update_id noch einmal (Telegram stellt es erneut zu) -> keine zweite Zeile
   PERFORM core.fn_llm_incident_note(jsonb_build_object('code','spend_limit','source','orchestrator','chat_id','7701',
          'update', jsonb_set(jsonb_set(upd_a, '{update_id}', '9100002'), '{message,message_id}', '502')));
   IF (SELECT count(*) FROM agent.llm_held_messages) <> 2 THEN RAISE EXCEPTION 'FAIL [2 Dedupe]'; END IF;

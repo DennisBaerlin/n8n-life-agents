@@ -1,12 +1,12 @@
 -- ============================================================
 -- career.fn_handle_job_feedback (CALLBACK HANDLER)
---   Callback-Handler hinter der Registry core.callback_handlers (prefix 'job' -> diese fn). Der Orchestrator
+--   Callback-Handler hinter der Registry core.callback_handlers (prefix 'job' -> diese fn). Der Dienst kern
 --   dispatcht 👍/👎-Taps ueber core.fn_dispatch_callback hierher (Eingabe p->>'data', p->>'chat_id' = Sender-Chat):
 --     job:up|down:<id>:<tag>:<ab> an der Stellen-Liste (career.fn_job_list): edit.mode 'rows' laesst die uebrigen Reihen stehen;
 --     job:up|down:<id> an einer alten Einzel-Karte; job:more:<tag>:<ab> zeigt die naechsten Stellen (reply; reason 'gone', wenn keine mehr offen).
 --
---   Rollenmodell: SECURITY INVOKER + SET search_path=pg_catalog (CVE-2018-1058). Der Orchestrator ruft den
---   Dispatcher unter dem RW/Host-Credential (N8N_DB_USER, EXECUTE+UPDATE auf career.*), daher laeuft das UPDATE.
+--   Rollenmodell: SECURITY INVOKER + SET search_path=pg_catalog (CVE-2018-1058). Der Dienst kern ruft den
+--   Dispatcher unter der Host-Rolle (N8N_DB_USER, EXECUTE+UPDATE auf career.*), daher laeuft das UPDATE.
 --   Eine enge RO-Rolle koennte die fn aufrufen, das UPDATE schlaegt dort aber strukturell fehl (kein Schreibrecht).
 --
 --   Eigentuemer-Check: nur eigene job_matches sind bewertbar. Der Sender wird aus dem Dispatch-chat_id via

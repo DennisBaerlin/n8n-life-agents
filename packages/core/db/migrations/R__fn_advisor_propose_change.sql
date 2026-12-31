@@ -27,7 +27,7 @@
 --   Familie: agent.fn_advisor_own_draft(p_domain, p_chat_id) -> {ok:true, plan_id, target} | {ok:false, code: no_permission | no_draft,
 --     reason}: der Entwurf, den dieser Chat aendern darf (Rechte-Stufe und Personen-Bezug aus core.context_scopes), fuer die Transaktion
 --     gesperrt; target = person_id eines persoenlichen Plans, sonst NULL.
---   VOLATILE, INVOKER (Host-Cred des Werkzeugs bzw. des Dispatchers), search_path gepinnt.
+--   VOLATILE, INVOKER (Host-Rolle des Werkzeugs bzw. des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_propose_change.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_advisor_propose_change(p jsonb)

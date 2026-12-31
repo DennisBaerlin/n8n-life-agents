@@ -10,8 +10,7 @@
 --   es deren Zug. Rief der Router nach der Abgabe noch jemanden, der scheiterte, passt der Anker bewusst nicht (dann traegt nur die
 --   Folge-Bindung).
 --   Gab der Router selbst ab (router_handover, kein Abgebender): davor steht direkt die Nutzer-Zeile (kein Werkzeug lief). Sie wird das
---   Argument des Aufrufs, und statt seines Satzes, den der Nutzer nie sah, steht am Ende NOFRAME; fn_set_router_memory_signal findet
---   raw danach nicht mehr und aendert nichts.
+--   Argument des Aufrufs, und statt seines Satzes, den der Nutzer nie sah, steht am Ende NOFRAME.
 --   Passt etwas nicht, fehlt eine Pflicht-Angabe, ist die Tabelle noch nicht da, kein Privatchat oder ein Agent
 --   ungueltig = no-op. Nie RAISE.
 --   p: Pflicht chat_id, agent ('agent.<name>', Ziel), raw (Router-Text dieses Laufs) und entweder from_agent + from_output (letzte

@@ -2,7 +2,7 @@
 -- Text bei offener Bestaetigungs-Karte (Zwischenschritt bis Anmerkung auf allen Karten):
 --   * agent.fn_stash_hitl_note merkt den Text an den offenen eigenen Zeilen des Chats (nicht an freigegebenen, fremden,
 --     abgelaufenen), haengt weitere Texte an, kappt bei 1000 Zeichen;
---   * agent.fn_take_hitl_note gibt ihn je Execution einmal zurueck und leert ihn; bei approved nur leeren; nie RAISE.
+--   * agent.fn_take_hitl_note gibt ihn je Karte (execution_id) einmal zurueck und leert ihn; bei approved nur leeren; nie RAISE.
 -- Werte erfunden. BEGIN..ROLLBACK -> kein Residual-State.
 BEGIN;
 

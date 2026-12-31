@@ -17,8 +17,8 @@
 --     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
 --     p := v_dates->'p';
 --   und jeder Erfolgs-Return meldet 'effective', (v_dates->'resolved') || COALESCE(<eigenes effective>, '{}'),
---   damit der echte Write nach der Karte dasselbe Datum bekommt (New-FnWriteGate, auch nach Mitternacht).
---   Der Grund-Text verweist auf die Parameter-Beschreibung (Get-DateParamHint = die eine Adresse der Grammatik).
+--   damit der echte Write nach der Karte dasselbe Datum bekommt (provisioning/kern/src/write_tool.ts, auch nach Mitternacht).
+--   Der Grund-Text verweist auf die Parameter-Beschreibung (packages/core/kern/lib/date_hint.ts = die eine Adresse der Grammatik).
 --   Aufrufer: die finance-/estate-Write-fns (Drift-Guard tests/db/finance/test_fn_relative_dates.sql).
 --   STABLE, INVOKER, ohne Tabellenzugriff. Paket-Rollen: EXECUTE-Grant in core.fn_provision_package_roles.
 --   Tests: tests/db/core/test_fn_resolve_input_dates.sql

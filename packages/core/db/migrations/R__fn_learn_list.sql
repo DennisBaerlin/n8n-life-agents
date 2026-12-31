@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_learn_list(p_pid, p_day, p_from) (READ) — die Merk-Vorschlaege eines Tages als eine Nachricht mit Knoepfen je Nummer
 --   Drei je Nachricht, Nummern je Nachricht ab 1, ab der ersten Seite mit einem offenen Vorschlag.
---   RUECKGABE {text, buttons} (Form von core.sub_send_messages) | NULL (nichts mehr offen).
+--   RUECKGABE {text, buttons} (Form ReadyMessage, provisioning/kern/src/types.ts) | NULL (nichts mehr offen).
 --   Familie:
 --     fn_learn_due(p_pid) (WRITE): reserviert fuer die Morgen-Nachricht alle noch nicht gezeigten offenen Vorschlaege (Merker 'learn', id) ->
 --       [{key: learn:<JJJJMMTT>, latches}]; nur der Owner, nur bei eingeschaltetem learn_context.
@@ -12,7 +12,7 @@
 --     fn_handle_mem_cb(p {data, chat_id}) (CALLBACK HANDLER, Prefix 'mem', nur Owner): mem:ok|no:<id>:<tag>:<ab> speichert bzw. verwirft
 --       (agent.fn_approve_learn_candidate / fn_reject_learn_candidate) und laesst per edit.mode 'rows' die uebrigen Reihen stehen;
 --       mem:more:<tag>:<ab> zeigt die naechsten. Eine gespeicherte Notiz bekommt den Weg zurueck (learn:undo). Nie RAISE.
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_learn_list.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_learn_list.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_learn_batch(p_pid text, p_day text)
 RETURNS TABLE (nr int, id bigint, is_open boolean)

@@ -3,13 +3,13 @@
 --   Knopf „Als Text zeigen“ unter dem Bild „Kredit bald abbezahlt“ (loan:text:<loan_id>, gesetzt von
 --   finance.fn_loan_runoff_picture). Holt den Wortlaut frisch aus finance.fn_loan_runoff_message (eine Adresse fuer
 --   Morgen-Nachricht und Knopf; Zahlen zum Zeitpunkt des Tipps) in der Sprache des Tippenden und gibt ihn als result.reply
---   {text, buttons} -> der Orchestrator sendet ihn als neue Nachricht (core.sub_send_messages), ohne Modell.
+--   {text, buttons} -> der Dienst sendet ihn als neue Nachricht, ohne Modell.
 --   p: { data:'loan:text:<loan_id>' (Pflicht), chat_id (from.id, Sprache), chat_type (Pflicht) }.
 --   Rueckgabe: {ok:true, toast, reply:{text, buttons}} | {ok:false, reason: not_private_chat|gone, toast}.
 --   gone = kaputte Daten, unbekannter Kredit oder kein absehbares Ende mehr (fn_loan_runoff_message ok:false).
 --   Owner-only ueber die Registry (kein member_permeable; die Erinnerung geht nur an den Owner). Kein Write, Doppel-Tipp
 --   schickt den Text zweimal (bewusst, wie die Listen). Nie RAISE (Dispatcher-Vertrag).
---   SECURITY INVOKER (laeuft unter der Host-Cred des Dispatchers), search_path gepinnt.
+--   SECURITY INVOKER (laeuft unter der Host-Rolle des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/finance/test_fn_handle_loan_text_cb.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_handle_loan_text_cb(p jsonb)

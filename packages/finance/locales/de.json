@@ -50,7 +50,6 @@
   "finance.enum.savings_move.relocate": "Umschichten zwischen Reserve-Konten (Stand bleibt gleich)",
   "finance.enum.savings_move.reassign": "Sparziel umziehen (ohne Überweisung)",
   "finance.label.target_amount_after": "Zielbetrag (nach)",
-  "finance.tpl.foreign_currency_amount": "{amount} (Fremdwährung)",
   "finance.label.from": "Von",
   "finance.label.to": "Nach",
   "finance.label.plan": "Plan",

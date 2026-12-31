@@ -6,13 +6,11 @@
 --
 -- Schema-Wahl: "core" = genuin cross-cutting Infrastruktur,
 --   anders als "agent" (Agenten-Domaene, inkl. agent.core_contexts =
---   Kontext fuer die Agenten); deckt sich mit der Workflow-Namensgebung
---   (core.* = cross-cutting).
+--   Kontext fuer die Agenten).
 --
 -- Verbrauch zur Laufzeit:
---   core.sub_load_config liest diese Tabelle, pivotet die Zeilen zu
---   einem verschachtelten Objekt { <category>: { <key>: <value> } } und
---   gibt es per passthrough an den aufrufenden Agenten zurueck.
+--   Der Dienst kern und die fn_* lesen einzelne Werte ueber
+--   core.fn_config_require bzw. core.fn_config_get.
 --   Beispiel: model.finance -> 'claude-sonnet-latest', transcription.provider -> 'google'.
 --
 -- Integritaet:
@@ -166,7 +164,8 @@ BEGIN
     IF p_expr IS NULL THEN RETURN false; END IF;
     f := regexp_split_to_array(btrim(p_expr, E' \t'), '[ \t]+');
     IF array_length(f, 1) = 6 THEN
-        -- n8n-Sekundenfeld: nur eine feste Sekunde (0-59), sonst feuerte der Plan mehrfach pro Minute
+        -- Sekundenfeld: nur eine feste Sekunde (0-59). Der Dienst prueft je Minute und laesst sie weg (cron_expr.ts);
+        -- ein Muster wie */10 verspraeche Starts, die nie kaemen
         IF f[1] !~ '^[0-9]{1,2}$' THEN RETURN false; END IF;
         IF f[1]::int > 59 THEN RETURN false; END IF;
         f := f[2:6];

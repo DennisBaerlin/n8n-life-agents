@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_merge_ingress_updates (READ-ONLY) — mehrere Telegram-Updates eines Absenders zu einem Update zusammenfuehren
---   Die eine Regel fuer die Eingangs-Buendelung (agent.fn_claim_ingress_burst) und das Nachspielen gemerkter Nachrichten
+--   Die eine Regel fuer die Eingangs-Buendelung (agent.fn_claim_update) und das Nachspielen gemerkter Nachrichten
 --   nach einer KI-Pause (core.fn_handle_llm_cb): Primaer = frueheste Datei (message.photo | message.document), sonst das
 --   erste Update; weitere Dateien in Reihenfolge -> message.extra_files [{file_id, type photo|document, file_name?}] (Foto:
 --   groesste Aufloesung; schon vorhandene extra_files eines Eingangs-Updates bleiben an ihrer Stelle erhalten);
@@ -8,7 +8,7 @@
 --   entities/caption_entities fallen weg (ihre Offsets passten nicht mehr).
 --   Eingabe: p_updates jsonb = Array der Updates in Nachrichten-Reihenfolge (der Aufrufer sortiert).
 --   Rueckgabe: das zusammengefuehrte Update; ein Element -> unveraendert; leer/kein Array -> NULL.
---   Tests: tests/db/core/test_fn_ingress_buffer.sql, tests/db/core/test_fn_handle_llm_cb.sql
+--   Tests: tests/db/core/test_fn_merge_ingress_updates.sql, tests/db/core/test_fn_handle_llm_cb.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_merge_ingress_updates(p_updates jsonb)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$

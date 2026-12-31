@@ -7,8 +7,8 @@
 --     fn_plan_rollout_peek(p_chat, p_domain): welcher Schritt jetzt dran ist, ohne ihn zu beanspruchen -> {step ('0'..'5', 'fix', 'check'), n} | NULL.
 --       Fragt core.fn_plan_rollout_claim selbst und nimmt dessen Merker zurueck: eine zweite, nur lesende Fassung der Reihenfolge liefe auseinander.
 --     fn_plan_rollout_item(p_pid, p_key): der Eintrag fuer core.fn_open_items | NULL (nichts mehr dran). rollout {domain, agent}: der Schritt selbst
---       kommt erst beim Senden aus core.sub_plan_rollout_next (Tipp ueber core.fn_handle_open_cb, einzige Sache des Tages ueber core.cron_morning).
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_plan_rollout_due.sql
+--       kommt erst beim Senden (provisioning/kern/src/ingress/menus/rollout.ts; Tipp ueber core.fn_handle_open_cb, einzige Sache des Tages ueber den Zeitplan core.morning).
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_plan_rollout_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_plan_rollout_peek(p_chat text, p_domain text)
 RETURNS jsonb

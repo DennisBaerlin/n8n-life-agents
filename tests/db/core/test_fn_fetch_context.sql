@@ -284,7 +284,7 @@ BEGIN
 END $$;
 
 -- ---------- TEST 10: physischer per_user-Name per LLM -> leere Menge ----------
--- Der Kontextname kommt vom LLM ($fromAI). B (lena, 222) darf A's Zeile nicht ueber ihren physischen Namen lesen —
+-- Der Kontextname kommt vom Modell. B (lena, 222) darf A's Zeile nicht ueber ihren physischen Namen lesen —
 -- weder mit eigener noch ohne chat_id. Die Regel lebt in agent.fn_is_per_user_row (eine Adresse). (Fixtures aus TEST 8.)
 DO $$
 DECLARE v_out TEXT;

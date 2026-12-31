@@ -20,7 +20,7 @@
 --   Context-Namen binden will, kollidiert beim Seed (ON CONFLICT sichtbar) statt still zu ueberschreiben.
 --
 -- Sicherheit (dyn. SQL in der Engine, CVE-2018-1058): render_fn ist nur installer-geschrieben (nie
---   $fromAI/User-Input; kein zeilen-setzbares metadata.render_fn-Flag, das ein Angreifer mit
+--   vom Modell oder aus Nutzer-Eingaben; kein zeilen-setzbares metadata.render_fn-Flag, das ein Angreifer mit
 --   Context-Write setzen koennte). Der CHECK erzwingt einen schema-
 --   qualifizierten, kleingeschriebenen Bezeichner ohne Injection-Zeichen; die Engine pinnt
 --   search_path=pg_catalog + ruft den voll qualifizierten Namen + to_regprocedure(...(text))-Guard.

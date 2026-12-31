@@ -1,8 +1,8 @@
 -- tests/db/estate/test_role_estate_registers.sql
 -- Rollen-Perspektive der Register-Werkzeuge (Kontakte, digitale Konten, Anbieter-Vertraege, Sonderfall-Stubs):
 --   estate.fn_{create,set,delete}_{digital_account,provider_contract,special_asset,contact} (ohne create_contact) und
---   estate.fn_resolve_{contact,digital_account,provider_contract,special_asset} laufen unter estate_rw, wie in den
---   Workflow-Knoten (Schreib-fns zuerst als core.fn_dry_run-Probelauf, danach direkt; Resolver direkt).
+--   estate.fn_resolve_{contact,digital_account,provider_contract,special_asset} laufen unter estate_rw, wie im
+--   Dienst (Schreib-fns zuerst als core.fn_dry_run-Probelauf, danach direkt; Resolver direkt).
 --   Geprueft wird die echte Wirkung (Zeile geschrieben/geaendert/geloescht, Werte) unter genau dieser Rolle, damit fehlende
 --   Rechte auf Tabelle, Sequenz oder Helfer auffallen, die der Superuser-Test nie sieht.
 --   Zwischen SET LOCAL ROLE und RESET ROLE steht nur der Aufruf unter Test; Fixture und Assertions laufen als Superuser.

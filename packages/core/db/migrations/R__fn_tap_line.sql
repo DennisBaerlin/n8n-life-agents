@@ -7,7 +7,7 @@
 --   freie Antwort-Optionen) -> core.tap.chosen ("Gewählt: {label}") in der Sprache des Tippenden.
 --   p: {label (Pflicht), chat_id (optional, Tippender: callback_query.from.id)}.
 --   Rueckgabe: {line} | {line:null} bei leerem Knopftext oder Fehler (dann nur Knoepfe weg). Nie RAISE.
---   Gerufen von core.sub_mark_tapped (Knoten 'Tap line'). Tests: tests/db/core/test_fn_tap_line.sql
+--   Gerufen vom Dienst (provisioning/kern/src/ingress/callbacks/mark.ts). Tests: tests/db/core/test_fn_tap_line.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_tap_line(p jsonb)
 RETURNS jsonb

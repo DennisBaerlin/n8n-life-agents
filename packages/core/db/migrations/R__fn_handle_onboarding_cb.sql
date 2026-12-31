@@ -1,10 +1,10 @@
 -- ============================================================
 -- core.fn_handle_onboarding_cb(p) — Registry-Handler des Callback-Prefix 'onboarding' (member_permeable)
---   Der Mitglieder-Pfad der /onboarding-Menue-Knoepfe: der Owner nimmt den hartkodierten 'Callback action'-Arm
---   im Orchestrator; ein aufgeloestes Mitglied kommt ueber core.fn_dispatch_callback (DB-Gesetz "Callback-Member-
+--   Der Mitglieder-Pfad der /onboarding-Menue-Knoepfe: der Owner nimmt den festen Weg
+--   im Dienst (ingress/callbacks/onboarding.ts); ein aufgeloestes Mitglied kommt ueber core.fn_dispatch_callback (DB-Gesetz "Callback-Member-
 --   Gate", member_permeable fail-closed) hierher. Der Handler entscheidet die feine Autorisierung und gibt bei
---   Erfolg {ok:true, route:'onboarding'} zurueck -> der Orchestrator routet in den bestehenden 'Onboarding section?'-
---   Switch (dessen Arme quittieren selbst); sonst {ok:false, toast} -> 'Answer dispatched cb'.
+--   Erfolg {ok:true, route:'onboarding'} zurueck -> der Dienst geht denselben Weg wie beim
+--   Owner weiter (er quittiert selbst); sonst {ok:false, toast} -> der Dienst zeigt den Toast.
 --   p: { data:'onboarding:<package>:<key>' | 'onboarding:_area:[<package>]', chat_id (from.id), chat_type }.
 --   Regeln:
 --     * nur Privatchat (chat_type='private'): in Gruppen waere die Agent-Identitaet (message.chat.id) nicht der Tapper;
@@ -16,7 +16,7 @@
 --     * ein 4. Teil (':next' am Vorschlags-Knopf, core.fn_check_next_step_tap) aendert nichts: gelesen werden Teil 2 und 3;
 --     * alles andere -> Toast 'Bereich nicht verfuegbar'. Nie RAISE (der Dispatcher-Vertrag).
 --   Toasts aus dem Textkatalog (core.toast.*) in der Sprache des Tippenden (agent.fn_person_lang).
---   SECURITY INVOKER (laeuft unter der Host-Cred des Dispatchers, die agent/core/<pkg> liest), search_path gepinnt.
+--   SECURITY INVOKER (laeuft unter der Host-Rolle des Dispatchers, die agent/core/<pkg> liest), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_handle_onboarding_cb.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_handle_onboarding_cb(p jsonb)
@@ -66,7 +66,7 @@ BEGIN
     END IF;
 
     -- Ab hier zaehlt die Rolle (der Dispatcher hat den Sender schon als aufgeloest geprueft).
-    -- Owner-Zweige sind Verteidigung in der Tiefe: der Owner nimmt den hartkodierten 'Callback action'-Arm.
+    -- Owner-Zweige sind Verteidigung in der Tiefe: der Owner nimmt den festen Weg im Dienst.
 
     -- Core-Haushalt: nur der Owner.
     IF v_part = 'core' THEN

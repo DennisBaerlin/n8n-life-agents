@@ -20,9 +20,9 @@
 --   die Ersatz-Fassung (kein Bild, „Als Text zeigen“).
 --   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data}]], picture?:{template, data, caption, buttons_extra:[[{text, data}]]}}
 --   | NULL (unbekannte id). Klartext: Escaping
---   und Telegram-Format macht der Renderer im Orchestrator (Vertrag der Zeilenarten: head, quote, label, text, expand, row,
+--   und Telegram-Format macht der Dienst (packages/core/kern/lib/card_html.ts; Vertrag der Zeilenarten: head, quote, label, text, expand, row,
 --   total, warning, hint).
---   STABLE, INVOKER (Host-Cred), search_path gepinnt. plpgsql: ruft alphabetisch spaetere R__-fns (late-bound).
+--   STABLE, INVOKER (Host-Rolle), search_path gepinnt. plpgsql: ruft alphabetisch spaetere R__-fns (late-bound).
 --   Familie: core.fn_ui_render_values(p_value jsonb, p_lang text) = jeder typisierte Wert ({kind:'money'|'date'|'month'|'number'|'tpl'})
 --   in einem JSON-Baum als Text in p_lang (Darstellung von core.fn_ui_text), alles andere unveraendert.
 --   Tests: tests/db/core/test_chat_prompts.sql, tests/db/core/test_fn_advisor_propose_topics.sql
@@ -100,7 +100,7 @@ BEGIN
                                         'data', format('q:%s:%s', v_row.id, o->>'key')) ORDER BY i)
       INTO v_btns FROM jsonb_array_elements(v_row.options) WITH ORDINALITY AS x(o, i);
     v_btns := COALESCE(v_btns, '[]'::jsonb);
-    -- Zusatz-Knoepfe nur mit festen Orchestrator-Wegen (plan:<domain> = Plan-Knopf des Menues, plan:ask = Berater-Knopf mit seinen Sperren, cron_off = Owner-Arm);
+    -- Zusatz-Knoepfe nur mit festen Wegen im Dienst (plan:<domain> = Plan-Knopf des Menues, plan:ask = Berater-Knopf mit seinen Sperren, cron_off = fester Owner-Knopf);
     -- die Muster begrenzen data unter 64 Byte. Mehr Knoepfe als Plaetze kappt der Dienst kern (Antwort-Knoepfe zuerst).
     v_btns := v_btns || COALESCE((
         SELECT jsonb_agg(jsonb_build_object('text', core.fn_ui_text(y.e->>'label_key', v_lang), 'data', y.e->>'data') ORDER BY y.n)

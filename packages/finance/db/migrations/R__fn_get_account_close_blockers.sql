@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_get_account_close_blockers (READ) -- was das Schliessen eines Kontos verhindert
---   Die eine Adresse fuer die HITL-Vorpruefung in tool_close_account (read-only, Tool-Cred finance_rw; auch unter
+--   Die eine Adresse fuer die HITL-Vorpruefung in tool_close_account (read-only, Rolle finance_rw; auch unter
 --   finance_ro lesbar; vor der Bestaetigungskarte) und den Guard in fn_close_account. Ein Konto mit Guthaben
 --   schliessen liesse das Geld aus dem Vermoegen verschwinden (Views zaehlen nur aktive Konten), und laufende
 --   Dauerauftraege feuerten danach taeglich den Closed-Konto-Trigger (Owner-Alarm).

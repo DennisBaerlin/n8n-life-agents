@@ -26,11 +26,11 @@
 -- Eine Zeile je Domain (PRIMARY KEY domain).
 --
 -- Sicherheit (dyn. SQL im Eval-Wrapper, CVE-2018-1058): review_fn ist nur installer-geschrieben (nie
---   $fromAI/User-Input). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner
+--   vom Modell oder aus Nutzer-Eingaben). Der CHECK erzwingt einen schema-qualifizierten, kleingeschriebenen Bezeichner
 --   ohne Injection-Zeichen; der Wrapper pinnt search_path=pg_catalog + to_regprocedure-Guard.
 --
 -- Tunbare Skalare (Kadenz schedule.plan_review, Modell model.advisor_review) leben in
---   core.config (nicht hier — keine Modell-Kopplung in die Registry; der Selector-Node fragt Config ab).
+--   core.config (nicht hier — keine Modell-Kopplung in die Registry).
 -- ============================================================
 
 CREATE SCHEMA IF NOT EXISTS core;
@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS core.advisors (
     plan_context  text NOT NULL,                   -- agent.core_contexts.name des Soll-Sidecars (z. B. 'financial_planning')
     review_fn     text NOT NULL                    -- schema-qualifizierte fn(text,text,jsonb)->jsonb (domain, person_id, opts); rechnet Drift/Staleness/Digest
                   CHECK (review_fn ~ '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$'),  -- schema.fn, lowercase, kein Injection-Zeichen
-    -- Datenquelle Domaene->Agent: der Orchestrator-Interview-Pin emittiert per JOIN den
+    -- Datenquelle Domaene->Agent: core.fn_advisor_pins liefert per JOIN den
     -- advisor_agent der Domaene mit aktivem Interview-Draft -> der Router-Prompt pinnt dorthin.
     -- nullable bis der Seed sie aus dem Manifest-advisors-Block setzt;
     -- der benannte CHECK kommt idempotent ueber das ALTER unten (deckt fresh CREATE + additiven Nachbau).

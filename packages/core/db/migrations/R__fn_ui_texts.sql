@@ -8,7 +8,7 @@
 --   '<key>.fallback' (gleiche Sprach-Kette, ohne {owner}; locale_lint erzwingt ihn je {owner}-Key). Zweite Ausnahme:
 --   {docs_url} = die Basis-Adresse der Doku-Seiten aus core.config general.docs_base_url (eine Adresse; fehlt die Zeile,
 --   meldet fn_config_require laut, der Seeder legt sie immer an). Ein Aufruf je
---   Empfaenger statt eines DB-Knotens je Text. Laeuft unter core_ro (HITL-Gate) -> Perspektiv-Test in
+--   Empfaenger statt eines je Text. Laeuft unter core_ro (HITL-Gate) -> Perspektiv-Test in
 --   tests/db/cross/test_role_permissions.sql.
 --   Rueckgabe: jsonb-Objekt {key: text} (leere Liste -> {})
 --   Tests: tests/db/core/test_ui_texts.sql

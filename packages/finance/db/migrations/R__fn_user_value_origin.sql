@@ -23,7 +23,7 @@ DROP FUNCTION IF EXISTS finance.fn_opening_balance_origin(jsonb, numeric, date, 
 -- fn_user_text (rein, IMMUTABLE) -- Nutzertext der aktuellen Nachricht aus dem Auftrag eines Agenten
 --   Der Auftrag (task) ist die Nachricht woertlich plus System-Zutaten des Verteilers: Anhang-Marker
 --   "[attachment file_id=... ]" und ab "[System context, not written by the user" bis zum Ende die vorige
---   Antwort eines anderen Agenten (agent.orchestrator, Get-PrevSpecialistTaskJs).
+--   Antwort eines anderen Agenten (provisioning/kern/src/ingress/net.ts).
 --   Die fn schneidet diese Zutaten ab; uebrig bleibt, was der Nutzer selbst geschrieben oder gesprochen hat.
 --   Eingabe: p_task text. Rueckgabe: text, NULL -> ''.
 --   Tests: tests/db/finance/test_fn_user_value_origin.sql

@@ -9,13 +9,13 @@ DECLARE
   v_res JSONB;
   v_tool_id TEXT;
 BEGIN
-  -- Ohne Tabelle (frische DB: n8n legt sie erst beim ersten Gebrauch an) -> no-op
+  -- Ohne Tabelle (frische DB: sie entsteht erst beim ersten Gebrauch) -> no-op
   IF to_regclass('agent.orchestrator_chat_memory') IS NULL THEN
     v_res := agent.fn_set_router_button_turn('{"chat_id":"42","agent":"agent.guide","output":"x"}'::jsonb);
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'recorded')::boolean IS DISTINCT FROM false THEN
       RAISE EXCEPTION 'FAIL button_turn [ohne Tabelle]: %', v_res; END IF;
     RAISE NOTICE 'PASS button_turn [ohne Tabelle -> no-op]';
-    -- Form wie der n8n-Knoten memoryPostgresChat sie anlegt
+    -- Form wie auf bestehenden Installationen
     CREATE TABLE agent.orchestrator_chat_memory (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL);
   END IF;
 

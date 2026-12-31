@@ -323,7 +323,7 @@ END $$;
 -- ============================================================
 -- fn_bank_todo_claim (WRITE, Merker) -- die Bank-Liste am Ende des Eintragens: noch nie gemeldete Punkte aus der Uebergabe
 --   (fn_bank_todo_in_handoff) oder nachgeholte, nur fuer den Owner (die Abfolge sendet in seinen Chat; das Mitglied bekommt seine in der
---   Morgen-Nachricht). Merker wie fn_bank_todo_morning (Runde 0), 30 Minuten beansprucht; fest schreibt sie core.sub_plan_rollout_next.
+--   Morgen-Nachricht). Merker wie fn_bank_todo_morning (Runde 0), 30 Minuten beansprucht; fest schreibt sie der Dienst nach dem Senden (ingress/menus/rollout.ts).
 --   Eingabe: p_on (default heute). Rueckgabe: {groups, latches} | NULL, wenn nichts dran ist. Setzt first_sent_at.
 --   Tests: tests/db/finance/test_fn_bank_todos.sql
 -- ============================================================

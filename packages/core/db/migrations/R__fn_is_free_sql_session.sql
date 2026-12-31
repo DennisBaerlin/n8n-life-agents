@@ -6,7 +6,7 @@
 --   -> jedes Argument ist dort LLM-gesteuert. Gebundene Person-Lesefenster (core.fn_advisor_read_plan,
 --   career.fn_read_job_matches) nehmen eine chat_id als Argument; Telegram-IDs sind nicht geheim -> aus einer
 --   Frei-SQL-Sitzung geben sie fuer per_user-Daten nichts heraus. Die gebundenen Werkzeuge laufen unter einer
---   Nicht-Frei-SQL-Credential (Haupt-Credential bzw. <pkg>_rw; chat_id build-fix aus dem Start-Node, nie $fromAI).
+--   anderen Rolle (Host-Rolle bzw. <pkg>_rw; die chat_id setzt der Dienst, nie das Modell).
 --   SQL STABLE INVOKER, keine Tabellen.
 --   Tests: tests/db/core/test_fn_advisor_read_plan.sql, tests/db/career/test_fn_read_job_matches.sql
 -- ============================================================

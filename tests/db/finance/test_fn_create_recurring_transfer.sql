@@ -40,7 +40,7 @@ BEGIN
 END $$;
 
 -- „Bank-Hinweis nur, wo er passt": executed_by (bank|manual|leer) wird gespeichert, die Antwort traegt den aufgeloesten Wert
---   als EIGENES Feld `execution` (nie unter `effective`: New-FnWriteGate mischt effective in den echten Write, ein
+--   als EIGENES Feld `execution` (nie unter `effective`: der Dienst mischt effective in den echten Write, ein
 --   abgeleitetes manual/unknown wuerde sonst fest gespeichert). Ohne Angabe wird NULL gespeichert (kein Backfill durch den Standard).
 DO $$
 DECLARE

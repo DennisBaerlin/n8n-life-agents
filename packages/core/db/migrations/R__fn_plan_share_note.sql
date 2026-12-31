@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_plan_share_note (WRITE, SECURITY DEFINER) — "Erwachsene informieren": der neue Plan kommt mit ihrer Morgen-Nachricht
---   Gerufen vom Sub core.sub_share_plan nach dem Owner-Tipp plan:share:<domain>:<version>. Prueft (auch wenn der
+--   Gerufen vom Dienst (provisioning/kern/src/ingress/menus/share_plan.ts) nach dem Owner-Tipp plan:share:<domain>:<version>. Prueft (auch wenn der
 --   Handler schon prueft — alte Karten, Doppel-Tipp): Absender = Owner, p.version = aktive Version des Haushalts-Plans
 --   (core.fn_household_plan_active, sonst reason 'stale'). Empfaenger = core.fn_plan_adult_recipients (Rolle partner,
 --   Chat, plan_news erlaubt — darin auch der Notschalter cron_enable.plan_news). Je Empfaenger core.fn_morning_note mit plan_id: Am Morgen
@@ -9,9 +9,9 @@
 --   gespeichert ist. Key an der plan_id (nicht der Version): ein Daten-Reset beginnt wieder bei Version 1, die plan_id (serial) nie.
 --   Die Zusammenfassung steht nur dabei, wenn die Sprache der Person die der gespeicherten Zusammenfassung ist (change_summary_lang): der
 --   Text wird nie uebersetzt; sonst erklaert der Berater die Aenderungen in ihrer Sprache. Auf 1500 Zeichen gekappt.
---   p: { domain, version, chat_id (Tapper, build-fix aus dem Callback, nie LLM) } (alle drei Pflicht)
+--   p: { domain, version, chat_id (Tapper aus dem Callback, nie vom Modell) } (alle drei Pflicht)
 --   Rueckgabe: {ok:true, sent, failed, already, none} | {ok:false, reason: owner_only|stale|unknown_plan}. Nie RAISE.
---   SECURITY DEFINER, search_path gepinnt; EXECUTE nur die Host-Cred (REVOKE PUBLIC).
+--   SECURITY DEFINER, search_path gepinnt; EXECUTE nur die Host-Rolle (REVOKE PUBLIC).
 --   Tests: tests/db/core/test_fn_plan_share_note.sql
 -- ============================================================
 DROP FUNCTION IF EXISTS core.fn_plan_share_targets(jsonb);

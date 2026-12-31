@@ -21,7 +21,7 @@
 --
 --   Deterministisch und RAISE-frei (Set-Returning, leere Menge bei 0 Treffern -> die Crons degradieren graceful).
 --   search_path nicht gepinnt (Paritaet fn_owner_person_id/fn_person_chat_id; alle Refs schema-qualifiziert).
---   Kein REVOKE-Tail (Identity-Helper, kein DEFINER-Fenster; nur die Haupt-RW-Crons lesen es).
+--   Kein REVOKE-Tail (Identity-Helper, kein DEFINER-Fenster; nur Crons unter der Host-Rolle lesen es).
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_context_persons(p_base_name text)
 RETURNS TABLE(person_id text) LANGUAGE sql STABLE AS $$

@@ -7,10 +7,10 @@
 --   Eingaben: p_domain (Pflicht), p_person_id (optional), p_observations (optional, an die review_fn durchgereicht).
 --
 --   Rollenmodell (wie fn_monitor_evaluate): SECURITY INVOKER. Der schreibende Aufrufer laeuft unter
---   dem Haupt-RW-Credential (wie cron_monitor_check_triggers); die Cron-SQL ist entwickler-geschrieben
+--   der Host-Rolle (wie beim Zeitplan core.check_triggers); dessen SQL ist entwickler-geschrieben
 --   und deterministisch (kein LLM-formuliertes SELECT), darum braucht der Latch-Write kein core_ro/DEFINER-
 --   Eskalationsfenster. SET search_path=pg_catalog (CVE-2018-1058) + to_regprocedure-Guard auf
---   die installer-geschriebene review_fn aus der Registry (nie $fromAI).
+--   die installer-geschriebene review_fn aus der Registry (nie vom Modell).
 --
 --   Latch (geteilte Schicht, Muster fn_monitor_evaluate): je alert aus review_fn.alerts ruft
 --   core.fn_morning_reserve(v_source, metric_key) -> true gdw der Latch ok->fired kippt = neuer Breach (send=true);

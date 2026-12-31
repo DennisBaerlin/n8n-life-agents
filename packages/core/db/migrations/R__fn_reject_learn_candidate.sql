@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_reject_learn_candidate (ATOMIC WRITE — Lern-Vorschlag ablehnen)
---   Owner-gegateter Reject (Orchestrator-Callback learn:no:<id>): setzt einen pending-Kandidaten auf
+--   Owner-gegateter Reject (Knopf learn:no:<id>): setzt einen pending-Kandidaten auf
 --   'rejected'. Die Ablehnung bleibt liegen (der TTL-Cleanup raeumt nur pending->expired),
 --   und agent.fn_record_learn_candidates unterdrueckt denselben slot_key < learn_context.expiry_days erneut
 --   vorzuschlagen -> "einmal abgelehnt, nicht wieder nerven". owner_only-Backstop.

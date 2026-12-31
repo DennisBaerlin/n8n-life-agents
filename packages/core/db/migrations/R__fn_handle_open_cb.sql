@@ -6,15 +6,15 @@
 --   geaendert, die ganze (core.fn_open_items_seen). edit.append verweist auf /open, solange noch anderes wartet.
 --   open:m:<key> und open:m:more:<tag>:<nr> stehen an der Morgen-Nachricht (core.fn_morning_claim): dieselbe Sache bzw. die naechsten
 --     dieses Tages; edit.mode 'keep' laesst Text und Knoepfe dort stehen, denn dies ist ihr einziger Platz fuer Neuigkeiten.
---   Traegt der Eintrag run {service, args}, startet der Tipp diesen Dienst im Hintergrund (Orchestrator, core.sub_run_tapped); reply sagt es an.
---   Traegt er rollout, sendet der Orchestrator danach den naechsten Schritt dieses Plans (Run plan rollout, core.sub_plan_rollout_next).
+--   Traegt der Eintrag run {service, args}, startet der Tipp diesen Dienst im Hintergrund (provisioning/kern/src/tapped.ts); reply sagt es an.
+--   Traegt er rollout, sendet kern danach den naechsten Schritt dieses Plans (ingress/menus/rollout.ts).
 --   Bucht nie etwas und nennt nur, was auf die tippende Person selbst wartet; darum fuer Mitglieder und aus der App erlaubt.
 --   p: {data, chat_id (from.id), chat_type (Pflicht private)}.
 --   RUECKGABE: {ok:true, edit, then:'next'} | {ok:true, edit, reply:{text, buttons, parts?} oder ein Array davon, run? {service, args, tap}} |
 --     {ok:true, edit, rollout:true, domain} |
 --     {ok:true, reason:'soon', toast, edit} (eben erst getippt, die Frage ist unterwegs) |
 --     {ok:false, reason: not_private_chat | gone (erledigt oder abgeschaltet) | failed (eine Quelle war nicht lesbar), toast}.
---   Nie RAISE (Dispatcher-Vertrag). INVOKER (Host-Cred des Dispatchers), search_path gepinnt.
+--   Nie RAISE (Dispatcher-Vertrag). INVOKER (Host-Rolle des Dispatchers), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_open_items.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_handle_open_cb(p jsonb)
@@ -73,7 +73,7 @@ BEGIN
     IF COALESCE(v_item->'reply'->>'text', v_item->'reply'->0->>'text', '') = '' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'failed', 'toast', core.fn_ui_text('core.open.toast_failed', v_lang));
     END IF;
-    -- run startet einen Dienst (core.sub_run_tapped), dessen Antwort spaeter kommt; bis dahin zaehlt ein zweiter Tipp nicht
+    -- run startet einen Dienst (tapped.ts), dessen Antwort spaeter kommt; bis dahin zaehlt ein zweiter Tipp nicht
     IF v_item ? 'run' AND NOT core.fn_morning_reserve('tap_run', v_chat || ':' || v_key) THEN
         RETURN jsonb_build_object('ok', true, 'reason', 'soon', 'toast', core.fn_ui_text('core.open.toast_coming', v_lang), 'edit', v_done);
     END IF;

@@ -40,7 +40,7 @@ Terminiert, nicht vertagt: ein `BEFORE UPDATE OF content`-Trigger, eine engere C
 ## Paket-Framework (`core`-Schema)
 
 - **Purge ist atomar:** Die CLI fährt `fn_pkg_purge_data`, `DROP SCHEMA`, `fn_drop_package_roles` und `fn_pkg_remove` in einer psql-Transaktion; das geht, weil PostgreSQL auch `DROP ROLE` zurückrollen kann.
-- **Die Purge lässt den Textkatalog stehen** (`core.ui_texts` trägt die Texte aller gebündelten Pakete): Menü und Vermittler nennen auch nicht installierte Pakete beim Namen.
+- **Die Purge lässt den Textkatalog stehen** (`core.ui_texts` trägt die Texte aller gebündelten Pakete): Menü und Absagen des Dienstes nennen auch nicht installierte Pakete beim Namen.
 
 ## Mini-App „Übersicht“ (`core.app_*`)
 

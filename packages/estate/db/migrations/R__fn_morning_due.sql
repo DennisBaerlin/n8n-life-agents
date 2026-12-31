@@ -3,7 +3,7 @@
 --   Nur der Owner, Schalter review_register: Luecken und lange nicht Bestaetigtes aus estate.fn_advisor_review, gemeldet ueber
 --   core.fn_advisor_hint_due (jeder Punkt einmal, solange er besteht).
 --   p: {person_id, chat_id, role}. RUECKGABE: [{key 'care:<JJJJMMTT>', latches}]; Text und Knopf liefert estate.fn_open_items.
---   INVOKER unter der Host-Credential. Tests: tests/db/estate/test_fn_morning_due.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/estate/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION estate.fn_morning_due(p jsonb)
 RETURNS jsonb

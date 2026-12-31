@@ -22,7 +22,7 @@ DECLARE
     'fn_validate_%', 'fn_advisor_%', 'fn_void_%', 'fn_skip_interest_occurrence',
     -- interne Erkennung: period_last kommt aus Prepare/Export bzw. gespeicherten Terminen, nie vom LLM
     'fn_get_recurring_candidates'];
-  -- (fn, key): Lookup-Keys aus DB-Knoten (Vorkommen-Identitaet, ON CONFLICT), nie vom LLM gefuellt
+  -- (fn, key): Lookup-Keys aus der Datenbank (Vorkommen-Identitaet, ON CONFLICT), nie vom LLM gefuellt
   v_skip_key text[] := ARRAY[
     'fn_book_recurring_occurrence.due_date', 'fn_book_recurring_transfer.due_date',
     'fn_book_savings_plan_execution.due_date', 'fn_book_interest_occurrence.value_date',

@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_reject_pairing (ATOMIC WRITE — Owner lehnt die gestagete Einladung ab -> Stage verwerfen)
 --   Decline-Schritt: der Owner tippt ❌ am callback_query. Owner-Auth liegt deterministisch im
---   Orchestrator-Handler vor diesem Aufruf. Markiert die Zeile als konsumiert (consumed_at) ohne jede
+--   Dienst vor diesem Aufruf. Markiert die Zeile als konsumiert (consumed_at) ohne jede
 --   Bindung -> die Member-Identitaet wird nicht an die Person geheftet. Idempotent (zweites ❌ -> resolved).
 --   p: { id (Pflicht, pairing_state.id) }
 --   Rueckgabe: {ok:true, person_id, full_name, member_chat_id}   (member_chat_id = pairing_state.claimed_chat_id;

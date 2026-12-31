@@ -45,7 +45,7 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS fn_monitor_due [run_ts = p_now]';
 
-  -- TEST 3: Acquisition-Spalten fuer den Workflow-Branch vorhanden
+  -- TEST 3: Acquisition-Spalten fuer die Beschaffung im Dienst vorhanden
   IF v_row.acquisition_method IS DISTINCT FROM 'none'
      OR v_row.acquisition_spec IS NULL THEN
     RAISE EXCEPTION 'FAIL fn_monitor_due [spalten]: acquisition_method/spec fehlen';

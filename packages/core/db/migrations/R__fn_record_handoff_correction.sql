@@ -20,7 +20,7 @@
 --     handoff_task_followed (hat schon eine Folge-Aufgabe; UNIQUE follows_task_id ist der Backstop), handoff_kind_invalid,
 --     handoff_text_invalid, handoff_why_too_long, invalid payload, unknown_blocked_code, Ablehnungen der Vorpruefung
 --     (Kandidaten/Optionen als Satz im reason, core.fn_handoff_check_hint).
---   INVOKER unter der Host-Cred (Core-Werkzeug agent.tool_record_handoff_correction).
+--   INVOKER unter der Host-Rolle (Core-Werkzeug agent.tool_record_handoff_correction).
 --   Tests: tests/db/core/test_fn_record_handoff_correction.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_record_handoff_correction(p jsonb)

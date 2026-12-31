@@ -85,10 +85,10 @@ env:
     }
     # kern_ok — der Dienst kern antwortet ohne Problem, und in ihm läuft genau das, was compose.yml und die installierten Pakete vorgeben:
     # die umgezogenen Pakete (Manifest runtime kern) und davon die Zeitpläne aus KERN_CRONS, ohne gekoppelten Owner keiner. Holt er die
-    # Nachrichten ab, gilt erst ein frischer Abruf (Schwelle wie kern_receives, lib/runtime.sh).
+    # Nachrichten ab, gilt erst ein frischer Abruf (Schwelle wie kern_receives, lib/runtime.sh). Beim Start meldet er kurz "aus": weiter warten.
     kern_ok() {
       local h='' f="$GITHUB_WORKSPACE/provisioning/compose/compose.yml" crons ingress pkgs chat p key moved='' ready='' _
-      local fresh='(.ingress | .on == false or (.blocked == null and .last_ok_at != null and (now - (.last_ok_at | sub("\\.[0-9]+"; "") | fromdate) < 180)))'
+      local fresh='(.ingress | .on == ($ingress == "on") and (.on == false or (.blocked == null and .last_ok_at != null and (now - (.last_ok_at | sub("\\.[0-9]+"; "") | fromdate) < 180))))'
       crons="$(sed -n 's/^      KERN_CRONS: "\(.*\)"$/\1/p' "$f")"
       ingress="$(sed -n 's/^      KERN_INGRESS: "\(.*\)"$/\1/p' "$f")"
       pkgs="$(kern_pkgs)" || return 1
@@ -97,11 +97,11 @@ env:
       for key in ${crons//,/ }; do if [ -n "$chat" ] && grep -qx "${key%%.*}" <<<"$pkgs"; then ready="${ready:+$ready,}$key"; fi; done
       for _ in $(seq 1 60); do
         h="$(docker exec "$LA_PROJECT-master" curl -fsS --max-time 3 http://127.0.0.1:8095/health 2>/dev/null)" \
-          && jq -e "$fresh" <<<"$h" >/dev/null && break
+          && jq -e --arg ingress "$ingress" "$fresh" <<<"$h" >/dev/null && break
         sleep 2
       done
       echo "kern: ${h:-keine Antwort}"; echo "erwartet: Pakete '$moved', Zeitpläne '$ready', Eingang '$ingress'"
-      [ -n "$h" ] && jq -e --arg ready "$ready" --arg ingress "$ingress" '.ok and .problems == 0 and ([.cron_keys[].key] | sort) == ($ready | split(",") | sort) and (.ingress.on == ($ingress == "on")) and '"$fresh" <<<"$h" >/dev/null || { echo "FAIL Dienst kern"; docker logs --tail 40 "$LA_PROJECT-kern"; return 1; }
+      [ -n "$h" ] && jq -e --arg ready "$ready" --arg ingress "$ingress" '.ok and .problems == 0 and ([.cron_keys[].key] | sort) == ($ready | split(",") | sort) and '"$fresh" <<<"$h" >/dev/null || { echo "FAIL Dienst kern"; docker logs --tail 40 "$LA_PROJECT-kern"; return 1; }
       [ "$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$LA_PROJECT-kern" | grep '^KERN_' | LC_ALL=C sort)" = "$(printf '%s\n' KERN_APP=on "KERN_CRONS=$crons" KERN_CRONS_READY= "KERN_INGRESS=$ingress")" ] \
         && [ "$(docker exec "$LA_PROJECT-master" grep -E '^KERN_(CRONS_READY|PACKAGES)=' /kern/kern.env)" = "$(printf '%s\n' "KERN_CRONS_READY=$ready" "KERN_PACKAGES=$moved")" ] \
         || { echo "FAIL im Dienst kern ist etwas anderes eingeschaltet"; return 1; }

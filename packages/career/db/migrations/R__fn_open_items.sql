@@ -2,7 +2,7 @@
 -- career.fn_open_items(p) (READ, STABLE) — neue Stellen fuer core.fn_open_items (Konvention <pkg>.fn_open_items)
 --   p: {person_id, news, reply_for}. Nur auf Nachfrage der Morgen-Nachricht (news 'jobs:<JJJJMMTT>'): Stellen sind Vorschlaege und warten auf niemanden, darum stehen sie weder in
 --   der App noch unter „Was ist offen?“. Bewertetes und Abgeschaltetes fehlt. reply = career.fn_job_list.
---   INVOKER unter der Host-Credential. Tests: tests/db/career/test_fn_morning_due.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/career/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION career.fn_open_items(p jsonb)
 RETURNS jsonb

@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_get_next_step(p) — der eine naechste Schritt einer Person (READ)
 --   Die DB bestimmt, das Modell formuliert nur. Leser: Orchestrator (Laufzeit-Flags + Knopf am
---   Sendepunkt), agent.guide (Prompt), core.fn_check_next_step_tap (veralteter Knopf), Fortschritts-/Menue-Subs.
+--   Sendepunkt), agent.guide (Prompt), core.fn_check_next_step_tap (veralteter Knopf), das Einrichtungs-Menue.
 --   Regel:
 --     1. Absender ueber agent.fn_resolve_sender; nicht gefunden -> kind none ohne Beispiel. Rolle NULL zaehlt als Mitglied.
 --     2. Mitglied und Haushalt offen -> kind wait (sonst Kreis Menue <-> "erst Haushalt").
@@ -18,7 +18,7 @@
 --        Abschnitt (state first); unbekannter Abschnitt -> onboarding:_area:<pkg>.
 --     5. sonst kind none.
 --   Eingabe p: { chat_id (Pflicht), order:["core:household","<pkg>:<key>",…], plan_order:["<domain>",…], smalltalk?, with_example? }
---     order/plan_order kommen build-time aus derselben Quelle wie das Menue (Get-OnboardingSectionOrder).
+--     order/plan_order leitet der Dienst beim Start aus den Manifesten ab, dieselbe Quelle wie beim Menue.
 --     smalltalk = core.fn_smalltalk_kind der Nachricht: nur greeting/ping unterliegen den Vorschlags-Grenzen.
 --   Rueckgabe jsonb { ok:true, kind:'section'|'plan'|'wait'|'none', package, key, domain, state, generation, callback,
 --     data, label, button, example, offer, role, sees_household } — wirft nie.
@@ -164,7 +164,7 @@ BEGIN
                         'label', core.fn_ui_text((v_plan->>'package') || '.package.name', v_lang));
                 END IF;
                 -- Der Knopf nennt das Fehlende, nicht den Abschnitt, in dem es liegt, und zwar kurz (plan_ready.<key>_short; fehlt der Text, der
-                -- Abschnitt); label bleibt der volle Text fuer den Satz darueber. Zwilling: planTarget in core.sub_send_onboarding_menu
+                -- Abschnitt); label bleibt der volle Text fuer den Satz darueber. Zwilling: target in provisioning/kern/src/ingress/menus/onboarding.ts
                 v_btn  := v_out->>'label';
                 v_miss := (v_plan->>'package') || '.plan_ready.' || COALESCE(v_plan->'missing'->0->>'key', '');
                 IF core.fn_ui_text(v_miss, v_lang) <> v_miss THEN
@@ -211,4 +211,4 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION core.fn_get_next_step(jsonb) FROM public;
--- Orchestrator, Guide und Menue lesen mit der Haupt-Credential; core_ro bleibt gesperrt (packages/core/db/util/util_create_core_ro.sql).
+-- Orchestrator, Guide und Menue lesen mit der Host-Rolle; core_ro bleibt gesperrt (packages/core/db/util/util_create_core_ro.sql).

@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_confirm_pairing (Owner bestaetigt die gestagete Einladung -> Bindung committen)
 --   Schritt 3 (Approve): der Owner tippt ✅ am callback_query. Die Owner-Auth (from.id == Owner) liegt
---   deterministisch im Orchestrator-Handler vor diesem Aufruf (LLM entscheidet keine Auth); diese fn ist
+--   deterministisch im Dienst vor diesem Aufruf (LLM entscheidet keine Auth); diese fn ist
 --   die atomare Durchsetzung. Bindet die beim Claim gestagete Member-Identitaet (claimed_uid) an die
 --   Einladungs-Person (person_id) ueber den geteilten Merge-Kern (fn_merge_member_identity).
 --   Rueckgabe-Namen: telegram_user_id = pairing_state.claimed_uid, member_chat_id = pairing_state.claimed_chat_id.

@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_delete_hitl_pending (Karte-offen-Sperre)
---   Der Orchestrator ruft sie nach seiner Antwort: loescht die freigegebenen Zeilen (released_at gesetzt) des
+--   Gerufen nach der Antwort (agent.fn_finish_turn; bei Laeufen ohne Zug provisioning/kern/src/agent.ts): loescht die freigegebenen Zeilen (released_at gesetzt) des
 --   Chats — die Kette hinter der Karte ist dann fertig, ihr Chat-Gedaechtnis geschrieben. Offene Karten
 --   (released_at NULL) bleiben unberuehrt. Nicht-numerische chat_id = no-op. Idempotent.
 --   Eingabe p: { chat_id }

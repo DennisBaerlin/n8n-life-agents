@@ -45,7 +45,7 @@ BEGIN
   v := finance.fn_account_interest_defaults('{"account_type":"p2p","interest_credit_unit":"day","interest_valid_from":"2026-10-24"}'::jsonb);
   IF v->>'first_period_end' IS DISTINCT FROM '2026-10-25' OR (v->>'interval')::int IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'FAIL [taeglich]: %', v; END IF;
-  -- unlesbare Zinsfelder auf einem Konto ohne Satz werfen nicht (Resolve-Knoten laeuft bei jedem create_account)
+  -- unlesbare Zinsfelder auf einem Konto ohne Satz werfen nicht (die fn laeuft bei jedem create_account)
   v := finance.fn_account_interest_defaults('{"account_type":"cash","interest_credit_interval":"3.0","interest_credit_day_of_month":"last"}'::jsonb);
   IF (v->>'interval')::int IS DISTINCT FROM 1 OR v->>'dom' IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [unlesbare Felder]: %', v; END IF;

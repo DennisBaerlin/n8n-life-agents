@@ -1,5 +1,5 @@
 -- tests/db/core/test_fn_fmt_month.sql
--- core.fn_fmt_month: Monat wie die month-Art der Render-Bibliothek (Intl) im Workflow.
+-- core.fn_fmt_month: Monat wie die month-Art der Render-Bibliothek (Intl) im Dienst.
 --   [1] lang: de Februar 2027 / en February 2027 / ko 2027년 2월; Dezember; Maerz mit Umlaut.
 --   [2] kurz: de 02.2027 / en 02/2027 / ko 2027. 02. (Datumsmuster der Sprache ohne Tag).
 --   [3] NULL -> NULL, kein Monat -> unveraendert, unbekannte Sprache -> Fallback en.

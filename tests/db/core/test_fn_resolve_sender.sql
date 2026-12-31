@@ -1,5 +1,5 @@
 -- tests/db/core/test_fn_resolve_sender.sql
--- Deterministische Sender-Aufloesung des Orchestrator-Pre-Routers:
+-- Deterministische Sender-Aufloesung im Eingang des Dienstes:
 --   fn_resolve_sender(from.id) ist der read-only Schritt vor dem LLM, der eine numerische
 --   Telegram-Identitaet auf ein Haushaltsmitglied abbildet (sender_member-Injektion) bzw.
 --   bei Unbekannten den Pairing-/Owner-Notify-Pfad ausloest.

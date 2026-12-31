@@ -6,7 +6,9 @@
 --   2) NULL / nicht-numerisch / unaufgeloest -> leere Menge (fail-closed, kein RAISE).
 --   3) EXECUTE nur fuer career_rw; eine Frei-SQL-Sitzung (Login-Rolle *_ro) bekaeme selbst mit EXECUTE nichts.
 --   4) career per_user + fn_provision_package_roles('career') -> career_ro/core_ro ohne SELECT auf job_matches,
---      onboarding_state und die abhaengige View v_job_matches; market_signals (kein person_id) bleibt lesbar.
+--      onboarding_state und eine davon abhaengige View (hier angelegt, career hat keine eigene);
+--      market_signals (kein person_id) bleibt lesbar.
+--   5) Die View career.v_job_matches ist entfernt (V010).
 -- Self-contained (BEGIN..ROLLBACK; GRANT/REVOKE sind transaktional).
 BEGIN;
 DO $$
@@ -58,25 +60,26 @@ BEGIN
   RAISE NOTICE 'PASS [2] NULL/nicht-numerisch/unaufgeloest -> leere Menge';
 
   -- 4) Host-abgeleitete Sperre: career per_user -> person-private Tabellen + abhaengige View fuer die Frei-SQL-Rollen zu.
+  CREATE VIEW career.v_test_private AS SELECT id, person_id, title FROM career.job_matches;
   -- (4a) Install-Weg: per_user-Flag aus dem Manifest (die Registry ist beim Erst-Install noch leer — im db_test auch).
   PERFORM core.fn_provision_package_roles(jsonb_build_object('package','career','per_user',true));
-  IF has_table_privilege('career_ro', 'career.job_matches', 'SELECT') OR has_table_privilege('core_ro', 'career.v_job_matches', 'SELECT') THEN
+  IF has_table_privilege('career_ro', 'career.job_matches', 'SELECT') OR has_table_privilege('core_ro', 'career.v_test_private', 'SELECT') THEN
     RAISE EXCEPTION 'FAIL [4a] per_user-Flag aus dem Manifest sperrt die person-privaten Tabellen nicht';
   END IF;
   -- (4b) Registry-Weg: Grant zuruecksetzen, Scope seeden, Aufruf ohne Flag (spaeteres Re-Provisioning).
-  GRANT SELECT ON career.job_matches, career.onboarding_state, career.v_job_matches TO career_ro, core_ro;
+  GRANT SELECT ON career.job_matches, career.onboarding_state, career.v_test_private TO career_ro, core_ro;
   INSERT INTO core.context_scopes (context_name, scope, write_permission, package)
   VALUES ('career_profile','per_user','own_user_only','career')
   ON CONFLICT (context_name) DO UPDATE SET scope='per_user', write_permission='own_user_only';
   PERFORM core.fn_provision_package_roles(jsonb_build_object('package','career'));
   IF has_table_privilege('career_ro', 'career.job_matches', 'SELECT')
      OR has_table_privilege('career_ro', 'career.onboarding_state', 'SELECT')
-     OR has_table_privilege('career_ro', 'career.v_job_matches', 'SELECT') THEN
+     OR has_table_privilege('career_ro', 'career.v_test_private', 'SELECT') THEN
     RAISE EXCEPTION 'FAIL [4a] career_ro liest noch eine person-private Tabelle/View';
   END IF;
   IF has_table_privilege('core_ro', 'career.job_matches', 'SELECT')
-     OR has_table_privilege('core_ro', 'career.v_job_matches', 'SELECT') THEN
-    RAISE EXCEPTION 'FAIL [4b] core_ro liest noch career.job_matches / v_job_matches';
+     OR has_table_privilege('core_ro', 'career.v_test_private', 'SELECT') THEN
+    RAISE EXCEPTION 'FAIL [4b] core_ro liest noch career.job_matches / die abhaengige View';
   END IF;
   IF NOT has_table_privilege('career_ro', 'career.market_signals', 'SELECT')
      OR NOT has_table_privilege('core_ro', 'career.market_signals', 'SELECT') THEN
@@ -86,6 +89,12 @@ BEGIN
     RAISE EXCEPTION 'FAIL [4d] career_rw (Schreibrolle) hat das Leserecht verloren';
   END IF;
   RAISE NOTICE 'PASS [4] person-private Tabellen + View fuer career_ro/core_ro gesperrt, market_signals/career_rw unberuehrt';
+
+  -- 5)
+  IF to_regclass('career.v_job_matches') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [5] career.v_job_matches steht noch in der Datenbank';
+  END IF;
+  RAISE NOTICE 'PASS [5] View career.v_job_matches entfernt';
 END $$;
 
 -- 3) Frei-SQL-Rollen: kein EXECUTE (career_ro/core_ro), nur career_rw (das read_job_matches-Werkzeug). Defense in

@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_heartbeat_claim (WRITE) — ein Lauf des Waechters ueber den Hintergrund-Teil
---   Aufrufer: core.cron_heartbeat_watch (Zeitplan schedule.heartbeat_watch, rund um die Uhr), einmal je Lauf in einer
---   MATERIALIZED CTE. Zaehlt je Signal die beobachtete Zeit seit dem letzten Beat und liefert die jetzt faelligen
+--   Aufrufer: der Zeitplan core.heartbeat_watch (schedule.heartbeat_watch, rund um die Uhr), einmal je Lauf.
+--   Zaehlt je Signal die beobachtete Zeit seit dem letzten Beat und liefert die jetzt faelligen
 --   Owner-Texte fertig in der Owner-Sprache. Tabellen und Zweck: packages/core/db/core.heartbeats_init.sql.
 --   Beobachtete Zeit: Beitrag b = min(Luecke seit dem letzten Lauf, watch.step_cap_s); eine Luecke > watch.gap_s
 --   (Rechner schlief, Dienst stand), < 0 (Uhr zurueck) oder der erste Lauf ueberhaupt zaehlt 0. Je Signal
@@ -24,7 +24,7 @@
 --   core.fn_should_notify den Merker (source 'heartbeat', Schluessel '<signal>:<incident_epoch>:<stufe|clear>' bzw.
 --   'lookback:<epoch>') fuer 30 Minuten, endgueltig erst durch core.fn_heartbeat_finish; Merker aelter als 60 Tage
 --   werden geloescht.
---   INVOKER: laeuft unter der Core-Host-Cred des Crons (Laufzeit-Grants auf agent/core).
+--   INVOKER: laeuft unter der Host-Rolle des Crons (Laufzeit-Grants auf agent/core).
 --   Tests: tests/db/core/test_fn_heartbeat_claim.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_heartbeat_duration(p_secs numeric, p_mode text, p_lang text)

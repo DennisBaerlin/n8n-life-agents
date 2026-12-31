@@ -12,7 +12,7 @@
 --   finance.advisor.list_join), damit sie in der Sprache des Empfaengers erscheinen.
 --   Eingabe: p_facts jsonb (Sidecar financial_planning.metadata.facts, wie fn_advisor_review ihn liest).
 --   Rueckgabe: jsonb-Array mit hoechstens einem Punkt {metric_key, kind, label, value (Anzahl), latch_keys, plan_button, msg}.
---   Rolle: liest ueber fn_plan_gaps agent.advisor_plans, wie fn_advisor_review agent.core_contexts (Haupt-RW-Cron).
+--   Rolle: liest ueber fn_plan_gaps agent.advisor_plans, wie fn_advisor_review agent.core_contexts (Host-Rolle).
 --   Tests: tests/db/finance/test_fn_advisor_review.sql (Block PG)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_advisor_plan_gap_alerts(p_facts jsonb)

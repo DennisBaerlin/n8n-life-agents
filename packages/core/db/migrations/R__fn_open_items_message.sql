@@ -5,10 +5,10 @@
 --   ein Hinweis eines Bildschirms (Zahlen) steht ohne Knopf da, dafuer verweist ein Satz auf die Uebersicht.
 --   p_from = wie viele schon gezeigt sind (0 = erste Nachricht), p_seen = deren Kurzzeichen (core.fn_open_items_seen); passt es nicht
 --   mehr, kommt die Liste von vorn. Gleich beschriftete Knoepfe tragen zusaetzlich den Namen ihrer Sache.
---   RUECKGABE: {chat_id, text, parts:[{t, b?}], buttons:[[{text, data}]…]} = ein Eintrag fuer core.sub_send_messages (parts = derselbe
+--   RUECKGABE: {chat_id, text, parts:[{t, b?}], buttons:[[{text, data}]…]} = eine Nachricht der Form ReadyMessage (provisioning/kern/src/types.ts; parts = derselbe
 --     Text in Stuecken, b = fett) | NULL (Chat nicht aufloesbar). Texte in der Sprache der Person. Nichts offen -> ein Satz; konnte
 --     eine Quelle nicht gelesen werden, sagt die Nachricht das, statt „nichts“ zu behaupten.
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_open_items.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_open_items.sql
 -- ============================================================
 -- Kurzzeichen der ersten p_n Sachen (8 Zeichen): steht im Knopf „weitere anzeigen“, damit er merkt, ob die Liste davor noch dieselbe ist
 CREATE OR REPLACE FUNCTION core.fn_open_items_seen(p_open jsonb, p_n int)

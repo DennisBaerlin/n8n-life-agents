@@ -1,6 +1,6 @@
 -- ============================================================
 -- core.fn_morning_claim(p) (WRITE) — die eine Morgen-Nachricht je Person: sammelt, was heute dran ist und nicht eilt
---   Der Zeitplan core.cron_morning ruft sie alle 15 Minuten; hoechstens eine Nachricht je Person und Tag. Je Person mit Chat, der Reihe nach:
+--   Der Zeitplan core.morning ruft sie alle 15 Minuten; hoechstens eine Nachricht je Person und Tag. Je Person mit Chat, der Reihe nach:
 --   Erinnerungs-Fenster, Pause (/reminders), heute noch keine, Ruhe im Chat (core.fn_chat_quiet). Bis hierher bleibt keine Spur.
 --   Was dran ist, entscheidet jede Quelle mit ihren eigenen Merkern: Konvention <pkg>.fn_morning_due(jsonb {person_id, chat_id, role}) ->
 --     [{key, latches:[{source, key}]} | {source, error}] (WRITE; reserviert mit core.fn_morning_reserve; key wie in <pkg>.fn_open_items;
@@ -11,11 +11,11 @@
 --   Genau eine Sache kommt direkt (ihre Antwort bzw. ihre Frage), mehrere als Liste (core.fn_morning_message).
 --   Merker source 'morning': '<person>:<JJJJMMTT>' (heute geschickt) und je Sache '<person>:<JJJJMMTT>:<nr>:<key>' (fuer „weitere anzeigen“).
 --   Budget: ein Platz 'morning', Klasse priority (zaehlt mit, wird nie abgewiesen: die Zahl der Nachrichten begrenzt schon der Tagesmerker).
---   p: {order:["core:household","<pkg>:<key>",…], plan_order:["<domain>",…]} = dieselbe build-time-Reihenfolge wie beim Orchestrator (core.fn_get_next_step).
+--   p: {order:["core:household","<pkg>:<key>",…], plan_order:["<domain>",…]} = dieselbe Reihenfolge aus den Manifesten wie bei core.fn_get_next_step.
 --   RUECKGABE: {ok, items:[{person_id, chat_id, key? (genau eine Sache), message? {text, buttons, parts?, picture?, note?}, prompt_id?, rollout_agent? (der Dienst sendet den Schritt), latches}], errors:[Text]}.
 --     Danach gehoert core.fn_morning_done; stirbt der Lauf, laufen die Fristen ab. Eine kaputte Quelle haelt die anderen nicht auf (errors,
 --     je Quelle hoechstens einmal am Tag: der Zeitplan laeuft alle 15 Minuten und meldet jeden als Stoerung).
---   INVOKER unter der Host-Credential. Tests: tests/db/core/test_fn_morning_claim.sql, tests/db/finance/test_fn_morning_due.sql
+--   INVOKER unter der Host-Rolle. Tests: tests/db/core/test_fn_morning_claim.sql, tests/db/finance/test_fn_morning_due.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_morning_claim(p jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb

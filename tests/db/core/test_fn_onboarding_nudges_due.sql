@@ -73,7 +73,7 @@ BEGIN
      OR r->'nudges'->0->>'package' <> 'estate' THEN
     RAISE EXCEPTION 'FAIL [5 Re-Arm Stufe 1 auf estate (Reihenfolge aus order)]: %', r; END IF;
 
-  -- ---------- 5b) in der Morgen-Nachricht nennt der Workflow Abschnitte (core:household, <pkg>:<key>, wie core.fn_get_next_step sie braucht):
+  -- ---------- 5b) in der Morgen-Nachricht nennt der Zeitplan Abschnitte (core:household, <pkg>:<key>, wie core.fn_get_next_step sie braucht):
   --             der Bereich folgt derselben Reihenfolge ----------
   INSERT INTO core.config (package, category, key, value) VALUES ('core', 'general', 'morning_quiet_minutes', '30') ON CONFLICT (category, key) DO NOTHING;
   FOR n IN SELECT e FROM jsonb_array_elements('[["estate:documents","finance:loans"],["finance:loans","estate:documents"]]') e LOOP

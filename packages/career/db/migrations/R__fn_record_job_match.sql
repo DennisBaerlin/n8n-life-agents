@@ -6,7 +6,7 @@
 --     * tool_record_job_match -> source='forwarded' (manuell vorgemerkt, kein score, board NULL).
 --   Eingabe p: title (Pflicht), source (Default 'forwarded'), external_id, board, employer, location, url,
 --     score (nur als JSON-Zahl 1..4 beachtet, Nicht-Zahl-Strings werden ignoriert), score_reasoning,
---     is_serendipity, to_offer (der Scan will den Treffer in der Morgen-Nachricht zeigen; einmal gesetzt bleibt es), raw; Person: person_id (nur trusted Cron, nie als $fromAI exponieren), sonst Sender aus
+--     is_serendipity, to_offer (der Scan will den Treffer in der Morgen-Nachricht zeigen; einmal gesetzt bleibt es), raw; Person: person_id (nur trusted Cron, nie als Eingabe des Modells anbieten), sonst Sender aus
 --     chat_id (Tool-Pfad), sonst Owner-Fallback.
 --   Idempotenz (source-skopiert): ON CONFLICT auf den partial-UNIQUE-Index uq_job_matches_external_id
 --     (source, external_id, person_id) WHERE external_id IS NOT NULL -> ein Re-Scan desselben Postings derselben
@@ -52,7 +52,7 @@ BEGIN
     END IF;
 
     -- Person-Aufloesung (wholly-per-person; Identitaet nie vom LLM gerechnet). Praezedenz:
-    --   (1) explizite person_id  -- trusted Cron only: nie als $fromAI exponieren (Tool-Schema-Lint erzwingt das)
+    --   (1) explizite person_id  -- trusted Cron only: nie als Eingabe des Modells anbieten (Tool-Schema-Lint erzwingt das)
     --   (2) Sender aus chat_id (Tool-Pfad)  (3) Owner-Fallback (Cron/Tool ohne Person).
     -- chat_id RAISE-frei casten (nicht-numerisch -> NULL -> Owner-Fallback greift; kein Owner-Alert).
     BEGIN

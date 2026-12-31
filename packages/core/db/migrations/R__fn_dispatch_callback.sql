@@ -2,17 +2,17 @@
 -- core.fn_dispatch_callback (generischer Callback-Prefix-Dispatcher)
 --   Der generische Eintrittspunkt fuer Einzel-fn-Callback-Prefixes: schlaegt das callback_data-
 --   Prefix (Teil vor dem ersten ":") in core.callback_handlers nach und fuehrt die Paket-Handler-fn dynamisch
---   aus. Verdrahtet an der 'extra'-Fallback-Ausgabe des Orchestrator-'Callback action'-Switch
---   (die hartkodierten Multi-Node-Arme bleiben; nur unbekannte/registrierte Prefixes landen hier).
+--   aus. Aufrufer: der Dienst kern (ingress/callbacks/dispatch.ts) fuer jeden Knopf ausser den Karten-Knoepfen und den
+--   festen des Owners (fixed.ts), dazu die Mini-App (core.fn_app_action).
 --
 --   Rollenmodell (wie fn_advisor_review_evaluate / fn_monitor_evaluate): SECURITY INVOKER. Der
---   Orchestrator ruft sie unter dem RW/Host-Credential (N8N_DB_USER), das per _emit_pkg_owner_grants EXECUTE
+--   Dienst ruft sie unter der Host-Rolle (N8N_DB_USER), die per _emit_pkg_owner_grants EXECUTE
 --   auf <pkg>.* und USAGE auf agent (fuer den Sender-Re-Resolve) hat. SET search_path=pg_catalog (CVE-2018-1058)
---   + to_regprocedure-Arity-Guard auf die installer-geschriebene handler_fn (nie $fromAI).
+--   + to_regprocedure-Arity-Guard auf die installer-geschriebene handler_fn (nie vom Modell).
 --
---   (Mitglieder-Onboarding: der Prefix onboarding ist zugleich hartkodierter Owner-Arm und Registry-Handler
+--   (Mitglieder-Onboarding: der Prefix onboarding ist zugleich fester Owner-Weg und Registry-Handler
 --    core.fn_handle_onboarding_cb mit member_permeable — Mitglieder kommen nur hierher; contract_lint 9.)
---   Member-Callback-Gate (DB ist Gesetz, der eine Callback-PEP/PDP): der Orchestrator routet auch
+--   Member-Callback-Gate (DB ist Gesetz, der eine Callback-PEP/PDP): der Dienst schickt auch
 --   aufgeloeste Nicht-Owner-Mitglieder hierher (prefix-agnostisch). Dieser
 --   Dispatcher entscheidet fail-closed, unabhaengig und ohne einem Caller-Flag zu trauen (Zero-Trust): er
 --   re-resolvt den Sender selbst aus p->>'chat_id' (agent.fn_resolve_sender, RAISE-freier Cast) und laesst
@@ -30,11 +30,11 @@
 --   Eingabe p: das volle Callback-Payload { data:<callback_data>, chat_id, callback_id, ... }. Prefix = split_part(data,':',1).
 --   Die Handler-fn(jsonb)->jsonb bekommt dasselbe p und gibt { ok, toast?, edit?, reply?, choice_card?, owner_notice?, route? }
 --   zurueck (Feldvertrag docs/package-contract.md §2 callback_handlers; die getippte Nachricht markiert danach der
---   Knopf-Ausgang core.sub_mark_tapped).
+--   Knopf-Ausgang ingress/callbacks/mark.ts).
 --   Rueckgabe: das Handler-Ergebnis (Passthrough) | {ok:false, reason[, toast]} bei leerem/unbekanntem Prefix,
 --   fehlender Handler-fn, unaufgeloestem Sender, owner-only-Callback oder NULL vom Handler (handler_returned_null)
 --   (kein RAISE -> kein Owner-Alert; der
---   Orchestrator quittiert generisch mit result.toast || Fallback). Die Gate-Toasts kommen aus dem Textkatalog
+--   Dienst quittiert mit toast, ohne ihn bei ok:false mit core.orch.toast_action_unavailable). Die Gate-Toasts kommen aus dem Textkatalog
 --   (core.toast.*) in der Sprache des Tippenden; jeder Handler liefert seinen Toast genauso (Muster
 --   agent.fn_set_person_language).
 --   Tests: tests/db/core/test_fn_dispatch_callback.sql

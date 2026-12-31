@@ -18,9 +18,9 @@
 --     5. Quellen-Grenze: hat eine der exclusive_sources der Person heute (core.fn_today) schon geschrieben -> NULL,
 --        Stufe unverbraucht. Hoechstens eine Nachfass-Sache je Person und Tag.
 --     6. core.fn_morning_reserve.
---   Rueckgabe int 1 | 2 | NULL. Fehlender Pflichtwert -> NULL; ein echter Fehler wirft (der Cron-Lauf meldet ihn ueber
---   core.sub_error_notify, statt still nie mehr zu erinnern).
---   INVOKER (laeuft unter der Host-Cred der Crons), search_path gepinnt, Body schema-qualifiziert. EXECUTE nur Host.
+--   Rueckgabe int 1 | 2 | NULL. Fehlender Pflichtwert -> NULL; ein echter Fehler wirft (der Lauf des Zeitplans meldet
+--   ihn, statt still nie mehr zu erinnern).
+--   INVOKER (laeuft unter der Host-Rolle der Crons), search_path gepinnt, Body schema-qualifiziert. EXECUTE nur Host.
 --   Tests: tests/db/core/test_fn_nudge_stage.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_nudge_stage(p jsonb)

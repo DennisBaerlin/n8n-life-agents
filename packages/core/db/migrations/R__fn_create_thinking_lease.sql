@@ -1,11 +1,11 @@
 -- ============================================================
 -- fn_create_thinking_lease ("Bot denkt nach"-Schalter)
---   Der Aufrufer (Orchestrator beim Eingang einer Nachricht an die KI, agent.sub_dispatch_agent bei Paket-Befehlen/
---   -Onboarding) ruft sie im privaten Chat, bevor er core.sub_show_thinking startet: Zeile (execution, chat) mit
+--   Der Dienst (provisioning/kern/src/ingress/thinking.ts) ruft sie im privaten Chat, bevor er die Anzeige startet (Nachricht
+--   an die KI, Sprachnachricht, Befehl oder Tipp, der einen Agenten startet): Zeile (execution_id, chat_id) mit
 --   expires_at = now() + ttl. Je Chat ein Schalter (Telegram zeigt je Chat eine Blase): andere Schalter des Chats
---   werden geloescht — auch der liegengebliebene eines abgebrochenen Laufs (ein Abbruch ruft keinen errorWorkflow);
+--   werden geloescht — auch der liegengebliebene eines abgebrochenen Laufs (nach einem Absturz raeumt ihn sonst niemand weg);
 --   deren Schleife endet beim naechsten Claim ('stop'). Raeumt ausserdem Abgelaufene weg. Erneutes Anlegen derselben
---   execution = Upsert. Nicht-numerische chat_id (Test-Sentinel) -> keine Zeile.
+--   execution_id = Upsert. Nicht-numerische chat_id (Test-Sentinel) -> keine Zeile.
 --   Fehlende execution_id/ttl_minutes = Bau-Fehler des Aufrufers -> RAISE (nicht nutzerkorrigierbar).
 --   Eingabe p: { chat_id, execution_id, ttl_minutes }
 --   Rueckgabe: {ok:true, expires_at} | {ok:false, reason}; reason = "chat_id must be numeric".

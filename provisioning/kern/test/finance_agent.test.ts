@@ -30,7 +30,8 @@ test('Beide Agenten gleichen den letzten aus n8n', async () => {
 });
 
 // ---- finance ------------------------------------------------------------------------------------------------------
-const day = new Date(Date.now() - 9 * 86_400_000).toISOString().slice(0, 10);
+// Tag des Haushalts wie core.fn_today(): Nach UTC gerechnet, fehlte zwischen Mitternacht und 2 Uhr ein Tag.
+const day = new Date(Date.now() - 9 * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
 const HEAD = 'datetime,date,account_type,category,type,asset_class,name,symbol,shares,price,amount,fee,tax,currency,original_amount,original_currency,fx_rate,description,transaction_id,counterparty_name,counterparty_iban,payment_reference,mcc_code';
 const EXPORT = `${HEAD}\n${day}T10:00:00Z,${day},DEFAULT,CASH,CUSTOMER_INPAYMENT,,,,,,5000.00,,,EUR,,,,,t1,,,,\n`;
 const FILES: Record<string, FileReply> = {

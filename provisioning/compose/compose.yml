@@ -291,8 +291,9 @@ services:
           if [ -s "$$pub" ]; then cp "$$pub" /tmp/public.new; else : > /tmp/public.new; fi
           cmp -s /tmp/public.new /tmp/public.caddy && return 1
           mv -f /tmp/public.new /tmp/public.caddy
-          # Pruefsumme im Hauptfile: --watch sieht nur dessen Inhalt, nicht den des import.
-          { printf '%s\n' "$$LA_CADDYFILE"; printf '# public %s\n' "$$(md5sum < /tmp/public.caddy)"; } > /tmp/Caddyfile
+          # Pruefsumme im Hauptfile: --watch sieht nur dessen Inhalt, nicht den des import. In einem Zug ersetzt: Liest Caddy
+          # die Datei halb geschrieben, laedt es bis zum Neustart nichts mehr nach.
+          { printf '%s\n' "$$LA_CADDYFILE"; printf '# public %s\n' "$$(md5sum < /tmp/public.caddy)"; } > /tmp/Caddyfile.new && mv -f /tmp/Caddyfile.new /tmp/Caddyfile
         }
         rm -f /tmp/public.caddy; sync || true
         caddy run --config /tmp/Caddyfile --adapter caddyfile --watch & pid=$$!

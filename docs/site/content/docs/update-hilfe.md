@@ -47,6 +47,7 @@ Von einer älteren Version geht es nicht direkt auf die neueste. **Den Zwischens
 2. Gib den Befehl aus der Nachricht ein. Hast du keinen, sieh zuerst nach, welche Version du hast: `docker exec -it lifeagents-master lifeagents version`. Dann gib den passenden Befehl ein:
    - älter als v0.66.0: `docker exec -it lifeagents-master lifeagents update --version v0.66.1`
    - v0.66.0 oder v0.66.1: `docker exec -it lifeagents-master lifeagents update --version v0.67.0`
+   - v0.67.0 oder neuer: Der Zwischenschritt ist schon fertig, weiter mit Schritt 4
 3. Warte ein paar Minuten und gib dann `docker exec -it lifeagents-master lifeagents version` ein. Steht dort die Version aus dem Befehl, ist der Zwischenschritt fertig. Steht dort nach einer halben Stunde noch die alte Version, [melde das Problem](#melden).
 4. Aktualisiere jetzt wie gewohnt: `docker exec -it lifeagents-master lifeagents update`. Hält das Update noch einmal an, wiederhole die Schritte mit dem Befehl aus der neuen Nachricht.
 

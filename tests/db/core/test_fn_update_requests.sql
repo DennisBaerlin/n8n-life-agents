@@ -695,4 +695,91 @@ BEGIN
   IF (SELECT count(*) FROM core.update_requests WHERE outcome = 'superseded') <> 2 THEN RAISE EXCEPTION 'FAIL [20d beide geschlossen]'; END IF;
 END $$;
 
+-- ---------- 21) Zwischenschritt: Ein Auftrag wird geparkt, fuer dasselbe Ziel wieder geoeffnet und am Ende aufgegeben, immer unter derselben
+-- Nummer. Dieselben Anweisungen wie in provisioning/lib/update_step.sh; beim Aendern beide anfassen. ----------
+DELETE FROM core.update_requests;
+INSERT INTO core.update_requests (tag) VALUES ('v0.17.0');
+DO $$
+DECLARE r jsonb; v_id bigint; v_got bigint; v_row core.update_requests%ROWTYPE; i int;
+BEGIN
+  r := core.fn_update_request_claim('{"installed":"v0.15.0","report":true}');
+  v_id := (r#>>'{claimed,id}')::bigint;
+  -- Beim ersten Mal ist er uebernommen, beim zweiten nicht (der Wechsel kam nie an); ohne coalesce braeche dort update_requests_finish_claimed.
+  FOR i IN 1..2 LOOP
+    v_got := NULL;
+    UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded', report_state = NULL
+     WHERE id = v_id AND finished_at IS NULL RETURNING id INTO v_got;
+    IF v_got IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL [21a parken, Runde %]: %', i, v_got; END IF;
+    v_got := NULL;
+    UPDATE core.update_requests SET claimed_at = coalesce(claimed_at, now()), finished_at = now(), outcome = 'superseded', report_state = NULL
+     WHERE id = v_id AND finished_at IS NULL RETURNING id INTO v_got;
+    IF v_got IS NOT NULL THEN RAISE EXCEPTION 'FAIL [21b schon zu, trotzdem getroffen, Runde %]', i; END IF;
+    r := core.fn_update_request_finish(jsonb_build_object('id', v_id, 'outcome', 'failed', 'report', '{}'::jsonb));
+    IF r IS DISTINCT FROM '{"ok":false,"reason":"not_open"}'::jsonb THEN RAISE EXCEPTION 'FAIL [21c Abschluss des alten Runners nach dem Parken]: %', r; END IF;
+    r := core.fn_update_request_claim('{"installed":"v0.15.0","report":true}');
+    IF r <> '{"recovered":[],"claimed":null}'::jsonb OR core.fn_update_report_due('{}') <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [21d geparkt ist nicht still]: %', r; END IF;
+
+    v_got := NULL;
+    UPDATE core.update_requests SET claimed_at = NULL, finished_at = NULL, outcome = NULL, report_state = NULL, report_params = NULL
+     WHERE id = v_id AND (finished_at IS NULL OR outcome IN ('superseded', 'interrupted'))
+       AND NOT EXISTS (SELECT 1 FROM core.update_requests o WHERE o.finished_at IS NULL AND o.id <> v_id) RETURNING id INTO v_got;
+    IF v_got IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL [21e oeffnen, Runde %]: %', i, v_got; END IF;
+  END LOOP;
+
+  v_got := NULL;
+  INSERT INTO core.update_requests (tag) VALUES ('v0.17.0') ON CONFLICT DO NOTHING RETURNING id INTO v_got;
+  IF v_got IS NOT NULL OR (SELECT count(*) FROM core.update_requests) <> 1 THEN RAISE EXCEPTION 'FAIL [21f zweiter offener Auftrag angelegt]'; END IF;
+  BEGIN
+    INSERT INTO core.update_requests (tag) VALUES ('v0.18.0');
+    RAISE EXCEPTION 'FAIL [21g zwei offene Auftraege]';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+
+  r := core.fn_update_request_claim('{"installed":"v0.16.0","report":true}');
+  IF r IS DISTINCT FROM jsonb_build_object('recovered', '[]'::jsonb, 'claimed', jsonb_build_object('id', v_id, 'tag', 'v0.17.0', 'kind', 'update', 'from_version', 'v0.16.0'))
+  THEN RAISE EXCEPTION 'FAIL [21h uebernehmen mit derselben Nummer]: %', r; END IF;
+  r := core.fn_update_request_finish(jsonb_build_object('id', v_id, 'outcome', 'failed', 'stage', 'preflight', 'reason_code', 'unknown', 'changed', false,
+         'detail', 'docker exec -it la-x-master lifeagents update --version v0.16.0', 'report', '{}'::jsonb));
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [21i aufgeben]: %', r; END IF;
+  SELECT * INTO v_row FROM core.update_requests WHERE id = v_id;
+  IF v_row.outcome IS DISTINCT FROM 'failed' OR v_row.report_state IS DISTINCT FROM 'due' OR position('update --version v0.16.0' IN v_row.detail) = 0
+  THEN RAISE EXCEPTION 'FAIL [21j aufgegeben, aber stumm]: %', to_jsonb(v_row); END IF;
+  -- Nur die eigene Meldung zaehlt als berichtet: '.' ist in LIKE kein Platzhalter, und v0.16.0 trifft v0.16.01 nicht.
+  FOR i IN 1..3 LOOP
+    UPDATE core.update_requests SET detail = (ARRAY['Der Zwischenschritt auf v0.16.0 ging nicht von selbst (disk).', 'Der Zwischenschritt auf v0.16.01 ging nicht von selbst.', 'Laden fehlgeschlagen'])[i] WHERE id = v_id;
+    IF (SELECT count(*) FROM core.update_requests WHERE id = v_id AND outcome = 'failed' AND report_state IN ('due', 'sent') AND detail LIKE 'Der Zwischenschritt auf v0.16.0 %')
+       IS DISTINCT FROM (CASE i WHEN 1 THEN 1 ELSE 0 END) THEN RAISE EXCEPTION 'FAIL [21m berichtet, Fall %]', i; END IF;
+  END LOOP;
+  -- Was der Minuten-Lauf der alten Version als unterbrochen schloss, geht auch wieder auf, neben einem anderen offenen Auftrag nicht.
+  UPDATE core.update_requests SET outcome = 'interrupted', report_state = NULL WHERE id = v_id;
+  FOR i IN 1..2 LOOP
+    IF i = 1 THEN INSERT INTO core.update_requests (tag) VALUES ('v0.18.0'); ELSE DELETE FROM core.update_requests WHERE tag = 'v0.18.0'; END IF;
+    v_got := NULL;
+    UPDATE core.update_requests SET claimed_at = now(), finished_at = NULL, outcome = NULL, report_state = NULL, report_params = NULL
+     WHERE id = v_id AND (finished_at IS NULL OR outcome IN ('superseded', 'interrupted'))
+       AND NOT EXISTS (SELECT 1 FROM core.update_requests o WHERE o.finished_at IS NULL AND o.id <> v_id) RETURNING id INTO v_got;
+    IF v_got IS DISTINCT FROM (CASE i WHEN 2 THEN v_id END) THEN RAISE EXCEPTION 'FAIL [21l oeffnen nach unterbrochen, Runde %]: %', i, v_got; END IF;
+  END LOOP;
+  UPDATE core.update_requests SET finished_at = now(), outcome = 'failed' WHERE id = v_id;
+  -- Aus dem Terminal gestartet gibt es noch keinen Auftrag: Dieselbe Anweisung legt ihn an, sobald keiner mehr offen ist.
+  -- Runde 1 legt an, Runde 2 findet den offenen, Runde 3 laesst dem Auftrag fuer eine andere Version den Vortritt.
+  FOR i IN 1..3 LOOP
+    IF i = 3 THEN UPDATE core.update_requests SET tag = 'v0.18.0' WHERE finished_at IS NULL; END IF;
+    v_id := v_got; v_got := NULL;
+    INSERT INTO core.update_requests (tag) VALUES ('v0.17.0') ON CONFLICT DO NOTHING;
+    UPDATE core.update_requests SET claimed_at = NULL WHERE finished_at IS NULL AND tag = 'v0.17.0' RETURNING id INTO v_got;
+    IF (CASE i WHEN 1 THEN v_got IS NULL WHEN 2 THEN v_got IS DISTINCT FROM v_id ELSE v_got IS NOT NULL END) THEN RAISE EXCEPTION 'FAIL [21n anlegen oder finden, Runde %]: % / %', i, v_id, v_got; END IF;
+  END LOOP;
+  UPDATE core.update_requests SET tag = 'v0.17.0' WHERE finished_at IS NULL RETURNING id INTO v_got;
+  r := core.fn_update_request_claim('{"installed":"v0.15.0","report":true}');
+  IF v_got IS NULL OR (r#>>'{claimed,id}')::bigint IS DISTINCT FROM v_got THEN RAISE EXCEPTION 'FAIL [21k Auftrag eines Terminal-Laufs]: %', r; END IF;
+  -- Neuer Wunsch oder Auftrag aus der Sicherung (_step_restored): eben getippt, dann aelter als die Datenbank.
+  FOR i IN 1..2 LOOP
+    IF i = 2 THEN UPDATE core.update_requests SET requested_at = '2020-01-01' WHERE id = v_got; END IF;
+    IF (SELECT count(*) FROM core.update_requests WHERE id = v_got AND requested_at > (SELECT (pg_stat_file('base/' || oid || '/PG_VERSION')).modification
+          FROM pg_database WHERE datname = current_database())) IS DISTINCT FROM (2 - i)::bigint
+      THEN RAISE EXCEPTION 'FAIL [21o Alter des Auftrags, Runde %]', i; END IF;
+  END LOOP;
+END $$;
+
 ROLLBACK;

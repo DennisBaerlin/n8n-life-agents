@@ -249,6 +249,7 @@ services:
     # "Fertig" (CLI, stack.sh, App geschlossen) still. Jede Minute ein FRISCHER Prozess (nach einem Update laeuft sofort
     # der neue Code); vor der ersten Installation fehlt die CLI bzw. der VERSION-Merker und der Tick tut nichts, ein
     # Wizard-Lauf und ein Update laufen also nie zugleich. SIGTERM geht an Wizard und laufenden Kindprozess.
+    # Davor eine Pflicht-Zwischenversion (update_step.sh): Direkt nach dem Wechsel des master ist der Tick noch der Code der alten Version.
     command:
       - sh
       - -c
@@ -258,6 +259,7 @@ services:
         trap 'kill -TERM $$wpid $$pid 2>/dev/null; exit 0' TERM INT
         if [ -f "$$w" ]; then node "$$w" & wpid=$$!; fi
         while :; do
+          if grep -qs '^STATE=waiting' /var/lib/lifeagents/update-step.state; then bash /opt/lifeagents/provisioning/lib/update_step.sh & pid=$$!; wait "$$pid" || true; fi
           if [ -x /usr/local/bin/lifeagents ]; then lifeagents update --tick & pid=$$!; wait "$$pid" || true; fi
           sleep 60 & pid=$$!; wait "$$pid"
         done

@@ -73,7 +73,7 @@ _tell_unchanged() {
   from="$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true)"
   if is_release_tag "$from" || is_prerelease_tag "$from"; then note="$(pkg_text core update.from_note "$lang")"; note="${note//"{from}"/"$from"}"; fi
   step="$(read_env_value "$LIFEAGENTS_RESULT_FILE" step 2>/dev/null || true)"
-  if [ -n "$step" ] && [ -n "$note" ] && [ "$step" != "$from" ]; then   # zu alt (schema_baseline_guard); gleich = nur eine Uebernahme blieb offen
+  if [ -n "$step" ] && [ -n "$note" ] && [ "$step" != "$from" ]; then   # schema_baseline_guard; gleich = nur eine Uebernahme blieb offen
     msg="$(rollback_text update.fail.step "${RELEASE_TAG:-}")"; msg="${msg//"{from}"/"$from"}"
     [ -z "$msg" ] || { notify_owner_telegram "${msg//"{step}"/"$step"}"; return; }
   fi

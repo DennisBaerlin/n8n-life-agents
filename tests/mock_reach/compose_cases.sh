@@ -392,6 +392,14 @@ reach_edge_public_write && fail C_edge_block_noop "Zweitlauf schrieb neu" || pas
 grep -q '@lifeagents path' "$CY" && fail C_no_second_list "compose.yml traegt eine eigene Liste" || pass C_no_second_list
 [ "$(grep -c 'abort @own_netns' "$CY")" = 2 ] && pass C_editor_wizard_netns_blocked || fail C_editor_wizard_netns_blocked "erwartet 2 Sperren (8080, 8081)"
 [ "$(grep -cE '^[[:space:]]+admin off$' "$CY")" = 3 ] && pass C_admin_off || fail C_admin_off "edge, wan und lan brauchen admin off"
+# edge liest seine Einstellungen jede Sekunde (--watch) und gibt beim ersten Lesefehler für immer auf: Die Datei darf auch mitten im
+# Schreiben nie leer sein. Hier läuft sync() aus compose.yml, die Prüfung sitzt im printf, das den Inhalt schreibt.
+E="$W/edge"; mkdir -p "$E/reach"; echo alt > "$E/Caddyfile"; echo neu > "$E/reach/edge-public.caddy"
+sed -n '/^        sync() {$/,/^        }$/p' "$CY" | sed -e 's/\$\$/$/g' -e "s#/tmp/#$E/#g" > "$E/sync.sh"
+E="$E" LA_CADDYFILE=inhalt bash -c 'pub="$E/reach/edge-public.caddy"; . "$E/sync.sh"
+  printf() { [ -s "$E/Caddyfile" ] || : > "$E/leer"; builtin printf "$@"; }; sync' 2>"$E/err"
+{ [ ! -e "$E/leer" ] && grep -qx inhalt "$E/Caddyfile" && grep -q '^# public ' "$E/Caddyfile"; } && pass C_edge_config_whole \
+  || fail C_edge_config_whole "leer beim Schreiben: $([ -e "$E/leer" ] && echo ja || echo nein), Inhalt: $(tr '\n' ';' < "$E/Caddyfile") $(cat "$E/err")"
 # lan (Hintertuer eigener Proxy): nur Profil proxy, veroeffentlicht genau REACH_LAN_PORT, reicht nur an edge:8088, ohne TLS.
 CYL="$(sed -n '/^  lan:/,/^[a-z]/p' "$CY")"
 case "$CYL" in *'profiles: [proxy]'*) pass C_lan_profile ;; *) fail C_lan_profile "Dienst lan fehlt oder ohne Profil proxy" ;; esac

@@ -102,8 +102,8 @@ function Get-OnboardingOrderFromManifests([array]$Manifests) {
     })
 }
 
-# Name des Route-Tool-Nodes, den der Orchestrator-Build je Agent erzeugt (n8n zeigt ihn im runData unter
-# metadata.subNodeExecutionData.actions[].nodeName) — eine Adresse fuer Orchestrator-Def und Test-Treiber.
+# Name eines Verteiler-Aufrufs in der Form einer Runde. Dieselbe Schreibweise setzt Get-KernCallData (scripts/conversation_test.ps1),
+# und die Muster in scripts/dev/lib/run_outcome_checks.ps1 suchen danach.
 function Get-AgentCallNodeName([string]$AgentName) { return "Call 'agent.$AgentName'" }
 
 # $Manifests = Liste von @{ Path = <Anzeige-Pfad>; Json = <ConvertFrom-Json-Objekt> }.

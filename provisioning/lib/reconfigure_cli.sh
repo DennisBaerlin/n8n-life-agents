@@ -80,8 +80,8 @@ _host_reconfigure() {
 'lifeagents reconfigure core' braucht ein Terminal (die Angaben werden nacheinander abgefragt).
 Ohne Terminal: den Wert in /etc/lifeagents/core.env eintragen (z. B. ANTHROPIC_API_KEY=…,
 GOOGLE_API_KEY=…, DOMAIN=…) und danach 'lifeagents update' ausführen. Einen NEUEN Telegram-Bot
-bitte im Terminal über 'lifeagents reconfigure core' eintragen — beim Eintragen von Hand bliebe
-der alte Bot an diesen Server angebunden.
+bitte im Terminal über 'lifeagents reconfigure core' eintragen. Dort steht auch,
+was du beim neuen Bot einmal tun musst.
 EOF
     exit 1
   fi
@@ -141,10 +141,8 @@ EOF
     return 0
   fi
 
-  # Bot gewechselt: dem alten Bot den Webhook nehmen (gemeinsamer Baustein mit der Uebersicht, release_inputs.sh) — gegen
-  # die alte Adresse geprueft, falls sich beides zugleich aendert.
   case " $changed " in
-    *" TELEGRAM_BOT_TOKEN "*) _drop_old_bot_webhook "${before[TELEGRAM_BOT_TOKEN]}" "${TELEGRAM_BOT_TOKEN:-}" "${before[DOMAIN]}" ;;
+    *" TELEGRAM_BOT_TOKEN "*) _new_bot_hint "${before[TELEGRAM_BOT_TOKEN]}" "${TELEGRAM_BOT_TOKEN:-}" ;;
   esac
   for k in $changed; do
     eval "v=\${$k:-}"

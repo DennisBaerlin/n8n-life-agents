@@ -7,10 +7,8 @@ import type { TgEntity, TgMessage } from '../src/ingress/types.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, InlineButton, JsonObject, TelegramOut } from '../src/types.ts';
 import { collectLog } from './helpers.ts';
-import { runCode } from './cron_bench.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
-const nodes = once(() => builtNodes('core', 'core.sub_mark_tapped'));
 const values = coreValues('ingress_mark');
 after(() => { values.check(); });
 const TAPPED = 'rem:off:1';
@@ -21,11 +19,6 @@ type Edit = { kind: string; chat_id: string; message_id: string; html: string };
 // tapLine: was core.fn_tap_line lieferte; Error = Datenbank weg.
 async function both(m: Partial<TgMessage>, mode: MarkMode = 'choice', append = '', tapLine: string | null | Error = 'Ausgeschaltet', rows?: InlineButton[][]) {
   const message = { message_id: 7, chat: CHAT, reply_markup: KEYS, ...m } as TgMessage;
-  const Start = { message_json: JSON.stringify(message), data: TAPPED, append, mode, rows: rows ? JSON.stringify(rows) : '', chat_id: '900501' };
-  const shipped = (): JsonObject[] => {
-    const { due, kind, chat_id, message_id, html, rows: left } = runCode(nodes(), 'Build mark', [{}], { Start: [Start], 'Tap line': [{ r: tapLine instanceof Error ? {} : { line: tapLine } }] })[0]!;
-    return due ? [{ kind, chat_id, message_id, ...(kind === 'rows' ? { rows: left } : { html }) } as JsonObject] : [];
-  };
   const asked: JsonObject[] = [];
   const edits: Edit[] = [];
   const keys: unknown[][] = [];
@@ -33,12 +26,12 @@ async function both(m: Partial<TgMessage>, mode: MarkMode = 'choice', append = '
   const edit = (as: string) => async (chat: string, id: number, text: string) => { edits.push({ kind: as, chat_id: chat, message_id: String(id), html: text }); return true; };
   const { log, rows: said } = collectLog();
   await markTapped({ message, data: TAPPED, chatId: '900501', mode, append, ...(rows ? { rows } : {}) }, { db, tg: { editText: edit('text'), editCaption: edit('caption'), editButtons: async (...a: unknown[]) => { keys.push(a); return true; } } as unknown as TelegramOut, log });
-  return { edits, keys, shipped, asked, log: said, Start };
+  return { edits, keys, asked, log: said };
 }
 async function same(name: string, ...args: Parameters<typeof both>): Promise<string> {
   const r = await both(...args);
   const compared = values.group(name);
-  await compared.same(r.edits, r.shipped, name);
+  await compared.same(r.edits);
   compared.end();
   assert.equal(r.edits.length, 1, `${name}: nichts bearbeitet`);
   return r.edits[0]!.html;
@@ -70,11 +63,11 @@ test('Links bleiben, nur mit Web-Adresse; andere Schemata werden Text', async ()
 test('Liste mit Knöpfen je Nummer: Der Text bleibt, nur die Knöpfe wechseln; ist keiner übrig, steht die Wahl da', async () => {
   const rows = [[{ text: '2', data: 'x:2' }]];
   const left = await both({ text: 'Liste' }, 'rows', 'alles gesagt', 'Ausgeschaltet', rows);
-  assert.deepEqual([left.edits, await values.recorded('Liste', left.shipped)], [[], [{ kind: 'rows', chat_id: '900501', message_id: '7', rows }]]);
+  assert.deepEqual([left.edits, await values.recorded('Liste')], [[], [{ kind: 'rows', chat_id: '900501', message_id: '7', rows }]]);
   assert.deepEqual(left.keys, [['900501', 7, rows]]);
   for (const none of [[], undefined]) {
     const last = await both({ text: 'Liste' }, 'rows', 'alles gesagt', 'Ausgeschaltet', none);
-    assert.deepEqual([last.edits, last.keys, last.edits[0]!.html], [await values.recorded('Liste ohne Rest', last.shipped), [], 'Liste\n\nalles gesagt']);
+    assert.deepEqual([last.edits, last.keys, last.edits[0]!.html], [await values.recorded('Liste ohne Rest'), [], 'Liste\n\nalles gesagt']);
   }
 });
 
@@ -97,17 +90,17 @@ test('gleich lange Formatierungen schließen in umgekehrter Reihenfolge, sonst l
 test('nur eigene Nachrichten, an denen noch Knöpfe hängen', async () => {
   for (const [name, m] of Object.entries<Partial<TgMessage>>({
     'schon markiert': { text: 'x', reply_markup: undefined }, 'leere Tastatur': { text: 'x', reply_markup: { inline_keyboard: [] } }, 'nicht zugänglich': {}, 'leerer Text': { text: '' } })) {
-    const { edits, shipped } = await both(m, 'plain');
-    assert.deepEqual([edits, await values.recorded(name, shipped)], [[], []], name);
+    const { edits } = await both(m, 'plain');
+    assert.deepEqual([edits, await values.recorded(name)], [[], []], name);
   }
 });
 
 test('Vergangenheitsform des gedrückten Knopfs; ein Fehler dabei hält das Markieren nicht auf', async () => {
   const r = await both({ text: 'x' });
-  const want = await values.recorded('Frage nach der Zeile', () => JSON.parse(String(evaluate(nodeOf(nodes(), 'Tap line').parameters.options!.queryReplacement!, { Start: r.Start }))) as JsonObject);
+  const want = await values.recorded('Frage nach der Zeile');
   assert.deepEqual(r.asked, [{ name: 'core.fn_tap_line', ...want }]);
   assert.equal(r.edits[0]!.html, 'x\n\nAusgeschaltet');
   const down = await both({ text: 'x' }, 'choice', '', new KernError('db', 'db_unreachable'));
-  assert.deepEqual([down.edits, down.log.map((l) => l.fields)], [await values.recorded('ohne Zeile der Datenbank', down.shipped), [{ where: 'tap_line', code: 'db_unreachable' }]]);
+  assert.deepEqual([down.edits, down.log.map((l) => l.fields)], [await values.recorded('ohne Zeile der Datenbank'), [{ where: 'tap_line', code: 'db_unreachable' }]]);
   assert.deepEqual((await both({ text: 'x' }, 'choice', 'eigene')).asked, [], 'eigene Zeile: keine Abfrage');
 });

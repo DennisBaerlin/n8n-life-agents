@@ -3,9 +3,9 @@
 # scripts/dev/judge_prompt_test.ps1 sie ohne API-Aufruf pruefen kann. Per Dot-Sourcing laden.
 #
 # Karten-Entscheid: Schreib-Werkzeuge halten hinter einer Bestaetigungs-Karte. Je nach Suite lehnt das Test-Telegram
-# sie ab (n8n_test, Durchspiel mit hitl: decline) oder nimmt sie an (Durchspiel mit hitl: approve). Der
+# sie ab (Durchspiel mit hitl: decline) oder nimmt sie an (Durchspiel mit hitl: approve). Der
 # Judge muss wissen, welcher Fall vorlag, sonst haelt er "gebucht" nach einer angenommenen Karte fuer erfunden.
-# Das Bundle-Feld card_decision traegt 'approved' oder 'declined'; fehlt es (aeltere Bundles, n8n_test),
+# Das Bundle-Feld card_decision traegt 'approved' oder 'declined'; fehlt es (aeltere Bundles),
 # gilt 'declined'.
 
 function Get-JudgeCardDecision([object]$Entry) {

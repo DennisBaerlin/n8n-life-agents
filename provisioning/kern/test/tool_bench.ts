@@ -1,9 +1,8 @@
-// Werkbank für die Werkzeuge eines Pakets: echter Werkzeug-Lauf, echte Datenbank und daneben der gebaute n8n-Ablauf desselben Werkzeugs
-// als Maßstab. Ein umgezogenes Paket hat keinen mehr; dort gelten feste Werte aus seinem letzten Ablauf. Eine Nachricht, ein Bild oder ein
-// Dokument an Telegram wird nur aufgezeichnet.
+// Werkbank für die Werkzeuge eines Pakets: echter Werkzeug-Lauf, echte Datenbank, als Maßstab feste Sollwerte (fixtures/shipped). Eine
+// Nachricht, ein Bild oder ein Dokument an Telegram wird nur aufgezeichnet.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { drawnEmoji } from '../src/card_picture.ts';
 import { composeCards, textAccess } from '../src/card_text.ts';
@@ -26,11 +25,7 @@ const LOCALES: Record<string, string> = { de: 'de-DE', en: 'en-GB', ko: 'ko-KR' 
 const json = (file: string): JsonObject => JSON.parse(readFileSync(file, 'utf8')) as JsonObject;
 const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
 
-export interface Manifest { runtime?: string; provides?: { agents?: { name: string }[] } }
-export const manifestOf = (pkg: PackageName): Manifest => json(join(PACKAGES, pkg, 'manifest.json')) as Manifest;
-// kern = umgezogen (Manifest "runtime": "kern"): In n8n liegt kein Ablauf des Pakets mehr.
-export const packagesIn = (runtime: 'n8n' | 'kern'): PackageName[] =>
-  readdirSync(PACKAGES).filter((p) => existsSync(join(PACKAGES, p, 'manifest.json')) && (manifestOf(p).runtime === 'kern') === (runtime === 'kern'));
+export const packageNames = (): PackageName[] => readdirSync(PACKAGES).filter((p) => existsSync(join(PACKAGES, p, 'manifest.json')));
 
 function cardTexts(pkg: PackageName, lang: string): HitlTexts {
   const t = Object.assign({}, ...['core', pkg].map((p) => json(join(PACKAGES, p, 'locales', `${lang}.json`)))) as Record<string, string>;
@@ -60,14 +55,13 @@ export function unreadKeys(given: GivenKeys, bodies: ReadonlyMap<string, string>
     return [...keys].filter((key) => !(key in ALSO_ASKED) && !ONLY_SAID.has(`${fn} ${key}`) && !new RegExp(`(?:->>?|\\?|\\bfn_parse_numeric_or_null\\(\\w+,)\\s*'${key}'`).test(text)).map((key) => `${fn} liest ${key} nie`);
   });
 }
-// Für kern({ db }): schreibt mit, was jeder Schreibvorgang eines umgezogenen Pakets seiner fn gibt, auch über ein geliehenes Werkzeug
-// (use: 'core:…'). Die Pakete in n8n prüft contract_lint (2).
+// Für kern({ db }): schreibt mit, was jeder Schreibvorgang eines Pakets seiner fn gibt, auch über ein geliehenes Werkzeug (use: 'core:…').
 // Eigener Zugang mit dem Protokoll des Laufs, den der Aufrufer schließt (db.close); kern() tut es bei einem übergebenen nicht.
 export function keyWatch(db: Db, log: Log = () => {}): { db: Db; given: GivenKeys; unread(): Promise<string[]> } {
-  const moved = packagesIn('kern');
-  const lent = new Set(moved.flatMap((p) => readdirSync(join(PACKAGES, p, 'kern', 'agents')).flatMap((f) =>
+  const packages = packageNames();
+  const lent = new Set(packages.flatMap((p) => readdirSync(join(PACKAGES, p, 'kern', 'agents')).flatMap((f) =>
     [...readFileSync(join(PACKAGES, p, 'kern', 'agents', f), 'utf8').matchAll(/use: '([^']+)'/g)].map((m) => m[1]!))));
-  const counts = (writer = ''): boolean => lent.has(writer) || (moved as string[]).includes(writer.split(/[:.]/)[0]!);
+  const counts = (writer = ''): boolean => lent.has(writer) || (packages as string[]).includes(writer.split(/[:.]/)[0]!);
   const writers = new Map<string, string>();
   const given = new Map<string, Set<string>>();
   // Kein Tippfehler: Diese Werte hat die fn beim Probelauf selbst genannt (preview.effective), der Kern mischt sie in die Schreib-Werte.
@@ -109,97 +103,6 @@ export function keyWatch(db: Db, log: Log = () => {}): { db: Db; given: GivenKey
   };
 }
 
-// ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
-export interface Node { name: string; type: string; position: [number, number]; parameters: {
-  query?: string; jsCode?: string; mode?: string; assignments?: { assignments: { name: string; value: string }[] };
-  options?: { queryReplacement?: string; maxIterations?: number | string; maxTokensToSample?: number; effort?: string; systemMessage?: string };
-  toolDescription?: string; description?: string; workflowInputs?: { value?: Record<string, string> }; tableName?: string; contextWindowLength?: number;
-  conditions?: { conditions: { leftValue: string }[] } } }
-// main[i] = Ziele am Ausgang i, in der Reihenfolge des Baus.
-export interface Workflow { nodes: Node[]; connections: Record<string, { main?: ({ node: string }[] | null)[] }> }
-// workflow: ganzer Name oder sein letzter Teil, etwa cron_review.
-export function builtWorkflow(pkg: PackageName, workflow: string): Workflow {
-  const dir = join(PACKAGES, pkg, 'workflows');
-  const files = readdirSync(dir).filter((f) => f.endsWith(`-${workflow}.json`) || f.endsWith(`.${workflow}.json`));
-  assert.equal(files.length, 1, `gebauter Ablauf ${workflow}`);
-  return json(join(dir, files[0]!)) as unknown as Workflow;
-}
-export const builtNodes = (pkg: PackageName, workflow: string): Node[] => builtWorkflow(pkg, workflow).nodes;
-export const nodeOf = (nodes: Node[], name: string): Node => nodes.find((n) => n.name === name) ?? assert.fail(`Knoten ${name} fehlt; es gibt: ${nodes.map((n) => n.name).join(', ')}`);
-const fieldOf = (nodes: Node[], node: string, field: string): string =>
-  nodeOf(nodes, node).parameters.assignments?.assignments.find((a) => a.name === field)?.value ?? assert.fail(`Feld ${field} fehlt in ${node}`);
-
-// Ausgaben der Knoten, die ein Ausdruck beim Namen liest. null: Der Knoten lief nicht; dann antwortet wie in n8n nur isExecuted.
-export type Items = Record<string, JsonObject | JsonObject[] | null>;
-export function nodeView(items: Items, from: string, i = 0) {
-  const rows = items[from];
-  if (rows === undefined) assert.fail(`liest ${from}`);
-  const all = () => [rows ?? assert.fail(`Knoten ${from} lief nicht`)].flat().map((json) => ({ json }));
-  return { isExecuted: rows !== null, get item() { return all()[i]; }, first: () => all()[0], all };
-}
-// Rechnet einen Wert des gebauten Ablaufs. more: weitere Namen darin, etwa $json oder $runIndex.
-export function evaluate(value: string | number, items: Items = {}, more: Record<string, unknown> = {}): unknown {
-  if (typeof value === 'number' || !value.startsWith('={{')) return value;
-  const $ = (from: string) => nodeView(items, from);
-  return new Function('$', ...Object.keys(more), `return (${value.slice(3, -2)});`)($, ...Object.values(more));
-}
-
-// Ein Werkzeug-Knoten, wie das Modell ihn sieht. Felder stehen nur in $fromAI(Name, Beschreibung, Typ, Vorgabe); ohne Vorgabe sind sie Pflicht.
-// Die leere Vorgabe heißt nur „freiwillig“, jede andere gehört ins Schema, im Typ des Feldes: Der Bau schreibt auch einen Wahrheitswert als Text.
-export function shippedTool({ name, parameters: p }: Node): ToolSchema {
-  const input_schema: ToolSchema['input_schema'] = { type: 'object', properties: {}, required: [], additionalProperties: false };
-  const $fromAI = (field: string, description: string, type: string, ...fallback: unknown[]): string => {
-    input_schema.properties[field] = { type, description, ...(fallback.length && fallback[0] !== '' ? { default: type === 'boolean' ? String(fallback[0]) === 'true' : fallback[0] } : {}) } as ToolSchema['input_schema']['properties'][string];
-    if (!fallback.length) input_schema.required.push(field);
-    return '';
-  };
-  const $ = () => nodeView({ '': {} }, '');
-  for (const value of [p.query, p.options?.queryReplacement, ...Object.values(p.workflowInputs?.value ?? {})]) {
-    if (value?.includes('$fromAI(')) new Function('$fromAI', '$', `return (${value.replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)($fromAI, $);
-  }
-  return { name, description: p.toolDescription ?? p.description ?? '', input_schema };
-}
-
-// Rechnet Felder des Ablaufs mit seinen eigenen Ausdrücken. Liest ein Ausdruck eine Abfrage, die noch nicht lief, wird sie geholt und der
-// Ausdruck beginnt von vorn: So laufen genau die Abfragen, die das Feld braucht. given: Ausgaben, die der Test vorgibt, null = der Knoten lief
-// nicht; $json = Ausgabe des Knotens davor (die Beobachtung aus der Web-Suche).
-type Given = Record<string, JsonObject | null>;
-function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable, given: Given): (node: string, field: string) => Promise<unknown> {
-  const rows: Given = { ...given, Start: start };
-  const evaluate = (code: string): Promise<unknown> => run(`return (${code});`);
-  async function run(body: string): Promise<unknown> {
-    for (;;) {
-      let missing: string | undefined;
-      const $ = (from: string) => {
-        if (rows[from] === undefined) missing ??= from;
-        return nodeView(rows, from);
-      };
-      let value: unknown;
-      try { value = new Function('$', '$json', body)($, rows.$json ?? {}); } catch (err) { if (!missing) throw err; }
-      // Auch nach einem Ergebnis: Ein Ausdruck, der den fehlenden Knoten selbst abfängt, rechnete sonst ohne ihn.
-      if (!missing) return value;
-      rows[missing] = await output(missing);
-    }
-  }
-  async function expand(value: string): Promise<unknown> {
-    if (!value.startsWith('=')) return value;
-    const text = value.slice(1).trim();
-    if (text.startsWith('{{') && text.endsWith('}}') && text.indexOf('{{', 2) < 0) return evaluate(text.slice(2, -2));
-    let out = '';
-    let at = 0;
-    for (const m of text.matchAll(/\{\{([\s\S]*?)\}\}/g)) { out += text.slice(at, m.index) + String(await evaluate(m[1]!)); at = m.index + m[0].length; }
-    return out + text.slice(at);
-  }
-  async function output(name: string): Promise<JsonObject> {
-    const { query: sql, options, assignments, jsCode } = nodeOf(nodes, name).parameters;
-    if (jsCode) return (await run(jsCode) as { json: JsonObject }[])[0]!.json;
-    if (assignments) return Object.fromEntries(await Promise.all(assignments.assignments.map(async (a) => [a.name, await expand(a.value)]))) as JsonObject;
-    assert.ok(sql && !name.includes('(atomic)'), `${name} ist keine Abfrage vor der Karte`);
-    return await admin.one(sql.replace(/^=/, ''), [await expand(options?.queryReplacement ?? '')]) ?? assert.fail(`${name}: keine Zeile`);
-  }
-  return (node, field) => expand(field === 'systemMessage' ? nodeOf(nodes, node).parameters.options!.systemMessage! : fieldOf(nodes, node, field));
-}
-
 // ---- Agent --------------------------------------------------------------------------------------------------------
 const CHATS = [String(OWNER), 'test_e2e_1', 'test_cc01'];
 const ATTACHMENTS = [0, 1, 4, 30];
@@ -211,30 +114,10 @@ export interface AgentFacts {
   tools: ToolSchema[]; fixed: Record<string, JsonObject[]>; context: Record<string, string>; gates: AgentDef['gates']; usageName: string; configKeys: string[];
   rounds: number[]; maxTokens: number; effort: string; memory: { table: string; turns: number };
 }
-export function builtAgent(pkg: PackageName, agent: string): AgentFacts {
-  const nodes = builtNodes(pkg, `agent.${agent}`);
-  const one = (type: string) => nodes.find((n) => n.type.endsWith(type))?.parameters ?? assert.fail(`${type} fehlt`);
-  const gate = (name: string): boolean => nodes.some((n) => n.name === name);
-  const tools = nodes.filter((n) => /\.(postgresTool|toolWorkflow)$/.test(n.type));
-  const [model, memory, { systemMessage, maxIterations }] = [one('.lmChatAnthropic').options!, one('.memoryPostgresChat'), one('.agent').options!];
-  return {
-    tools: tools.map(shippedTool),
-    // chat_id, user_message, service und scope ersetzt im Kern der Lauf oder das Werkzeug selbst.
-    fixed: Object.fromEntries(CHATS.map((chatId) => [chatId, tools.map((n) => Object.fromEntries(Object.entries(n.parameters.workflowInputs?.value ?? {})
-      .filter(([k, v]) => v !== '' && !['chat_id', 'user_message', 'service', 'scope'].includes(k) && !v.includes('$fromAI('))
-      .map(([k, v]) => [k, evaluate(v, { [`Start agent.${agent}`]: { chat_id: chatId } })])) as JsonObject)])),
-    context: nodeOf(nodes, 'Load Agent Context').parameters.workflowInputs!.value!,
-    gates: { packageActive: gate('Package active gate'), coreOnboarding: gate('Core onboarding gate') },
-    usageName: /<<la-wf:(.+?)>>/.exec(systemMessage!)![1]!,
-    configKeys: [...new Set([...JSON.stringify(nodes.filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]!))],
-    rounds: ATTACHMENTS.map((n) => evaluate(maxIterations!, {}, { $json: { task: taskWith(n) } }) as number),
-    maxTokens: model.maxTokensToSample!, effort: model.effort!, memory: { table: memory.tableName!, turns: memory.contextWindowLength! },
-  };
-}
 
-// ---- Sollwerte eines umgezogenen Pakets ---------------------------------------------------------------------------
-// fixtures/shipped/<name>.json: je Vergleich, was der letzte gebaute Ablauf ergab; nie aus dem Kern abgeschrieben. Aufgezeichnet vor dem
-// Umzug: KERN_RECORD=<Ordner>, solange das Paket noch Abläufe hat. Wer einen Text bewusst ändert, ändert ihn dort von Hand mit.
+// ---- Sollwerte ----------------------------------------------------------------------------------------------------
+// fixtures/shipped/<name>.json: je Vergleich, was der letzte gebaute n8n-Ablauf ergab; nie aus dem Kern abgeschrieben. Wer einen Text
+// bewusst ändert, ändert ihn dort von Hand mit.
 // Ein Tag steht als Abstand zu heute ({{heute-1}}, mit |de die Schreibweise), sonst wäre der Wert morgen falsch. Ein festes Beispiel-Datum
 // eines Tests liegt darum weit weg von heute (2035).
 // Gleiche Vergleiche zählt die Reihenfolge der Datei, auch laufende Nummern stehen im Wert: Solche Dateien ganz laufen lassen, nicht mit -Name.
@@ -253,15 +136,14 @@ export const absoluteDays = (text: string, today: string): string => text.replac
   return DAY_FORMS[form as string]![1].replace(/[ymd]/g, (part) => ({ y, m, d })[part]!);
 });
 
-type Recorded = <T>(what: string, built: () => T | Promise<T>) => Promise<T>;
-// Viele Vergleiche, ein Sollwert. Solange es den Ablauf gibt, vergleicht same jeden einzeln; danach vergleicht end alle zusammen.
-export interface Group { same(got: unknown, built: () => unknown, label?: string): Promise<void>; end(): void }
-export interface ShippedValues { moved: boolean; recorded: Recorded; group(what: string): Group; unasked(): string[] }
+type Recorded = <T = JsonObject>(what: string) => Promise<T>;
+// Viele Vergleiche, ein Sollwert: same sammelt, end vergleicht alle zusammen.
+export interface Group { same(got: unknown): void; end(): void }
+export interface ShippedValues { recorded: Recorded; group(what: string): Group; unasked(): string[] }
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v);
-export function shippedValues(name: string, moved: boolean, today: string): ShippedValues {
+export function shippedValues(name: string, today: string): ShippedValues {
   const file = join(import.meta.dirname, 'fixtures', 'shipped', `${name}.json`);
-  const target = moved ? undefined : process.env.KERN_RECORD;
-  const known: JsonObject = !target && existsSync(file) ? json(file) : {};
+  const known: JsonObject = existsSync(file) ? json(file) : {};
   const seen = new Map<string, number>();
   const asked = new Set<string>();
   const open = new Set<string>();
@@ -273,20 +155,7 @@ export function shippedValues(name: string, moved: boolean, today: string): Ship
     return key;
   };
   const stored = (key: string): unknown => JSON.parse(absoluteDays(JSON.stringify(known[key] ?? assert.fail(`${file}: kein Sollwert „${key}“`)), today));
-  // Vor dem Umzug: Ein Sollwert, der dem Ablauf nicht mehr gleicht, fiele sonst erst auf, wenn es den Ablauf nicht mehr gibt.
-  const keep = (key: string, value: unknown): void => {
-    const now = JSON.parse(relativeDays(JSON.stringify(value), today)) as JsonObject;
-    if (!target) { assert.deepEqual(now, known[key], existsSync(file) ? `${file}: „${key}“ gleicht nicht dem gebauten Ablauf` : `${file} fehlt: mit KERN_RECORD aufzeichnen`); return; }
-    known[key] = now;
-    writeFileSync(join(target, `${name}.json`), `{\n${Object.entries(known).map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}\n`);
-  };
-  const recorded: Recorded = async <T>(what: string, built: () => T | Promise<T>): Promise<T> => {
-    const key = keyOf(what);
-    if (moved) return stored(key) as T;
-    const value = await built();
-    keep(key, value);
-    return value;
-  };
+  const recorded: Recorded = async <T>(what: string): Promise<T> => stored(keyOf(what)) as T;
   const pack = (values: unknown[]): unknown => {
     const text = relativeDays(JSON.stringify(sorted(plain(values))), today);
     return text.length > 2000 ? `${values.length} Vergleiche, sha256 ${createHash('sha256').update(text).digest('hex')}` : JSON.parse(absoluteDays(text, today));
@@ -295,29 +164,23 @@ export function shippedValues(name: string, moved: boolean, today: string): Ship
     const values: unknown[] = [];
     open.add(what);
     return {
-      async same(got, built, label) {
-        const want = moved ? got : await built();
-        assert.deepEqual(got, want, label);
-        values.push(want ?? null);
-      },
+      same(got) { values.push(got ?? null); },
       end() {
         open.delete(what);
         const key = keyOf(what);
-        if (moved) assert.deepEqual(pack(values), stored(key), `${what}: nicht wie im letzten gebauten Ablauf`);
-        else keep(key, pack(values));
+        assert.deepEqual(pack(values), stored(key), `${what}: nicht wie im letzten gebauten Ablauf`);
       },
     };
   };
-  return { moved, recorded, group, unasked: () => [...Object.keys(known).filter((key) => !asked.has(key)), ...open] };
+  return { recorded, group, unasked: () => [...Object.keys(known).filter((key) => !asked.has(key)), ...open] };
 }
-// Sollwerte aus den Abläufen des Kerns, für Tests ohne Werkbank. today nur, wo ein Wert mit dem Tag wandert: Ohne die Angabe bleibt jedes Datum
+// Für Tests ohne Werkbank. today nur, wo ein Wert mit dem Tag wandert: Ohne die Angabe bleibt jedes Datum
 // stehen, wie es ist. check gehört in after(); ein Lauf mit -Name fragt nie alle ab.
 const NAMED_RUN = process.execArgv.some((a) => a.startsWith('--test-name-pattern'));
 export function coreValues(name: string, today = '1970-01-01'): ShippedValues & { check(): void } {
-  const values = shippedValues(name, manifestOf('core').runtime === 'kern', today);
+  const values = shippedValues(name, today);
   return { ...values, check() { if (!NAMED_RUN) assert.deepEqual(values.unasked(), [], `fixtures/shipped/${name}.json: Sollwert ohne Vergleich`); } };
 }
-// Liest den gebauten Ablauf erst, wenn ein Vergleich ihn braucht: Nach dem Umzug fragt niemand mehr danach.
 export function once<T>(make: () => T): () => T {
   let made: { value: T } | undefined;
   return () => (made ??= { value: make() }).value;
@@ -346,29 +209,26 @@ export interface ToolBench {
   decide(parked: Parked, outcome: string): Promise<{ card: Parked } | { result: JsonObject }>;
   // Volle Rückgaben der Schreib-Funktionen dieses Laufs der Reihe nach; bei confidential fehlen sie in den Schritten.
   written(runId: string): JsonObject[];
-  // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder haben dort ihre Vorgabe oder ''; user_message gibt nur mit, wer sie nennt. given: siehe shippedFlow.
-  shipped(name: string, input: JsonObject, chat?: number, given?: Given): (node: string, field: string) => Promise<unknown>;
-  // Karte wie card, dazu verglichen mit der des gebauten Ablaufs: Text und Knöpfe in de, en und ko, Stufe und der Satz der Aktion.
-  sameCard(name: string, input: JsonObject, who?: Who, given?: Given): Promise<Parked>;
-  // Ablehnung vor der Karte, wörtlich wie der Fehler-Knoten node des gebauten Ablaufs.
-  sameRefusal(name: string, input: JsonObject, node: string, who?: Who, given?: Given): Promise<void>;
-  // Der Agent wie der gebaute: Werkzeuge in Reihenfolge samt Texten, Feldern und festen Angaben, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis,
+  // Karte wie card, dazu verglichen mit ihrem Sollwert: Text und Knöpfe in de, en und ko, Stufe und der Satz der Aktion.
+  sameCard(name: string, input: JsonObject, who?: Who): Promise<Parked>;
+  // Ablehnung vor der Karte, wörtlich wie ihr Sollwert; node = Teil seines Namens.
+  sameRefusal(name: string, input: JsonObject, node: string, who?: Who): Promise<void>;
+  // Der Agent wie sein Sollwert want: Werkzeuge in Reihenfolge samt Texten, Feldern und festen Angaben, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis,
   // Modell-Einstellung, Denk-Tiefe.
   // Seine Anweisung nennt nur Werkzeuge, die er hat, bei einem Berater auch die der anderen Agenten seines Pakets.
-  // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen. want: builtAgent seines
-  // letzten Ablaufs, aus fixtures/shipped.
+  // differs: gewollt anderer Teil einer Beschreibung, auf beiden Seiten ausgenommen.
   sameAgent(differs: RegExp | undefined, want: AgentFacts): void;
-  // System-Prompt wie im Agenten-Knoten node des gebauten Ablaufs, samt Sprachregel; Rückgabe: nur der wechselnde Teil. given: siehe shippedFlow.
-  sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
-  // Freigabe-Stufe im gebauten Ablauf.
+  // System-Prompt wie sein Sollwert, samt Sprachregel; node = Teil seines Namens. Rückgabe: nur der wechselnde Teil.
+  sameTail(node: string, ctx: CallContext): Promise<string>;
+  // Sollwert der Freigabe-Stufe.
   shippedTier(name: string): Promise<string | undefined>;
-  // Wert aus dem gebauten Ablauf, bei einem umgezogenen Paket der aufgezeichnete (shippedValues).
-  recorded<T>(what: string, built: () => T | Promise<T>): Promise<T>;
+  // Sollwert aus der Datei shipped.
+  recorded<T = JsonObject>(what: string): Promise<T>;
   drop(): Promise<void>;
 }
 
 // pictures: Der Bild-Maler antwortet; jeder Auftrag steht in painted, jedes Bild als sendPhoto in sent. Ohne die Angabe kommt immer der Text.
-// shipped: Datei der Sollwerte, nötig für same… und shippedTier eines umgezogenen Pakets.
+// shipped: Datei der Sollwerte, nötig für same…, shippedTier und recorded.
 export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: Record<string, string>; http?: HttpClient; pictures?: true; shipped?: string } = {}): Promise<ToolBench> {
   const { db, admin, drop } = await freshDb();
   await household(admin);
@@ -420,18 +280,14 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
     assert.ok(outcome.kind === 'park', `${name}: keine Karte, sondern ${JSON.stringify(outcome)}`);
     return { ctx, request: outcome.request };
   }
-  const built = (name: string): Node[] => builtNodes(pkg, tool(name).workflow);
-  const shipped: ToolBench['shipped'] = (name, input, chat = OWNER, given = {}) =>
-    shippedFlow(built(name), { ...Object.fromEntries(Object.entries(tool(name).def.fields as Fields).map(([f, d]) => [f, d.default ?? ''])), ...input, chat_id: String(chat) }, admin, given);
-
   const { today } = (await admin.one<{ today: string }>('SELECT core.fn_today()::text AS today'))!;
-  const { recorded, unasked } = o.shipped ? shippedValues(o.shipped, manifestOf(pkg).runtime === 'kern', today) : { recorded: (async (_what, value) => value()) as Recorded, unasked: (): string[] => [] };
-  const shippedTier = (name: string) => recorded(`${name}: Stufe`, () => built(name).map((n) => n.parameters.workflowInputs?.value?.approval_tier).find(Boolean));
+  const { recorded, unasked } = o.shipped ? shippedValues(o.shipped, today) : { recorded: (async (what) => assert.fail(`${what}: ohne Datei der Sollwerte`)) as Recorded, unasked: (): string[] => [] };
+  const shippedTier = (name: string) => recorded<string | undefined>(`${name}: Stufe`);
   // Laufende Nummern hängen am Verlauf des Tests, nicht am Vergleich.
   const asked = (name: string, input: JsonObject, ctx: CallContext): string => `${name} ${JSON.stringify(input).replace(/(_id":)"\d+"/g, '$1"#"')}${ctx.chatId === String(OWNER) ? '' : ` von ${ctx.chatId}`}`;
 
   return {
-    db, admin, registry, alerts, sent, painted, log: rows, tool, context, result, card, shipped, shippedTier, recorded,
+    db, admin, registry, alerts, sent, painted, log: rows, tool, context, result, card, shippedTier, recorded,
     async drop() {
       await drop();
       // Ein Sollwert, den kein Vergleich mehr abfragt, prüft still nichts. Ein Lauf mit -Name fragt nie alle ab.
@@ -465,14 +321,8 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       const known = [...own.map((t) => t.name), ...others.map((t) => ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.agent))];
       assert.deepEqual(named.filter((n) => !known.includes(n)), [], file);
     },
-    async sameTail(node, ctx, given) {
-      const want = await recorded(`${node} von ${ctx.chatId}: ${ctx.task}`, async () => {
-        const nodes = builtNodes(pkg, `agent.${agent}`);
-        const start = { chat_id: ctx.chatId, task: ctx.task };
-        const rows: Given = { [`Start agent.${agent}`]: start, 'Load Agent Context': { system_prompt: 'BASE' }, ...given };
-        const system_prompt = await shippedFlow(nodes, start, admin, rows)('Build Agent Input', 'system_prompt') as string;
-        return shippedFlow(nodes, start, admin, { $json: { system_prompt } })(node, 'systemMessage');
-      });
+    async sameTail(node, ctx) {
+      const want = await recorded<string>(`${node} von ${ctx.chatId}: ${ctx.task}`);
       const { def } = registry.agents.get(agent)!;
       const tail = await def.promptTail!(ctx);
       assert.equal(`<<la-wf:${def.usageName}>>\nBASE${tail ? `\n\n${tail}` : ''}\n\n${REPLY_LANGUAGE_RULE}`, want);
@@ -486,20 +336,20 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       const o = await runner.follow(request, outcome, first, ctx);
       return o.kind === 'park' ? { card: { request: o.request, ctx } } : { result: o.value as JsonObject };
     },
-    async sameCard(name, input, who, given) {
+    async sameCard(name, input, who) {
       const parked = await card(name, input, who);
-      const want = await recorded(asked(name, input, parked.ctx), async () => plain(await shipped(name, { ...input, user_message: parked.ctx.task }, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary')) as CardSummary);
+      const want = await recorded<CardSummary>(asked(name, input, parked.ctx));
       for (const lang of Object.keys(LOCALES)) assert.deepEqual(plain(renderCard(parked.request.summary, pkg, lang)), plain(renderCard(want, pkg, lang)), `${name} (${lang})`);
       assert.equal(parked.request.tier, await shippedTier(name), `${name}: Stufe`);
       const { def } = tool(name);
-      const action = await recorded(`${name}: Aktion`, () => /The same confirmation card for (.+?) was already/.exec(fieldOf(built(name), 'Return cancelled', 'message'))?.[1]);
+      const action = await recorded<string>(`${name}: Aktion`);
       assert.equal('action' in def && def.action, action, `${name}: Satz der Aktion`);
       return parked;
     },
-    async sameRefusal(name, input, node, who = OWNER, given) {
+    async sameRefusal(name, input, node, who = OWNER) {
       const ctx = typeof who === 'number' ? await context(who) : who;
       const got = await result(name, input, ctx);
-      const error = await recorded(`${asked(name, input, ctx)}: ${node}`, () => shipped(name, { ...input, user_message: ctx.task }, Number(ctx.chatId), given)(node, 'error'));
+      const error = await recorded<string>(`${asked(name, input, ctx)}: ${node}`);
       assert.deepEqual(got, { ok: false, error }, name);
     },
   };

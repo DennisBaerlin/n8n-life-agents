@@ -1,4 +1,4 @@
-// Der Verteiler aus den Manifesten: Ansicht, Agent und Merker, jeweils gegen den gebauten Ablauf agent.orchestrator.main_route.
+// Der Verteiler aus den Manifesten: Ansicht, Agent und Merker, jeweils gegen den letzten n8n-Ablauf agent.orchestrator.main_route.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -8,18 +8,14 @@ import { routerAgent } from '../src/ingress/router.ts';
 import type { Turn } from '../src/ingress/turn.ts';
 import type { ManifestView } from '../src/ingress/types.ts';
 import { loadRegistry } from '../src/loader.ts';
-import { REPLY_LANGUAGE_RULE } from '../src/prompt.ts';
 import { KernError } from '../src/types.ts';
-import type { Db, FnName, Json, JsonObject, ReadContext, Sender } from '../src/types.ts';
+import type { Db, FnName, JsonObject, ReadContext, Sender } from '../src/types.ts';
 import { CHILD, collectLog, freshDb, household, OWNER, PARTNER, REPO, seedRegistries } from './helpers.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
-import type { Items, Node } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const ALL = ['core', 'finance', 'career', 'estate', 'paperless'];
 const view = (...installed: string[]): ManifestView => manifestView({ packagesDir: PACKAGES, installed: new Set(installed) });
-const NODES = once(() => builtNodes('core', 'agent.orchestrator.main_route'));
-const paramsOf = (name: string): Node['parameters'] => nodeOf(NODES(), name).parameters;
 const values = coreValues('ingress_router');
 after(() => { values.check(); });
 const TURN: Turn = { v: 1, mode: 'router', update_id: 7, message_id: 3, run_at: '2026-06-11 10:00', lang: 'de', smalltalk: null, has_file: false, next: null, previous: null };
@@ -55,22 +51,14 @@ test('Verteiler wie der gebaute Agent: Modell, Runden, Gedächtnis, Kontext, Zie
   assert.deepEqual({
     models: [JSON.stringify([def.model.maxTokens, def.model.effort])], configKeys: [def.model.configKey], usageName: def.usageName,
     rounds: def.maxIterations, memory: [`agent.${def.memory!.name}_chat_memory`, def.memory!.turns], context: { agent_name: def.context.agentName, include_manifest: String(def.context.manifest) },
-  }, await values.recorded('Agent', () => {
-    const [agent, memory] = [paramsOf('Orchestrator agent').options!, paramsOf('Postgres Chat Memory')];
-    const models = NODES().filter((n) => n.type.endsWith('.lmChatAnthropic')).map((n) => JSON.stringify([n.parameters.options!.maxTokensToSample, n.parameters.options!.effort]));
-    const configKeys = [...JSON.stringify(NODES().filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]!);
-    return { models: [...new Set(models)], configKeys: [...new Set(configKeys)], usageName: /^=<<la-wf:(.+?)>>\n/.exec(agent.systemMessage!)![1]!,
-      rounds: agent.maxIterations as number, memory: [memory.tableName!, memory.contextWindowLength!], context: paramsOf('Load Agent Context').workflowInputs!.value as { agent_name: string; include_manifest: string } };
-  }));
+  }, await values.recorded('Agent'));
   assert.equal(def.emptyOk, undefined);
 
-  const shipped = once(() => NODES().filter((n) => n.type.endsWith('.toolWorkflow') && n.name.startsWith("Call 'agent.")));
-  assert.deepEqual(Object.fromEntries(def.tools.map((b) => ('agent' in b ? [b.agent, b.description] : []))), await values.recorded('Ziele', () => Object.fromEntries(shipped().map((n) => [/'agent\.(.+)'/.exec(n.name)![1]!, n.parameters.description]))));
-  assert.deepEqual(def.tools.map((b) => 'agent' in b && b.agent), await values.recorded('Reihenfolge der Ziele', () => shipped().map((n) => /'agent\.(.+)'/.exec(n.name)![1]!)));
+  assert.deepEqual(Object.fromEntries(def.tools.map((b) => ('agent' in b ? [b.agent, b.description] : []))), await values.recorded('Ziele'));
+  assert.deepEqual(def.tools.map((b) => 'agent' in b && b.agent), await values.recorded('Reihenfolge der Ziele'));
   for (const previous of [null, { agent: 'agent.finance_advisor', agents: ['callagentfinanceadvisor'], reply: 'Zwei "Wege"\nstehen offen.' }]) {
-    for (const [i, { agent }] of (def.tools as { agent: string }[]).entries()) {
-      const want = await values.recorded(`Auftrag an ${agent}${previous ? ' nach finance_advisor' : ''}`, () =>
-        evaluate(shipped()[i]!.parameters.workflowInputs!.value!.task!, { 'Agent input': { chat_message: 'Und jetzt?' }, 'Previous specialist': { prev: previous } }));
+    for (const { agent } of def.tools as { agent: string }[]) {
+      const want = await values.recorded(`Auftrag an ${agent}${previous ? ' nach finance_advisor' : ''}`);
       assert.equal(def.childTask!({ task: 'Und jetzt?', turn: { ...TURN, previous } } as unknown as ReadContext, agent), want, agent);
     }
   }
@@ -94,13 +82,6 @@ test('Unbrauchbare Antwort: nur die Signal-Zeile oder ein Aufruf als Text', () =
 });
 
 // ---- Merker -----------------------------------------------------------------------------------------------------------
-// Prompt des gebauten Agenten mit diesen Ausgaben der Knoten, ohne Grundtext und Sprachregel.
-function shippedFlags(items: Items): string {
-  const message = paramsOf('Orchestrator agent').options!.systemMessage!;
-  const [from, to] = [message.indexOf('{{'), message.lastIndexOf('}}')];
-  assert.equal(message.slice(to + 2), `\n\n${REPLY_LANGUAGE_RULE}`);
-  return (evaluate(`=${message.slice(from, to + 2)}`, { 'Load Agent Context': { system_prompt: '' }, ...items }) as string).trim();
-}
 
 test('Merker zeichengleich zum gebauten Prompt; fällt eine Quelle aus, steht dort none', async () => {
   const SENDER: Sender = { chat_id: '1', person_id: 'p', role: 'owner', is_owner: true, lang: 'de' };
@@ -113,9 +94,7 @@ test('Merker zeichengleich zum gebauten Prompt; fällt eine Quelle aus, steht do
     const db = { as: (r: string) => { assert.equal(r, 'host'); return { fn: (name: FnName, p: JsonObject) => { asked[name] = p; return get(name); }, one: () => get('update') }; } } as unknown as Db;
     return { text: await runtimeFlags({ runId: 'r', chatId: '1', task: 'Hallo', sender: { ...SENDER, role }, db, log, turn: { ...TURN, smalltalk: 'greeting' } } as unknown as ReadContext, view(...ALL)), rows };
   };
-  const shipped = (what: string, { pins = {}, who = { sender: {} }, step = {}, update = {}, role = 'owner' }: Sources) => values.recorded(what, () => shippedFlags({
-    'Interview pin': pins, 'Followup pin': { followup_agent: update.agent ?? null }, 'Onboarding pin': { onboarding_in_progress: who.onboarding_in_progress ?? null },
-    'Resolve sender': { ...who, sender: { ...(who.sender as JsonObject), role } }, 'Next step': { step } }));
+  const shipped = (what: string, { pins = {}, who = { sender: {} }, step = {}, update = {}, role = 'owner' }: Sources) => values.recorded(what);
   const full: Sources = {
     pins: { open_prompt_agent: 'agent.guide', interview_advisor: 'agent.career_advisor', paused_advisor: 'agent.estate_advisor' }, update: { agent: 'agent.finance' },
     who: { sender: { full_name: 'Erika Mustermann', persona: 'butler' }, user_style: 'emoji', daypart: 'evening', onboarding_in_progress: true },
@@ -124,9 +103,8 @@ test('Merker zeichengleich zum gebauten Prompt; fällt eine Quelle aus, steht do
   for (const s of [{}, full, { step: { kind: 'plan', label: 'Finanzplan', state: 'draft', offer: false } }, { step: { kind: 'plan', label: 'Konten', state: 'first' } }, { step: { kind: 'section' } },
     { step: { kind: 'wait', example: '' } }, { step: { kind: 'none', example: 'Wie geht es?' } }, { role: null }] satisfies Sources[]) assert.equal((await flags(s)).text, await shipped(`Merker ${JSON.stringify(s)}`, s), JSON.stringify(s));
 
-  const items = { 'Trigger normalize': { message: { chat: { id: 1 }, text: 'Hallo' } }, 'Resolve sender': { smalltalk: 'greeting', sender: { person_id: 'p', role: null } } };
   for (const [name, node] of [['core.fn_advisor_pins', 'Interview pin'], ['core.fn_get_next_step', 'Next step']] as const) {
-    assert.deepEqual(asked[name], await values.recorded(node, () => JSON.parse(evaluate(paramsOf(node).options!.queryReplacement!, items) as string) as JsonObject), name);
+    assert.deepEqual(asked[name], await values.recorded(node), name);
   }
 
   for (const [source, without] of [['core.fn_advisor_pins', { ...full, pins: {} }], ['agent.fn_ingress_context', { ...full, who: { sender: {} } }], ['core.fn_get_next_step', { ...full, step: {} }], ['update', { ...full, update: {} }]] as const) {
@@ -149,14 +127,7 @@ test('Merker aus der echten Datenbank: dieselben Werte wie die Abfragen des geba
     const got = await runtimeFlags({ runId: 'r', chatId: String(chat), sender, task: text, db: t.db, log, turn: { ...TURN, update_id, smalltalk } } as unknown as ReadContext, m);
     // Die Tageszeit hängt an der Uhr des Laufs.
     const timeless = (flags: string): string => flags.replace(/^(daypart: )\w+$/m, '$1…');
-    assert.equal(timeless(got), await values.recorded(`Datenbank ${chat} ${text}`, async () => {
-      const items: Record<string, JsonObject> = { 'Trigger normalize': { message: { chat: { id: chat }, from: { id: chat }, text } }, 'Followup pin': { followup_agent: update_id === 7 ? 'agent.guide' : null } };
-      for (const name of ['Resolve sender', 'Interview pin', 'Onboarding pin', 'Next step']) {
-        const { query, options } = paramsOf(name);
-        items[name] = (await t.admin.one<Record<string, Json>>(query!.replace(/^=/, ''), options?.queryReplacement ? [evaluate(options.queryReplacement, items)] : []))!;
-      }
-      return timeless(shippedFlags(items));
-    }), `${chat} ${text}`);
+    assert.equal(timeless(got), await values.recorded(`Datenbank ${chat} ${text}`), `${chat} ${text}`);
     texts.add(got);
   }
   assert.ok(texts.size >= 4 && [...texts].some((x) => x.includes('next_step: "')), [...texts].join('\n\n'));

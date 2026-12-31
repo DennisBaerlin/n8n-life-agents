@@ -156,8 +156,7 @@ kern_switches_keep() {
   done
 }
 # _kern_env_build — setzt KERN_ENV: der Inhalt von kern.env ohne das Ergebnis der Übernahme, nur mit den Namen von hier; rc 1 = etwas fehlt.
-#   N8N_ENCRYPTION_KEY braucht der Dienst nicht. KERN_CRONS, KERN_AGENTS und KERN_INGRESS dürfen nie hinein: Die Schleife in compose.yml
-#   überschriebe damit den Stand der Version.
+#   KERN_CRONS und KERN_INGRESS dürfen nie hinein: Die Schleife in compose.yml überschriebe damit den Stand der Version.
 _kern_env_build() {
   local missing='' core p n v
   KERN_ENV=''

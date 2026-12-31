@@ -6,7 +6,7 @@
 # mit altem GH_TOKEN in der Env nie ein Auth-Header), Repo nicht oeffentlich / kein Release / falsches Tag ohne Frage,
 # Abfragelimit, Netzfehler, abgebrochener Download, Unterschrift + SHA256 (Fake-Releases mit Test-Schluessel signiert; ohne
 # Bund Abbruch; der echte Projekt-Schluessel lehnt die Test-Unterschrift ab), Redirect (nur https bei https-Basis),
-# Aufraeumen alter Arbeitsverzeichnisse, drop_legacy_repo_token, Rueckweg auf nicht mehr ladbare Tags. Das Fake-Release
+# Aufraeumen alter Arbeitsverzeichnisse, Rueckweg auf nicht mehr ladbare Tags. Das Fake-Release
 # enthaelt einen Stub-provision.sh, der RELEASE_TAG + Args in eine Marker-Datei schreibt (= "Applier gestartet").
 # fetch_and_run_release selbst laeuft nicht: im Verbund endet es im master-Wechsel (master_swap_begin, Test tests/mock_runtime).
 # Den Ablauf davor bildet UPDATE_SH aus denselben Funktionen nach; Sperre, Downgrade-Sperre und die eigene Meldung bei
@@ -19,8 +19,6 @@ API="http://127.0.0.1:${PORT}"; SLUG="owner/repo"; TAG="v9.9.9"; BADSHA_TAG="v9.
 OLDTOK="tok-legacy-5f3a"
 W=/tmp/mock_github; REL="$W/releases"; MARK="$W/applied"
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 GUM_DISABLE=1 ROOT
-# hand-injected: das master-Abbild setzt LIFEAGENTS_RUNTIME=compose ohnehin; fest gesetzt, damit lib/runtime.sh (svc_logs_hint im Rueckweg-Hinweis) auch bei einem Aufruf von Hand den Verbund-Zweig nimmt
-export LIFEAGENTS_RUNTIME=compose
 fails=0
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
@@ -174,31 +172,18 @@ if [ ! -e "$old_d" ] && [ -d "$young_d" ] && [ -d "$new_d" ] && [ "$new_d" != "$
 else fail workdir_cleanup "alt=$([ -e "$old_d" ] && echo da) jung=$([ -d "$young_d" ] && echo da) neu=[$new_d]"; fi
 rm -rf "$old_d" "$young_d"; case "$new_d" in /tmp/n8n_release.*) rm -rf "$new_d" ;; esac
 
-# 14 drop_legacy_repo_token: entfernt GH_TOKEN (nur die Zeile), warnt einmal, zweiter Lauf still; fehlende Datei egal
-envf="$W/core.env"; printf 'INSTALL_PROFILE=release\nGH_TOKEN=%s\nHOUSEHOLD_TIMEZONE=Europe/Berlin\n' "$OLDTOK" > "$envf"
-# shellcheck disable=SC2016  # $ROOT/$1 expandieren erst im inneren bash -c
-out1="$(bash -c '. "$ROOT/provisioning/lib/common.sh"; drop_legacy_repo_token "$1" /nonexistent/install.env' _ "$envf" 2>&1)"
-# shellcheck disable=SC2016
-out2="$(bash -c '. "$ROOT/provisioning/lib/common.sh"; drop_legacy_repo_token "$1"' _ "$envf" 2>&1)"
-if ! grep -q '^GH_TOKEN=' "$envf" && grep -q '^INSTALL_PROFILE=release$' "$envf" && grep -q '^HOUSEHOLD_TIMEZONE=Europe/Berlin$' "$envf" \
-   && grep -q 'widerrufen' <<<"$out1" && [ -z "$out2" ] && ! grep -qF "$OLDTOK" <<<"$out1"; then
-  pass drop_legacy_token; else fail drop_legacy_token "out1=[$out1] out2=[$out2] file=[$(tr '\n' ' ' < "$envf")]"; fi
-
-# 15 Rueckweg: Tags vor RELEASE_HISTORY_START gibt es seit dem Repo-Neustart nirgends mehr oeffentlich -> der Handweg nennt
-#    keine Kommandos (sonst: Daten schon zurueck, Einspielen 404), `lifeagents rollback` bricht vor jeder Aenderung ab.
-#    Den Hinweis fuer ladbare Staende prueft tests/mock_runtime/cases.sh (RH).
+# 14 Rueckweg: Tags vor RELEASE_HISTORY_START gibt es seit dem Repo-Neustart nirgends mehr oeffentlich -> `lifeagents rollback`
+#    bricht vor jeder Aenderung ab.
 rb="$W/rb"; mkdir -p "$rb"; printf 'x' > "$rb/backup.gpg"
-# shellcheck disable=SC2016  # $ROOT/$RB_FN expandieren erst im inneren bash -c
-RB_SH='. "$ROOT/provisioning/lib/common.sh"; . "$ROOT/provisioning/lib/upgrade_guard.sh"; "$RB_FN"'
-# rb_run <fn> <from_release> → setzt OUT + RC.
+# shellcheck disable=SC2016  # $ROOT expandiert erst im inneren bash -c
+RB_SH='. "$ROOT/provisioning/lib/common.sh"; . "$ROOT/provisioning/lib/upgrade_guard.sh"; upgrade_rollback'
+# rb_run <from_release> → setzt OUT + RC.
 rb_run() {
-  printf 'FROM_RELEASE=%s\nBACKUP=%s\n' "$2" "$rb/backup.gpg" > "$rb/upgrade.pending"
-  OUT="$(env UPGRADE_STATE_DIR="$rb" RB_FN="$1" RELEASE_TAG=v9.9.9 bash -c "$RB_SH" 2>&1 < /dev/null)"; RC=$?
+  printf 'FROM_RELEASE=%s\nBACKUP=%s\n' "$1" "$rb/backup.gpg" > "$rb/upgrade.pending"
+  OUT="$(env UPGRADE_STATE_DIR="$rb" RELEASE_TAG=v9.9.9 bash -c "$RB_SH" 2>&1 < /dev/null)"; RC=$?
 }
 for old in v0.9.0 v0.13.1 v0.14.0 v0.33.0 v0.33.1 v0.34.0; do
-  rb_run upgrade_rollback_hint "$old"
-  if has 'KEIN RÜCKWEG' && ! has 'rollback'; then pass "rollback_hint_gone_$old"; else fail "rollback_hint_gone_$old" "$(show)"; fi
-  rb_run upgrade_rollback "$old"
+  rb_run "$old"
   if [ "$RC" != 0 ] && has 'kein Rückweg'; then pass "rollback_gone_$old"; else fail "rollback_gone_$old" "rc=$RC $(show)"; fi
 done
 

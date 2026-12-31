@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # release_webhook_cases.sh — Fall-Runner von scripts/dev/bot_menu_test.ps1, laeuft IM Container (bash/curl/jq/node).
 #
-# Prueft `lifeagents telegram release-webhook` (die Schnittstelle der Start-App beim Abbau, contract.rs
-# MasterCmd::ReleaseWebhook) gegen den Mock tests/mock_telegram/server.js: ueber die echte CLI-Vorlage, nicht ueber die
+# Prueft `lifeagents telegram release-webhook` (der Abbau ruft es, lib/stack_core.sh)
+# gegen den Mock tests/mock_telegram/server.js: ueber die echte CLI-Vorlage, nicht ueber die
 # Funktion. Vertrag: Exit 0 = Webhook geloest oder nichts zu loesen; != 0 = Telegram lehnt ab/nicht erreichbar;
 # Grund im Protokoll, der Bot-Schluessel nie in der Ausgabe.
 #

@@ -98,7 +98,7 @@ function Test-RouteVia {
 }
 
 # Router-Gedaechtnis: ein frueherer Spezialisten-Turn, Zeilenform wie im Betrieb (Mensch, Tool-Aufruf, Tool-Ergebnis, Signal).
-# Die Tabelle legt der n8n-Memory-Node erst beim ersten Router-Turn an; hier im selben Schema, weil die Eintrags-fns ohne sie still nichts tun.
+# Die Tabelle legt agent.fn_memory_append erst beim ersten Router-Turn an; hier im selben Schema, weil die Eintrags-fns ohne sie still nichts tun.
 # Schreibt in die Datenbank des Test-Verbunds (Invoke-TestN8nPsqlFile aus dev/test_n8n_state.ps1, vom Aufrufer geladen).
 function Set-TestRouterHistory {
     param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$SessionId, [Parameter(Mandatory)]$Turn)

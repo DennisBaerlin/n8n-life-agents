@@ -4,48 +4,38 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { composeCards, makeRenderer, textAccess } from '../src/card_text.ts';
 import type { CardName, HitlTexts, TextBundle } from '../src/card_text.ts';
 import { drawnEmoji } from '../src/card_picture.ts';
 import { FORMAT_KEYS } from '../src/types.ts';
 import type { ApprovalTier, CardKind, CardLine, CardSummary, CardValue, Json, JsonObject, Queryable, RenderedCard } from '../src/types.ts';
-import { builtNodes, coreValues, nodeOf, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const shipped = coreValues('card_text');
 after(() => { shipped.check(); });
-const script = once(() => new vm.Script(`(function ($) {${nodeOf(builtNodes('core', 'agent.tool_human_approval'), 'Compose messages').parameters.jsCode}\n})`));
 
 const LOCALES: Record<string, string> = { de: 'de-DE', en: 'en-GB', ko: 'ko-KR' };
 const EXTRA = { 'zz.hitl.title': 'Konto {name} anlegen', 'zz.hitl.ask': 'Schon da – abhaken?', 'zz.label.a': 'Betrag', 'zz.note.warn': '⚠️ Achtung: {amount} am {day}', 'zz.enum.kind.a_b': 'Wert AB', 'zz.tpl.x': '{a} von {b}, {fehlt}', 'zz.label.p': 'Rate {amount} ab {day}', 'zz.note.leer': '{fehlt}' };
-// Die Karten sind mit den Texten von damals gerechnet: Ein später geänderter Satz sagt nichts über den Aufbau der Karte.
-const USED = /^core\.(?:hitl|fmt)\.|^core\.label\.name$|^finance\.label\.designation$|^finance\.hitl\.(?:accept_depot_risk|btn_tick_off|btn_leave_open)$/;
-const catalog = async (lang: string): Promise<Record<string, string>> => ({ ...await shipped.recorded(`Texte ${lang}`, () => Object.fromEntries(['core', 'finance']
-  .flatMap((p) => Object.entries(JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', `${lang}.json`), 'utf8')) as Record<string, string>)).filter(([key]) => USED.test(key)))), ...EXTRA });
+const catalog = async (lang: string): Promise<Record<string, string>> => ({ ...await shipped.recorded<Record<string, string>>(`Texte ${lang}`), ...EXTRA });
 const catalogs = Object.fromEntries(await Promise.all(Object.keys(LOCALES).map(async (l) => [l, await catalog(l)] as const)));
 const bundle = (lang: string): TextBundle => ({ lang, locale: LOCALES[lang]!, t: catalogs[lang]! });
 const texts = (owner: string, member: string | null): HitlTexts => ({ owner: bundle(owner), member: member ? { ...bundle(member), name: 'Lena' } : null,
   languages: { de: 'Deutsch', en: 'English', ko: '한국어' }, today: '2026-12-02' });
 
-const shippedCards = (summary: CardSummary, t: HitlTexts, hint = false): Record<CardName, RenderedCard> => {
-  const nodes: Record<string, unknown> = { Start: { summary }, 'Render texts': { r: t }, 'Unchanged check': { r: { hint } } };
-  return JSON.parse(JSON.stringify(script().runInThisContext()((name: string) => ({ first: () => ({ json: nodes[name] }) })).json));
-};
 const emoji = drawnEmoji();
 const compose = (summary: CardSummary, t: HitlTexts, tier: ApprovalTier, unchangedHint = false): Record<CardName, RenderedCard | null> =>
   composeCards(summary, t, { tier, maxImages: 4, emoji, unchangedHint });
 
 // Rückgabe: die fünf Karten des Kerns.
 async function same(summary: CardSummary, t: HitlTexts, what: string, hint = false): Promise<Record<CardName, RenderedCard>> {
-  const want = once(() => shippedCards(summary, t, hint));
   const compared = shipped.group(what);
   const seen = {} as Record<CardName, RenderedCard>;
   for (const tier of ['owner_info', 'owner_approval', 'self', 'owner_only'] as const) {
     for (const [name, card] of Object.entries(compose(summary, t, tier, hint)) as [CardName, RenderedCard | null][]) {
       if (!card) continue;
       seen[name] = JSON.parse(JSON.stringify(card)) as RenderedCard;
-      await compared.same(seen[name], () => want()[name], `${what}: ${name} (${tier}) ${JSON.stringify(summary)}`);
+      await compared.same(seen[name]);
     }
   }
   compared.end();
@@ -199,23 +189,16 @@ test('Renderer: ein eingesetzter Wert wird nicht erneut nach Platzhaltern durchs
   assert.equal(r.money(5, 'EUR'), '5,00\u00a0€');
 });
 
-// Derselbe Renderer, den n8n in seine Zeitpläne baut, aus einem ausgelieferten Ablauf gezogen.
-interface ShippedRenderer { msg(x: unknown): string; lines(x: unknown): string; val(x: unknown): string }
-const uiRender = once(() => {
-  const code = builtNodes('core', 'agent.advisor.cron_review').map((n) => n.parameters.jsCode ?? '').find((c) => c.includes('function uiRender('))!;
-  return new vm.Script(`(${/function uiRender\(B, LANGS\) \{[^]*?\n\}/.exec(code)![0]})`).runInThisContext() as (b: unknown, l?: unknown) => ShippedRenderer;
-});
-
 test('msg und lines: Ausgabe wie der Renderer der ausgelieferten Zeitpläne, auch mit kaputten Strukturen', async () => {
   const parts: Json[] = [null, '', 0, false, 'Text', ['a', null, 'b'], [], { kind: 'money', value: 12.5, currency: 'EUR' }, { kind: 'date', value: '2026-12-24' }, { kind: 'date', value: 'bald' }, { kind: 'tpl', value: 'zz.tpl.x', params: { a: 1, b: { kind: 'number', value: 3 } } },
     { kind: 'key', value: 'core.label.name' }, { kind: 'enum', enum: 'zz.enum.kind', value: 'A-B' }, { kind: 'language', value: 'ko' }, { kind: 'list', value: [] }, { ohne: 'art' }];
   const rows: Json[] = [parts, ...parts.map((p) => [p]), ...parts.map((p): Json => [null, p, 'Ende']), [[null], ['', ''], 'Zeile', null, ['x', { kind: 'bool', value: true }]], [], null, 'kein Feld', 5, { kind: 'text', value: 'x' }];
   for (const lang of Object.keys(LOCALES)) {
-    const [mine, theirs] = [makeRenderer(bundle(lang), {}), once(() => uiRender()(bundle(lang)))];
+    const mine = makeRenderer(bundle(lang), {});
     const compared = shipped.group(`msg und lines ${lang}`);
     for (const row of rows) {
-      await compared.same(mine.msg(row), () => theirs().msg(row), `msg ${lang} ${JSON.stringify(row)}`);
-      await compared.same(mine.lines(row), () => theirs().lines(row), `lines ${lang} ${JSON.stringify(row)}`);
+      await compared.same(mine.msg(row));
+      await compared.same(mine.lines(row));
     }
     compared.end();
   }

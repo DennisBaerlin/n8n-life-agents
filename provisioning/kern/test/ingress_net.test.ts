@@ -15,11 +15,10 @@ import { makeServices } from '../src/services.ts';
 import { KernError } from '../src/types.ts';
 import type { AgentBinding, JsonObject, LoadedAgent, LoopEnd, ModelReply, ModelRequest, Registry, RunFrame, Sender, StepNote, TelegramOut } from '../src/types.ts';
 import { collectLog, FIXTURE_PACKAGES, freshDb, household, OWNER, REPO, text } from './helpers.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const VIEW = manifestView({ packagesDir: PACKAGES, installed: new Set(['core', 'finance', 'career', 'estate', 'paperless']) });
-const NODES = once(() => builtNodes('core', 'agent.orchestrator.main_route'));
 const values = coreValues('ingress_net');
 after(() => { values.check(); });
 const TURN: Turn = { v: 1, mode: 'router', update_id: 7, message_id: 3, run_at: '2026-06-11 10:00', lang: 'de', smalltalk: null, has_file: false, next: null, previous: null };
@@ -64,29 +63,17 @@ const endOf = ({ steps = [], text = '', kind = 'answer' }: Case): LoopEnd => ({ 
   return { id: `toolu_${i}`, tool: `Call_agent_${agent}`, input: {}, result, ok: result.ok !== false };
 }) });
 
-// Knoten „Handover check“ des gebauten Ablaufs. An der Runden-Grenze und nach einem Fehler gibt der Agenten-Knoten keine Schritte heraus.
-function shippedCheck({ steps = [], text = '', kind = 'answer', file }: Case): JsonObject {
-  const rows: Record<string, JsonObject> = {
-    'Orchestrator agent': kind === 'answer' ? { output: text, intermediateSteps: steps.map(([agent, r]) => ({ action: { tool: `Call_agent_${agent}_` }, observation: JSON.stringify([resultOf(r)]) })) } : { error: 'x' },
-    ...(kind === 'exhausted' ? { 'Agent error reply': { step_limit: true } } : {}), ...(file ? { 'Chat message normalization photo': {} } : {}),
-    ...Object.fromEntries(steps.map(([agent]) => [`Call 'agent.${agent}'`, {}])),
-  };
-  const $ = (node: string) => ({ isExecuted: node in rows, first: () => (node in rows ? { json: rows[node] } : assert.fail(`${node} lief nicht`)) });
-  return (new Function('$', nodeOf(NODES(), 'Handover check').parameters.jsCode!)($) as { json: JsonObject }[])[0]!.json;
-}
-
 test('Ziel, Satz und Auftrag wie im gebauten Ablauf', async () => {
   const task = 'Trag "Miete" ein\nund erinnere mich';
   const previous: Turn['previous'][] = [null, { agent: 'agent.estate_advisor', agents: ['callagentestateadvisor'], reply: 'Die Mappe\nist fertig.' }, { agent: 'agent.finance', agents: ['callagentfinance', 'callagentmonitor'], reply: 'Gebucht.' }];
   for (const c of CASES) {
     const run = netRun(endOf(c), c.file === true, VIEW);
     assert.deepEqual(run && [run.agent, run.sentence], c.want, c.name);
-    const check = await values.recorded(c.name, () => { const { net, file_net, agent, sentence } = shippedCheck(c); return { net, file_net, agent, sentence } as JsonObject; });
+    const check = await values.recorded(c.name);
     assert.deepEqual(run ? { net: true, file_net: run.sentence === null, agent: `agent.${run.agent}`, sentence: run.sentence ?? '' } : { net: false, file_net: false, agent: '', sentence: '' },
       check, `${c.name}: gebaut`);
     if (run) for (const prev of previous) for (const lang of ['de', 'ko'] as const) {
-      const want = await values.recorded(`${c.name}, davor ${prev?.agent ?? 'niemand'}, ${lang}`, () => evaluate(nodeOf(NODES(), 'Run handover').parameters.workflowInputs!.value!.task!,
-        { 'Handover check': shippedCheck(c), 'Agent input': { chat_message: task }, 'Previous specialist': { prev }, 'Resolve sender': { lang } }));
+      const want = await values.recorded(`${c.name}, davor ${prev?.agent ?? 'niemand'}, ${lang}`);
       assert.equal(netTask(run, { task, turn: { ...TURN, previous: prev }, sender: { lang } as Sender }), want, c.name);
     }
   }

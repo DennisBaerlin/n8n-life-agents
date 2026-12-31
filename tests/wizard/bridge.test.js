@@ -17,10 +17,10 @@ const NO_BOX = { REACH_UPNP_URL: 'http://127.0.0.1:9/', REACH_IPV4_ECHO: 'http:/
 const run = (args, input = '', env = {}) => JSON.parse(execFileSync('bash', [BRIDGE, ...args], { input, env: Object.assign({}, process.env, NO_BOX, env) }).toString().trim());
 const sh = (script) => execFileSync('bash', ['-c', script], { env: Object.assign({}, process.env, { P: path.join(REPO, 'provisioning') }) }).toString().trim();
 
-test('Fragen-Auszug = Host-Fragen der CLI (ohne n8n-Anmeldung und Proxy-Ort) + alle gebündelten Pakete', () => {
+test('Fragen-Auszug = Host-Fragen der CLI (ohne Weg und Proxy-Ort) + alle gebündelten Pakete', () => {
   const q = run(['questions']);
   const cli = sh('. "$P/lib/common.sh"; . "$P/lib/release_inputs.sh"; printf %s "$_INSTALL_ENV_KEYS"').split(' ');
-  assert.deepEqual(q.host.map((h) => h.key), cli.filter((k) => !['REACH_MODE', 'N8N_OWNER_EMAIL', 'N8N_OWNER_PASSWORD', 'TRUSTED_PROXIES'].includes(k)));
+  assert.deepEqual(q.host.map((h) => h.key), cli.filter((k) => !['REACH_MODE', 'TRUSTED_PROXIES'].includes(k)));
   const req = sh('. "$P/lib/common.sh"; . "$P/lib/release_inputs.sh"; printf %s "$_REQUIRED_HOST_KEYS"').split(' ');
   for (const h of q.host) assert.equal(h.required, req.includes(h.key), h.key);
   const pk = fs.readdirSync(path.join(REPO, 'packages')).filter((p) => p !== 'core' && fs.existsSync(path.join(REPO, 'packages', p, 'manifest.json')));

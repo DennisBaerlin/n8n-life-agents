@@ -10,7 +10,7 @@ import type { CallContext, DbRole, FileReply, JsonObject } from '../src/types.ts
 import { OWNER } from './helpers.ts';
 import { namedValues } from './shipped_names.ts';
 import type { NamedValues } from './shipped_names.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, shippedTool, toolBench } from './tool_bench.ts';
+import { coreValues, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -26,30 +26,17 @@ const withFile = (reply: FileReply | Error, more: Partial<CallContext> = {}): Pr
   b.context(OWNER, { files: { fetch: async () => { if (reply instanceof Error) throw reply; return reply; } }, ...more });
 const csv = (text: string): FileReply => ({ ok: true, bytes: Buffer.from(text), mime: 'text/csv' });
 
-// Datei-Baustein und Tabellen-Leser hintereinander wie im gebauten Ablauf.
-const codeOf = (pkg: string, workflow: string, node: string) => {
-  const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (this: unknown, ...args: unknown[]) => Promise<{ json: JsonObject }[]>;
-  return new AsyncFunction('$', 'items', nodeOf(builtNodes(pkg, workflow), node).parameters.jsCode!);
-};
 // Zwanzigtausend Zeilen gehören nicht in die Datei der Sollwerte; die Prüfsumme vergleicht sie genauso streng.
 const brief = (r: JsonObject): JsonObject => {
   const rows = JSON.stringify(r.rows ?? null);
   return rows.length > 2000 ? { ...r, rows: `sha256 ${createHash('sha256').update(rows).digest('hex')}` } : r;
 };
 async function shipped(what: string, bytes: Buffer, ext: string, mime: string | null): Promise<JsonObject> {
-  const run = async (code: ReturnType<typeof codeOf>, before: JsonObject, item: JsonObject = {}) =>
-    (await code.call({ helpers: { getBinaryDataBuffer: async () => bytes } }, () => ({ first: () => ({ json: before }) }), [item]))[0]!.json;
-  const file = await files.recorded(what, async (): Promise<JsonObject> => {
-    const { ok, error, sheet } = await run(codeOf('core', 'tool_fetch_telegram_file', 'To base64'), { accept: 'table' }, { json: {}, binary: { data: { mimeType: mime ?? 'application/octet-stream', fileName: `file_1${ext}`, fileExtension: ext.slice(1) } } });
-    return { ok: ok!, error: error ?? null, sheet: Boolean(sheet) };
-  });
+  const file = await files.recorded(what);
   // Hier kommen nur kaputte Mappen an.
   if (file.sheet) return { ok: false, error: NO_EXCEL };
   if (!file.ok) return { ok: false, error: file.error };
-  return await b.recorded(`Tabelle ${what}`, async () => {
-    const table = await run(codeOf('finance', 'tool_import_recurring_suggestions', 'Read table'), file);
-    return brief(plain(table.ok ? { ok: true, rows: table.rows } : { ok: false, code: table.code, error: table.error }));
-  });
+  return await b.recorded(`Tabelle ${what}`);
 }
 
 test('CSV: Trenner, Anführungszeichen und Zeilenenden wie im gebauten Leser, samt seinen Absagen', async () => {
@@ -68,7 +55,7 @@ test('CSV: Trenner, Anführungszeichen und Zeilenenden wie im gebauten Leser, sa
 });
 
 test('Datei-Art: jede Endung mit jedem Inhalt wie im gebauten Baustein', async () => {
-  assert.equal(await files.recorded('Excel nicht lesbar', () => new RegExp(`'(${NO_EXCEL})'`).exec(nodeOf(builtNodes('core', 'tool_fetch_telegram_file'), 'Collect rows').parameters.jsCode!)?.[1]), NO_EXCEL, 'der Satz ist kein neuer');
+  assert.equal(await files.recorded('Excel nicht lesbar'), NO_EXCEL, 'der Satz ist kein neuer');
   const ole = (word: string) => Buffer.concat([Buffer.from([0xD0, 0xCF, 0x11, 0xE0]), Buffer.alloc(8), Buffer.from(word, 'utf16le')]);
   const png = Buffer.from('iVBORw0KGgo=', 'base64');
   const contents: Record<string, Buffer> = { table: Buffer.from('Datum;Betrag\n01.10.2026;5\n'), nul: Buffer.from('a;b\n1;\0\n'), text: Buffer.from('Hallo, ein Satz.\nNoch einer ohne.\n'), book: Buffer.from('PK\x03\x04...xl/workbook.xml'),
@@ -102,8 +89,7 @@ const account = async (name: string): Promise<void> => {
   assert.equal(r.ok, true, JSON.stringify(r));
 };
 // Rückgabe des Knotens node im gebauten Ablauf zur Antwort r der Datenbank.
-const answer = (workflow: string, node: string, r: JsonObject): Promise<JsonObject> => v.recorded(`${workflow}: ${node}`, () => plain(Object.fromEntries(nodeOf(builtNodes('finance', workflow), node).parameters.assignments!.assignments
-  .map((a) => [a.name, a.name === 'ok' && !a.value.startsWith('=') ? a.value === 'true' : evaluate(a.value, { 'Stage suggestions': { r } }, { $json: { r } })]))));
+const answer = (workflow: string, node: string, r: JsonObject): Promise<JsonObject> => v.recorded(`${workflow}: ${node}`);
 
 test('get_bank_export_facts: liest nur mit dem Lese-Zugang und nennt Bank und Konto, nie eine Zeile', async () => {
   const roles: DbRole[] = [];
@@ -125,7 +111,7 @@ test('get_bank_export_facts: liest nur mit dem Lese-Zugang und nennt Bank und Ko
 
 test('import_recurring_suggestions: schlägt ohne Karte vor; eine Absage trägt Zeile und Kandidaten; keine Zeile der Datei im Protokoll', async () => {
   const tool = b.tool('import_recurring_suggestions');
-  assert.deepEqual(toolSchema('tool_import_recurring_suggestions', tool, { use: tool.key }, false), await b.recorded('import_recurring_suggestions, wie das Modell es sieht', () => shippedTool(nodeOf(builtNodes('finance', 'agent.finance'), 'tool_import_recurring_suggestions'))));
+  assert.deepEqual(toolSchema('tool_import_recurring_suggestions', tool, { use: tool.key }, false), await b.recorded('import_recurring_suggestions, wie das Modell es sieht'));
   const suggest = async (reply: FileReply, input: JsonObject = {}, node = 'Return') => {
     const ctx = await withFile(reply);
     const got = plain(await b.result('import_recurring_suggestions', { file_id: 'f1', ...input }, ctx));

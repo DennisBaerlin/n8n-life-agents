@@ -6,8 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { KernUnderTest } from '../src/main.ts';
 import { KernError } from '../src/types.ts';
-import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
-import { CHILD, OWNER, PARTNER, STRANGER, breakWrite, call, freshDb, household, kern, lastCard, mocks, tap, text, until, waitingAlarms } from './helpers.ts';
+import type { Db, JsonObject, Queryable } from '../src/types.ts';
+import { CHILD, OWNER, PARTNER, STRANGER, begin, breakWrite, call, freshDb, household, kern, lastCard, mocks, tap, text, until, waitingAlarms } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 
@@ -41,12 +41,7 @@ async function withKern(work: (k: KernUnderTest) => Promise<void>, over: Db = db
   const k = await kern({ db: over, mocks: m });
   try { await work(k); } finally { await k.stop({ waitMs: 5_000 }); }
 }
-async function ask(k: KernUnderTest, chat: number, task: string, agent = 'demo_agent'): Promise<string> {
-  const run_id = randomUUID();
-  const r = await call(k, 'POST', '/runs', { run_id, agent, task, chat_id: String(chat), deliver: 'telegram' });
-  assert.deepEqual([r.status, r.body], [202, { ok: true, run_id }]);
-  return run_id;
-}
+const ask = (k: KernUnderTest, chat: number, task: string, agent = 'demo_agent'): Promise<string> => begin(k, admin, { agent, task, chat });
 const rows = async (title: string): Promise<number> => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM career.job_matches WHERE title = $1', [title]))!.n;
 const cardFor = (chat: number, title: string) => until(() => { const c = lastCard(m.tgCalls(), chat); return c?.text.includes(title) ? c : null; }, `Karte zu ${title}`);
 const sent = (chat: number, needle: string): number => m.tgCalls('sendMessage').filter((c) => String(c.body.chat_id) === String(chat) && String(c.body.text).includes(needle)).length;
@@ -55,11 +50,11 @@ const steps = (runId: string, kind: string) => admin.many<{ ok: boolean | null; 
   'SELECT ok, code, content FROM agent.run_steps WHERE run_id = $1 AND kind = $2 ORDER BY seq', [runId, kind]);
 const state = async (runId: string): Promise<string> => (await admin.one<{ state: string }>('SELECT state FROM agent.runs WHERE run_id = $1', [runId]))!.state;
 const finished = (runId: string) => until(async () => { const s = await state(runId); return s !== 'running' && s !== 'waiting' ? s : null; }, `Lauf ${runId} endet`);
-// Endet ohne Karte: Ausgabe wie sie der Aufrufer sieht, dazu der Code einer Ablehnung.
-async function answered(k: KernUnderTest, runId: string): Promise<{ output: Json; refused: string | null }> {
+// Endet ohne Karte: gespeicherte Ausgabe, dazu der Code einer Ablehnung.
+async function answered(runId: string): Promise<{ output: string | null; refused: string | null }> {
   assert.equal(await finished(runId), 'done');
-  const { body } = await call(k, 'GET', `/runs/${runId}`);
-  return { output: (body.run as JsonObject).output ?? null, refused: (await steps(runId, 'error'))[0]?.code ?? null };
+  const { output } = (await admin.one<{ output: string | null }>('SELECT output FROM agent.runs WHERE run_id = $1', [runId]))!;
+  return { output, refused: (await steps(runId, 'error'))[0]?.code ?? null };
 }
 const toolResult = async (runId: string): Promise<JsonObject> => (await steps(runId, 'tool'))[0]?.content?.result ?? {};
 const pendingState = async (chat: number) => (await admin.one<{ s: string | null }>('SELECT agent.fn_get_hitl_pending_state($1) AS s', [chat]))!.s;
@@ -83,8 +78,6 @@ test('E1 Owner bestätigt: eine Zeile, ein Schreibvorgang, Antwort im Chat', () 
   assert.deepEqual((await steps(runId, 'write_finished')).map((s) => s.ok), [true]);
   assert.equal((await toolResult(runId)).ok, true);
   await until(() => sent(OWNER, 'Antwort zu Bestätigt.') === 1, 'Antwort im Chat');
-  const shown = await call(k, 'GET', `/runs/${runId}`);
-  assert.equal((shown.body.run as JsonObject).state, 'done');
   await unlocked(OWNER);
 }));
 
@@ -254,14 +247,11 @@ test('E9 verlorener Weckruf: der Minuten-Lauf macht weiter', () => withKern(asyn
   assert.equal(await rows('Weckruf'), 1);
 }));
 
-test('Weckruf an die Adresse der Karte: weckt die Kette über zwei Ebenen, ohne Minuten-Lauf', () => withKern(async (k) => {
+test('Weckruf mit der Kennung der Karte: weckt die Kette über zwei Ebenen, ohne Minuten-Lauf', () => withKern(async (k) => {
   const runId = await ask(k, OWNER, say('Weckadresse'), 'demo_router');
   const card = await cardFor(OWNER, 'Weckadresse');
-  const { resume_url: url } = (await admin.one<{ resume_url: string }>('SELECT resume_url FROM agent.hitl_cards WHERE token = $1', [card.token]))!;
-  assert.ok(url.startsWith(k.url), url);
   await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${card.token}:a`, chat_id: String(OWNER), chat_type: 'private' });
-  // Wie n8n: nur die Adresse, ohne Geheimnis.
-  assert.equal((await fetch(url, { method: 'POST' })).status, 202);
+  await k.parking.wake({ token: card.token });
   assert.equal(await finished(runId), 'done');
   assert.equal(await rows('Weckadresse'), 1);
   await unlocked(OWNER);
@@ -348,7 +338,7 @@ test('E12 Datenbank bleibt weg: keine Aussage ans Modell, Meldung über den Minu
 
 test('E14 fremder Dienst nur für Erwachsene: läuft beim Kind nicht', () => withKern(async (k) => {
   const adult = await ask(k, OWNER, 'Schlag nach: Erle', 'demo_router');
-  assert.equal((await answered(k, adult)).output, 'Antwort zum Nachschlagen.');
+  assert.equal((await answered(adult)).output, 'Antwort zum Nachschlagen.');
   assert.equal((await toolResult(adult)).entry, 'demo entry for Erle');
   const child = await ask(k, CHILD, 'Schlag nach: Erle', 'demo_router');
   assert.equal(await finished(child), 'done');
@@ -359,25 +349,23 @@ test('E14 fremder Dienst nur für Erwachsene: läuft beim Kind nicht', () => wit
 test('E15 Kind und ein Agent für Erwachsene: direkt und über den Verteiler gesperrt, ohne Modell-Aufruf', () => withKern(async (k) => {
   const before = m.modelCalls().length;
   const direct = await ask(k, CHILD, say('Kinderweg'));
-  assert.deepEqual(await answered(k, direct), { refused: 'household_only', output: text('core.dispatch.household_only') });
+  assert.deepEqual(await answered(direct), { refused: 'household_only', output: text('core.dispatch.household_only') });
   assert.equal(m.modelCalls().length, before);
   const routed = await ask(k, CHILD, say('Kinderweg'), 'demo_router');
-  assert.equal((await answered(k, routed)).output, 'Antwort zum Kinderweg.');
+  assert.equal((await answered(routed)).output, 'Antwort zum Kinderweg.');
   assert.equal((await toolResult(routed)).error, 'household_only');
   const offered = m.modelCalls().slice(before).map((c) => c.offered as string[]);
   assert.ok(offered.length > 0 && offered.every((names) => names.includes('Call_agent_demo_agent') && !names.includes('tool_note_info')), JSON.stringify(offered));
   assert.equal(await rows('Kinderweg'), 0);
 }));
 
-test('E16 ohne oder mit falschem Geheimnis: 401 und kein Lauf', () => withKern(async (k) => {
+test('E16 die früheren Wege über HTTP antworten 404 und beginnen keinen Lauf', () => withKern(async (k) => {
   const runs = async () => (await admin.one<{ n: number }>('SELECT count(*)::int AS n FROM agent.runs'))!.n;
   const before = await runs();
   const body = { run_id: randomUUID(), agent: 'demo_agent', task: say('Bestätigt'), chat_id: String(OWNER) };
-  for (const headers of [{}, { 'x-kern-secret': 'falsch' }] as Record<string, string>[]) {
-    assert.deepEqual(await call(k, 'POST', '/runs', body, headers), { status: 401, body: {} });
-    assert.equal((await call(k, 'GET', '/runs/00000000-0000-4000-8000-000000000000', undefined, headers)).status, 401);
-    assert.equal((await call(k, 'POST', '/telegram/callback', { data: 'hitl:x:a' }, headers)).status, 401);
+  for (const [method, path, sent] of [['POST', '/runs', body], ['GET', `/runs/${body.run_id}`], ['POST', `/runs/${body.run_id}/collect`], ['POST', '/services', body], ['POST', `/hitl/wake?run=${body.run_id}`], ['POST', '/telegram/callback', { data: 'hitl:x:a' }]] as const) {
+    assert.deepEqual(await call(k, method, path, sent), { status: 404, body: { ok: false, error: 'not_found' } }, path);
   }
   assert.equal(await runs(), before);
-  assert.equal((await call(k, 'GET', '/health', undefined, {})).status, 200);
+  assert.equal((await call(k, 'GET', '/health')).status, 200);
 }));

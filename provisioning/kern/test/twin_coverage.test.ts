@@ -1,5 +1,5 @@
 // Was die Fall-Dateien (tests/agent) je Paket prüfen: Werkzeuge, Karten-Ausgänge, Zeitpläne, Knöpfe. Was der Kern davon hat, zählt
-// coverage.test.ts. Ein Bericht; rot nur für ein Paket mit "runtime": "kern" im Manifest.
+// coverage.test.ts. Ein Bericht, bei einer Lücke rot.
 // Gezählt ist, was ein Fall verlangt, nicht was im Lauf geschah: Lehnt ein Werkzeug vor der Karte ab, zählt sein Fall trotzdem als Nein.
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -16,7 +16,6 @@ import { REPO } from './helpers.ts';
 
 interface Manifest {
   name: string;
-  runtime?: string;
   provides?: { agents?: (string | { name: string })[]; tools?: string[]; crons?: string[] };
   approval_matrix?: Record<string, { tier: ApprovalTier } | string>;
   callback_handlers?: Record<string, unknown>;
@@ -26,7 +25,7 @@ interface OwnTest { item: string; file: string; title: string }
 interface Sources {
   cases: Pick<LoadedCase, 'agent' | 'spec'>[]; scenarios: Scenario[];
   e2e: Pick<LoadedE2eCase, 'agent' | 'spec'>[]; e2eScenarios: Scenario[];
-  crons: FileCase[]; ingress: FileCase[];
+  ingress: FileCase[];
   ownTests: OwnTest[];
 }
 
@@ -73,21 +72,13 @@ const callbacks = (v: unknown): string[] => (typeof v !== 'object' || v === null
 function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src: Sources): Set<string> {
   const seen = new Set<string>();
   const tiers = new Map(manifests.flatMap((m) => [...tiersOf(m)]));
-  const home = (agent: string): Manifest | undefined => manifests.find((m) => m.provides?.agents?.some((a) => (typeof a === 'string' ? a : a.name) === agent));
 
-  // Ein geladener Agent nennt das Werkzeug hinter dem Namen beim Modell (tool_set_household_facts ist core:set_context_facts). Sonst gilt der
-  // Name selbst: erst das eigene Paket, dann der Core, dann ein fremder Dienst.
-  const toolKey = (agent: string, called: string): string | undefined => {
-    const loaded = registry.agents.get(agent);
-    if (loaded) return loaded.tools.flatMap((t) => ('tool' in t && (t.binding.as ?? `tool_${t.tool.name}`) === called ? [t.tool.key] : []))[0];
-    const name = called.replace(/^tool_/, '');
-    const owner = [home(agent), manifests.find((m) => m.name === 'core'), ...manifests].find((m) => m?.provides?.tools?.includes(name));
-    return owner && `${owner.name}:${name}`;
-  };
+  // Der Agent nennt das Werkzeug hinter dem Namen beim Modell (tool_set_household_facts ist core:set_context_facts). Ein Fall ohne
+  // geladenen Agenten läuft nicht und belegt nichts.
+  const toolKey = (agent: string, called: string): string | undefined =>
+    registry.agents.get(agent)?.tools.flatMap((t) => ('tool' in t && (t.binding.as ?? `tool_${t.tool.name}`) === called ? [t.tool.key] : []))[0];
   const count = (agent: string, spec: Pick<AgentCase, 'quarantined' | 'chat_id'>, called: string, outcome: CaseOutcome | null): void => {
-    // Ein Fall ohne geladenen Agenten läuft im Kern nicht und belegt für ein umgezogenes Paket nichts.
-    if (spec.quarantined || (home(agent)?.runtime === 'kern' && !registry.agents.has(agent))) return;
-    const tool = toolKey(agent, called);
+    const tool = spec.quarantined ? undefined : toolKey(agent, called);
     if (!tool) return;
     seen.add(tool);
     const tier = tiers.get(tool);
@@ -102,16 +93,10 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
   const played = (spec: E2eCase): Scenario | undefined => pickScenario({ ...spec, task: spec.adjust?.text ?? spec.task }, src.e2eScenarios);
   for (const { agent, spec } of src.cases) if (spec.expected_tool && pickScenario(spec, src.scenarios)) count(agent, spec, spec.expected_tool, 'declined');
   for (const { agent, spec } of src.e2e) for (const call of played(spec)?.calls ?? []) count(agent, spec, call.tool, spec.is_negative ? null : spec.outcome ?? (call.refused ? null : 'approved'));
-  // Die Text-Fälle der Zeitpläne prüfen Sätze und Knöpfe, nicht den ganzen Zeitplan: Für ein umgezogenes Paket zählt der eigene Test.
-  const inKern = (pkg: string): boolean => manifests.find((m) => m.name === pkg)?.runtime === 'kern';
+  // Zeitpläne nur hier: Ihre Text-Fälle (cron_text_cases) prüfen Sätze und Knöpfe, nicht den ganzen Zeitplan.
   for (const { item, file, title } of src.ownTests) {
     assert.ok(readFileSync(join(import.meta.dirname, file), 'utf8').includes(`\ntest('${title}', `), `${item}: ${file} hat keinen Test „${title}“`);
     seen.add(item);
-  }
-  // Fälle mit harness statt workflow prüfen einen Baustein, nicht den Zeitplan.
-  for (const { pkg, spec } of src.crons) {
-    const name = /\.cron_(\w+)$/.exec(String(spec.workflow ?? ''))?.[1];
-    if (name && !spec.quarantined && !inKern(pkg)) seen.add(`${pkg}.${name}`);
   }
   for (const { spec } of src.ingress) {
     // Der Tipp eines Fremden erreicht den Handler nicht.
@@ -125,7 +110,7 @@ function covered(manifests: Manifest[], registry: Pick<Registry, 'agents'>, src:
 }
 
 const gaps = (m: Manifest, seen: ReadonlySet<string>): string[] => Object.values(wanted(m)).flat().filter((item) => !seen.has(item));
-const problems = (manifests: Manifest[], seen: ReadonlySet<string>): string[] => manifests.filter((m) => m.runtime === 'kern').flatMap((m) => gaps(m, seen));
+const problems = (manifests: Manifest[], seen: ReadonlySet<string>): string[] => manifests.flatMap((m) => gaps(m, seen));
 
 function report(m: Manifest, seen: ReadonlySet<string>): string[] {
   const want = wanted(m);
@@ -166,7 +151,7 @@ const OWN_TESTS: OwnTest[] = [
 ];
 
 // ---- Repo ---------------------------------------------------------------------------------------------------------
-test('Repo: Bericht je Paket, ohne Lücke bei jedem Paket mit runtime kern', async (t) => {
+test('Repo: Bericht je Paket, ohne Lücke', async (t) => {
   const packagesDir = join(REPO, 'packages');
   const casesDir = join(REPO, 'tests', 'agent');
   const manifests = readdirSync(packagesDir).map((name) => join(packagesDir, name, 'manifest.json')).filter((f) => existsSync(f)).flatMap((f) => readList<Manifest>(f));
@@ -175,7 +160,7 @@ test('Repo: Bericht je Paket, ohne Lücke bei jedem Paket mit runtime kern', asy
   const src: Sources = {
     cases: loadCases(), scenarios: loadScenarios(), e2e: loadE2eCases(), e2eScenarios: loadE2eScenarios(),
     ownTests: OWN_TESTS,
-    crons: files(/^cron_text_cases(_\w+)?\.json$/), ingress: files(/^real_ingress_cases(_\w+)?\.json$/),
+    ingress: files(/^real_ingress_cases(_\w+)?\.json$/),
   };
   for (const [name, list] of Object.entries(src)) assert.ok(list.length > 0, `${name}: nichts gelesen`);
   const seen = covered(manifests, await loadRegistry({ packagesDir, log: () => {} }), src);
@@ -189,7 +174,7 @@ const CORE: Manifest = {
   name: 'core', provides: { tools: ['facts'] }, approval_matrix: { _comment: 'x', 'agent.tool_facts': { tier: 'self' } }, callback_handlers: { _comment: 'x', hitl: {}, llm: {} },
 };
 const DEMO: Manifest = {
-  name: 'demo', runtime: 'kern', provides: { agents: [{ name: 'a1' }, 'a2'], tools: ['look', 'add', 'change'], crons: ['cron_daily'] },
+  name: 'demo', provides: { agents: [{ name: 'a1' }, 'a2'], tools: ['look', 'add', 'change'], crons: ['cron_daily'] },
   approval_matrix: { 'agent.demo.tool_add': { tier: 'owner_info' }, 'agent.demo.tool_change': { tier: 'owner_approval' } }, callback_handlers: { dm: {} },
 };
 const tool = (key: string, as?: string) => ({ binding: { use: key, as }, tool: { key, name: key.split(':')[1] } });
@@ -200,12 +185,11 @@ const MEMBER = 880055200;
 const routed = (expected_tool: string, more: Partial<AgentCase> = {}, agent = 'a1') => ({ agent, spec: { id: 'c', task: 'Hallo', expected_tool, ...more } });
 const written = (task: string, more: Partial<E2eCase> = {}) => ({ agent: 'a1', spec: { id: 'e', task, chat_id: 'test_e2e_e', verify_sql: 'SELECT 1', expect: 1, ...more } });
 const calling = (match: string, ...tools: string[]): Scenario => ({ match, calls: tools.map((name) => ({ tool: name })) });
-const N8N: Manifest = { ...DEMO, runtime: undefined };
-const see = (src: Partial<Sources>, demo = DEMO): Set<string> => covered([CORE, demo], REGISTRY, { cases: [], scenarios: [{ match: 'hallo' }], e2e: [], e2eScenarios: [], crons: [], ingress: [], ownTests: [], ...src });
+const see = (src: Partial<Sources>): Set<string> => covered([CORE, DEMO], REGISTRY, { cases: [], scenarios: [{ match: 'hallo' }], e2e: [], e2eScenarios: [], ingress: [], ownTests: [], ...src });
 
 test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
   const change = (stage: string, outcome: string): string => `demo:change ${stage} ${outcome}`;
-  const rows: [string, Partial<Sources>, string[], Manifest?][] = [
+  const rows: [string, Partial<Sources>, string[]][] = [
     ['Lese-Werkzeug', { cases: [routed('tool_look')] }, ['demo:look']],
     ['Ablehnung', { cases: [routed('tool_add')] }, ['demo:add', 'demo:add declined']],
     ['zweistufig, der Owner fragt', { cases: [routed('tool_change', { chat_id: CASE_OWNER })] }, ['demo:change', change('owner', 'declined')]],
@@ -217,37 +201,29 @@ test('Gegenprobe: jede Quelle zählt genau das, was ihr Fall prüft', () => {
     ['Anpassen: es zählt die zweite Karte', { e2e: [written('Los', { adjust: { text: 'Lieber morgen', changes: [] } })], e2eScenarios: [calling('los', 'tool_look'), calling('lieber', 'tool_add')] }, ['demo:add', 'demo:add approved']],
     ['ohne Szenario', { cases: [routed('tool_look')], scenarios: [], e2e: [written('Los')] }, []],
     ['in Quarantäne', { cases: [routed('tool_look', { quarantined: true })] }, []],
-    ['Zeitplan in Quarantäne', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily', quarantined: true } }] }, [], N8N],
     ['Knopf in Quarantäne', { ingress: [{ pkg: 'core', spec: { callback_data: 'dm:1', quarantined: true } }] }, []],
-    ['Agent eines umgezogenen Pakets nicht geladen', { cases: [routed('tool_look', {}, 'a2')] }, []],
+    ['Agent nicht geladen', { cases: [routed('tool_look', {}, 'a2')] }, []],
     ['Schreib-Fall, der nichts schreiben darf', { e2e: [written('Los', { is_negative: true })], e2eScenarios: [calling('los', 'tool_add')] }, ['demo:add']],
     ['Schreib-Fall, Karte läuft ab', { e2e: [written('Los', { outcome: 'expired' })], e2eScenarios: [{ match: 'los', calls: [{ tool: 'tool_add', refused: true }] }] }, ['demo:add', 'demo:add expired']],
     ['Schreib-Fall, ohne Karte abgelehnt', { e2e: [written('Los')], e2eScenarios: [{ match: 'los', calls: [{ tool: 'tool_look' }, { tool: 'tool_add', refused: true }] }] }, ['demo:look', 'demo:add']],
     // Beide Szenarien passen; die Attrappe nimmt das längere, auch wenn das kürzere vorn steht.
     ['zwei passende Szenarien', { e2e: [written('Bitte lege die Probe an')], e2eScenarios: [calling('lege', 'tool_look'), calling('Lege die Probe', 'tool_add')] }, ['demo:add', 'demo:add approved']],
-    ['Zeitplan', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily' } }, { pkg: 'demo', spec: { harness: 'card-test' } }] }, ['demo.daily'], N8N],
-    ['Zeitplan eines umgezogenen Pakets als Text-Fall', { crons: [{ pkg: 'demo', spec: { workflow: 'agent.demo.cron_daily' } }] }, []],
-    ['Zeitplan mit eigenem Test', { ownTests: [{ item: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke ist nur bei runtime kern rot' }] }, ['demo.daily']],
+    ['Zeitplan mit eigenem Test', { ownTests: [{ item: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: jede Lücke ist rot' }] }, ['demo.daily']],
     ['Knöpfe', { ingress: [{ pkg: 'core', spec: { before: [{ callback_data: 'dm:1' }] } }, { pkg: 'core', spec: { gate_decision: 'approve' } }, { pkg: 'core', spec: { kind: 'llm_pause' } }] }, ['dm', 'hitl', 'llm']],
     ['Knopf eines Fremden', { ingress: [{ pkg: 'core', spec: { callback_data: 'dm:1', expect_node: 'Discard non-owner callback' } }] }, []],
   ];
-  for (const [name, src, expected, demo] of rows) assert.deepEqual([...see(src, demo)].sort(), expected.toSorted(), name);
-  // Noch nicht umgezogen: Der Fall zählt auch ohne geladenen Agenten, mit dem Namen aus dem Manifest.
-  assert.deepEqual([...see({ cases: [routed('tool_look', {}, 'a2')] }, N8N)], ['demo:look']);
+  for (const [name, src, expected] of rows) assert.deepEqual([...see(src)].sort(), expected.toSorted(), name);
 });
 
 test('Gegenprobe: ein eigener Test mit falschem Titel ist rot', () => {
   assert.throws(() => see({ ownTests: [{ item: 'demo.daily', file: 'twin_coverage.test.ts', title: 'Gegenprobe: eine Lücke' }] }), /demo\.daily/);
 });
 
-test('Gegenprobe: eine Lücke ist nur bei runtime kern rot', () => {
-  const all = new Set([...Object.values(wanted(DEMO)).flat()]);
+test('Gegenprobe: jede Lücke ist rot', () => {
+  const all = new Set(Object.values(wanted(DEMO)).flat());
   assert.deepEqual([...all], ['demo:look', 'demo:add', 'demo:change', 'demo:add approved', 'demo:add declined', 'demo:add expired',
     ...['owner', 'member', 'co'].flatMap((stage) => OUTCOMES.map((outcome) => `demo:change ${stage} ${outcome}`)), 'demo.daily', 'dm']);
-  assert.deepEqual(problems([CORE, DEMO], all), [], 'die Lücken von core zählen nicht');
-  for (const item of all) {
-    const seen = new Set([...all].filter((other) => other !== item));
-    assert.deepEqual(problems([CORE, DEMO], seen), [item]);
-    assert.deepEqual(problems([CORE, N8N], seen), [], item);
-  }
+  assert.deepEqual(problems([DEMO], all), []);
+  for (const item of all) assert.deepEqual(problems([DEMO], new Set([...all].filter((other) => other !== item))), [item]);
+  assert.deepEqual(problems([CORE, DEMO], all), Object.values(wanted(CORE)).flat(), 'jedes Paket zählt');
 });

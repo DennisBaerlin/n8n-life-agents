@@ -14,7 +14,7 @@ import { openRun, SAVED_TEXT, senderLeft, startRun, stepContent, type RunLog } f
 import type { Services } from './services.ts';
 import { answersOnly } from './telegram.ts';
 import type { ToolRunnerDeps } from './write_tool.ts';
-import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type LoopEnd, type Message, type ModelClient, type Opened, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type SendPictures, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal, type ToolUseBlock } from './types.ts';
+import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type LoopEnd, type Message, type ModelClient, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type SendPictures, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal, type ToolUseBlock } from './types.ts';
 
 // Ein Lauf rechnet höchstens so lange am Stück; die Wartezeit auf eine Karte zählt nicht.
 // Nicht länger als „Bot denkt nach …“ (ingress/thinking.ts): Danach sähe es aus, als käme nichts mehr.
@@ -24,15 +24,13 @@ type ToolResult = { value: Json; isError?: boolean };
 type ChainResult = ToolResult & { unlinkAlerted?: true };
 
 export interface Runner {
-  // Antwortet, sobald die Lauf-Zeile steht; der Lauf rechnet weiter.
-  open(req: RunRequest): Promise<Opened>;
   start(req: RunRequest): Promise<RunOutcome>;
   // Kette nach der Karte zu Ende führen: Ergebnis geht an die unterste Ebene, deren Antwort als Werkzeug-Ergebnis nach oben.
   // unlinkAlerted: Der Owner weiß schon, dass ein Konto getrennt ist; sonst meldet es die Kette, sobald sie es bemerkt.
   continueChain(frames: RunFrame[], sender: Sender, deliver: Deliver, result: ChainResult): Promise<RunOutcome>;
 }
 // stop: höchstens waitMs auf laufende Läufe warten, dann abbrechen. Abgebrochene Läufe bleiben 'running' (Meldung beim nächsten
-// Start); ein begonnener Schreibvorgang wird zu Ende gewartet. Neue Anfragen weist der Server ab, nicht der Runner.
+// Start); ein begonnener Schreibvorgang wird zu Ende gewartet. Neue Nachrichten hält der Eingang zurück, nicht der Runner.
 export interface StoppableRunner extends Runner { stop(waitMs: number): Promise<void> }
 
 export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; http: HttpClient; files: TelegramFiles; services: Services; tg: TelegramOut; pictures(tg: TelegramOut): SendPictures; log: Log;
@@ -209,7 +207,8 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   };
 
   // ---- Eine Ebene -------------------------------------------------------------------------------------------------
-  async function modelId(def: AgentDef, pkg: string): Promise<string> {
+  // Nicht über modelId aus packages/core: Dort verlangt config_test einen festen Key, hier kommt er aus der Agenten-Definition.
+  async function modelOf(def: AgentDef, pkg: string): Promise<string> {
     const row = await host.one<{ id: string }>("SELECT m.n8n_model_id AS id FROM agent.ai_models m WHERE m.model_key = core.fn_config_require($1, 'model', $2)", [pkg, def.model.configKey]);
     if (!row?.id) throw new KernError('config', 'missing_model');
     return row.id;
@@ -332,15 +331,13 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     return true;
   }
 
-  // onRow: die Lauf-Zeile steht; mine = dieser Aufruf rechnet. runId leer: Es gibt nichts zu rechnen und nichts zu melden.
-  async function enter(agent: LoadedAgent, req: Omit<RunRequest, 'agent'>, parent?: Level, onRow?: (runId: string, mine: boolean) => void): Promise<{ runId: string; sender: Sender | null; outcome: LevelOutcome }> {
+  // runId leer: Es gibt nichts zu rechnen und nichts zu melden.
+  async function enter(agent: LoadedAgent, req: Omit<RunRequest, 'agent'>, parent?: Level): Promise<{ runId: string; sender: Sender | null; outcome: LevelOutcome }> {
     const { def } = agent;
     const started = await startRun(deps.db, { kind: 'agent', name: def.name, chat_id: req.chat_id, task: req.task, deliver: req.deliver, run_id: req.run_id, turn: req.turn, update_id: req.update_id, ...(parent ? { parent_run_id: parent.run.runId } : {}) });
     if ('ok' in started) return { runId: '', sender: null, outcome: { kind: 'refused', error: started.error } };
     const { log: run, depth, sender } = started;
-    const mine = req.run_id === undefined || claims(run.runId, started.existing, started.fresh);
-    onRow?.(run.runId, mine);
-    if (!mine) return { runId: '', sender, outcome: { kind: 'refused', error: 'run_exists' } };
+    if (req.run_id !== undefined && !claims(run.runId, started.existing, started.fresh)) return { runId: '', sender, outcome: { kind: 'refused', error: 'run_exists' } };
     const root = parent?.root ?? run.runId;
     if (req.turn) pauses.set(root, null);
     deps.log('run_start', { run_id: run.runId, agent: def.name, depth });
@@ -351,13 +348,13 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
       const ctx = contextFor(deps, { run_id: run.runId, agent: def.name, depth, task: req.task, snapshot: view, turn: req.turn }, sender, limit.signal);
       const refused = await gate(agent, ctx);
       if (refused) {
-        // Der Lauf endet als done; nur hieraus liest agent.fn_run_collect den Code.
+        // Der Lauf endet als done; nur dieser Schritt hält den Code fest.
         await run.step({ kind: 'error', name: 'refused', code: refused.error });
         await run.finish('done', { output: refused.output });
         deps.log('run_finished', { run_id: run.runId, agent: def.name, code: refused.error });
         return { runId: run.runId, sender, outcome: { kind: 'refused', ...refused } };
       }
-      const model = await modelId(def, agent.package);
+      const model = await modelOf(def, agent.package);
       const system = await buildSystem(def, ctx);
       const past = def.memory ? await memory.window(def.memory.name, ctx.chatId, def.memory.turns) : [];
       const maxIterations = typeof def.maxIterations === 'function' ? def.maxIterations(req.task) : def.maxIterations;
@@ -486,14 +483,14 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     return { status: 'done', run_id: runId, output: o.output, steps: o.steps, ...(o.end ? { end: o.end } : {}) };
   }
 
-  async function begin(req: RunRequest, onRow?: (runId: string, mine: boolean) => void): Promise<RunOutcome> {
+  async function begin(req: RunRequest): Promise<RunOutcome> {
     const agent = deps.registry.agents.get(req.agent);
     if (!agent) return { status: 'refused', error: 'unknown_agent' };
     let entered: Awaited<ReturnType<typeof enter>>;
     try {
       // Vor der Lauf-Zeile: Sonst rechnete ein Lauf, dessen Antwort niemand sendet.
       if (req.turn && !deps.finishTurn) throw new KernError('definition', 'finish_turn_missing');
-      entered = await enter(agent, req, undefined, onRow);
+      entered = await enter(agent, req);
     } catch (err) {
       // Ohne Lauf-Zeile keine Sprache und kein Text: Hier hilft nur der Alarm. Der Fehler-Fänger erkennt Test-Chats an der Lauf-Zeile.
       deps.log('run_failed', { agent: req.agent, code: codeOf(err) });
@@ -507,14 +504,6 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   }
 
   return {
-    open: (req) => new Promise((resolve) => {
-      const outcome = track(() => begin(req, (run_id, mine) => { resolve({ ok: true, run_id, outcome: mine ? outcome : null }); }));
-      // Steht die Zeile, ist die Zusage schon gegeben und dies wirkungslos. Der Aufrufer muss outcome nicht beachten.
-      outcome.then((o) => { resolve({ ok: false, error: o.status === 'refused' ? o.error : o.status === 'failed' ? o.code : 'unexpected' }); }, (err) => {
-        deps.log('run_failed', { agent: req.agent, code: codeOf(err) });
-        resolve({ ok: false, error: codeOf(err) });
-      });
-    }),
     start: (req) => track(() => begin(req)),
     continueChain: (frames, sender, deliver, result) => track(() => climb(frames, sender, deliver, result)),
     async stop(waitMs) {
@@ -529,8 +518,8 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   };
 }
 
-// Was von einer Antwort in den Chat geht, wenn der Kern sie selbst sendet; leer = nichts.
-export async function replyText(output: string, lang: string, specialists: readonly string[], text: (key: string, lang: string) => Promise<string>): Promise<string> {
+// Was von einer Antwort in den Chat geht; leer = nichts.
+async function replyText(output: string, lang: string, specialists: readonly string[], text: (key: string, lang: string) => Promise<string>): Promise<string> {
   const reply = chatText(output, specialists);
   return reply.notice ? [await text(reply.notice, lang), reply.rest].filter(Boolean).join('\n') : reply.text;
 }

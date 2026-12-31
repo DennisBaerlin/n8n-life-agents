@@ -55,7 +55,7 @@ function Test-CronField([string]$Field, [int]$Min, [int]$Max) {
     return $true
 }
 
-# 5 Felder oder 6 mit fester Sekunde vorn (n8n-Form). Spiegel von
+# 5 Felder oder 6 mit fester Sekunde vorn. Spiegel von
 # core.fn_config_cron_valid (packages/core/db/core.config_init.sql).
 function Test-CronExpression([string]$Expr) {
     if ($null -eq $Expr) { return $false }

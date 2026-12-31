@@ -38,7 +38,7 @@ function scheduler(crons: LoadedCron[], more: Partial<SchedulerDeps> = {}) {
   const alerts: [string, string, string | undefined][] = [];
   const { log, rows } = collectLog();
   const s = makeScheduler({
-    registry: { crons: new Map(crons.map((c) => [c.key, c])) } as unknown as Registry, db, log, enabled: '*', timeZone: 'Europe/Berlin', sweep: async () => 0,
+    registry: { crons: new Map(crons.map((c) => [c.key, c])) } as unknown as Registry, db, log, enabled: crons.map((c) => c.key), timeZone: 'Europe/Berlin', sweep: async () => 0,
     context: (c, runId, dueAt, signal) => ({ runId, key: c.key, package: c.package, dueAt, signal, tg: {}, model: {}, write: async () => ({ ok: true }) }) as unknown as CronContext,
     alert: async (where, err, runId) => { alerts.push([where, (err as KernError).code, runId]); }, ...more,
   });

@@ -106,7 +106,7 @@ test('book_transaction bar bezahlt: ohne Bargeld-Konto geht nur die Frage hinaus
   const old = await rowsOf('book_transaction');
   const ctx = await b.context(PARTNER);
   b.sent.length = 0;
-  assert.deepEqual(await b.result('book_transaction', input, ctx), { ok: true, booked: false, note: await b.recorded('book_transaction: Return asked', () => b.shipped('book_transaction', input, PARTNER)('Return asked', 'note')) });
+  assert.deepEqual(await b.result('book_transaction', input, ctx), { ok: true, booked: false, note: await b.recorded('book_transaction: Return asked') });
   const { text: question } = await b.admin.fn<{ text: string }>('finance.fn_cash_route', { ...input, chat_id: String(PARTNER) });
   assert.match(question, /4,50.*Kaffee/s);
   assert.deepEqual(b.sent, [{ method: 'sendText', chat: String(PARTNER), args: [question,

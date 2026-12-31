@@ -81,28 +81,6 @@ Assert-That 'Sperre verlassen: danach frei fuer den naechsten' (@(Read-SlotReser
 $keeper.Dispose()
 $script:SlotReservationLockName = 'Global\lifeagents-substrate-reservations'; $script:SlotReservationLockWaitMs = 10000
 
-Write-Host 'n8n-Ports:'
-Reset-File
-$pa = Add-N8nPortReservation -File $file -By 'aa-n8ntest' -InUse @(5681) -Now $t0
-Assert-That 'n8n: erster freier Port, belegter uebersprungen' ($pa -eq 5682)
-$pb = Add-N8nPortReservation -File $file -By 'bb-n8ntest' -InUse @(5681) -Now $t0
-Assert-That 'n8n: zweite Session bekommt den naechsten Port' ($pb -eq 5683)
-Assert-That 'n8n: beide Eintraege stehen mit ihrem Halter' (((@(Read-SlotReservations -File $file -Now $t0) | Sort-Object Container | ForEach-Object { "$($_.Container)=$($_.By)" }) -join ',') -eq 'n8nport-5682=aa-n8ntest,n8nport-5683=bb-n8ntest')
-Assert-That 'n8n: eigener Eintrag blockiert nicht (Frist neu)' ((Add-N8nPortReservation -File $file -By 'aa-n8ntest' -InUse @(5681) -Now $t0.AddMinutes(5)) -eq 5682)
-Assert-That 'n8n: kein freier Port = $null' ($null -eq (Add-N8nPortReservation -File $file -By 'cc-n8ntest' -InUse @(5681..5720) -Now $t0))
-Reset-File
-$script:fakeHostPorts = @(5681)
-Assert-That 'n8n ohne -InUse: belegter Port (docker ps) uebersprungen' ((Add-N8nPortReservation -File $file -By 'dd-n8ntest' -Now $t0) -eq 5682)
-Reset-File
-$script:fakeHostPorts = @()
-Assert-That 'n8n ohne -InUse, nichts belegt: erster Port' ((Add-N8nPortReservation -File $file -By 'dd-n8ntest' -Now $t0) -eq 5681)
-Reset-File
-$script:fakeHostPorts = @(5681); $script:hostPortReads = 0
-$pe = Add-N8nPortReservation -File $file -By 'ee-n8ntest' -InUse @() -Now $t0
-Assert-That 'n8n mit -InUse @(): kein Lesen von docker ps' ($pe -eq 5681 -and $script:hostPortReads -eq 0) "$pe $($script:hostPortReads)"
-$script:fakeHostPorts = @()
-Reset-File
-
 Write-Host 'Platz-Entscheidung (Max 2):'
 function Slot($running, $reservations, $own = 'me') {
     Get-SlotAvailability -Running $running -Reservations $reservations -Own $own -Max 2
@@ -429,8 +407,6 @@ Assert-That 'vor Stunden gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (0
 Assert-That 'vor einer Stunde gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (0) About an hour ago'))
 Assert-That 'vor Tagen gestoppt frei' (-not (Test-SubstrateOccupies 'Exited (1) 3 days ago'))
 Assert-That 'Frist einstellbar' (-not (Test-SubstrateOccupies 'Exited (0) 12 minutes ago' -StoppedMin 10))
-$nres = @([pscustomobject]@{ Container = 'n8nport-5681'; Since = [datetime]::UtcNow; By = 'xy-n8ntest' })
-Assert-That 'n8n-Port-Eintrag belegt keinen Platz' ((Get-SlotAvailability -Running @('a') -Reservations $nres -Own 'me' -Max 2).Free)
 Assert-That 'tot frei' (-not (Test-SubstrateOccupies 'Dead'))
 Assert-That 'unbekannter Status belegt (fail-closed)' (Test-SubstrateOccupies 'Removal In Progress')
 # Verbund-Zweig von Get-RunningSubstrates -StoppedMin: erst filtern, dann ConvertFrom-ComposeSubstrateRows.

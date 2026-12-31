@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { toolSchema } from '../src/check_input.ts';
 import type { CallContext, CardSummary, JsonObject } from '../src/types.ts';
 import { OWNER, PARTNER, seedRegistries } from './helpers.ts';
-import { builtNodes, nodeOf, renderCard, shippedTool, toolBench } from './tool_bench.ts';
+import { renderCard, toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 const bench = {} as Record<'finance' | 'core', ToolBench>;
@@ -80,17 +80,16 @@ for (const c of CASES) {
     for (const [outcome, state] of c.no) {
       const parked = c.node ? await b.card(c.tool, input, who) : await b.sameCard(c.tool, input, who);
       const { summary, params } = parked.request;
-      if (c.node) assert.deepEqual(shown(summary), shown(await b.recorded(`${c.title}: ${c.node}`, () => b.shipped(c.tool, input, who)(c.node!, 'summary') as Promise<CardSummary>)));
+      if (c.node) assert.deepEqual(shown(summary), shown(await b.recorded(`${c.title}: ${c.node}`)));
       assert.ok(!Object.values(params).includes(''), 'leerer Text statt fehlender Angabe');
-      const gate = { approved: false, outcome, card_kind: summary.card_kind };
-      assert.equal((await b.cancelled(parked, outcome)).message, await b.recorded(`${c.title}: ${outcome}`, () => b.shipped(c.tool, input, who, { 'Request Approval': gate, $json: gate })('Return cancelled', 'message')));
+      assert.equal((await b.cancelled(parked, outcome)).message, await b.recorded(`${c.title}: ${outcome}`));
       const { id: _id, ...now } = await stateOf(b, c.state, entry);
       assert.deepEqual([now, await writesOf(b, parked.ctx)], [state, []], outcome);
     }
     const parked = await b.card(c.tool, input, who);
     const { ok, handoff_task_id, wish_id, note, ...rest } = await b.commit(parked);
     assert.deepEqual([ok, rest], [true, c.result]);
-    if (c.tool === 'record_handoff_correction') assert.equal(note, await b.recorded(`${c.title}: Antwort`, () => b.shipped(c.tool, input)('Return', 'note')));
+    if (c.tool === 'record_handoff_correction') assert.equal(note, await b.recorded(`${c.title}: Antwort`));
     else assert.equal(note, undefined);
     assert.deepEqual([await stateOf(b, c.state, entry), await writesOf(b, parked.ctx)], [{ id: handoff_task_id ?? wish_id, ...c.saved }, WRITTEN]);
     assert.deepEqual(b.alerts, []);
@@ -102,13 +101,13 @@ test('cancel_handoff_task: Überspringen, auch ohne Grund, läuft ohne Karte und
   for (const reason of [undefined, ' Skipped ']) {
     const input = { handoff_task_id: await newEntry(b, 'working'), ...(reason ? { reason } : {}) };
     const ctx = await b.context();
-    const note = await b.recorded(`Überspringen, Grund „${reason ?? ''}“`, () => b.shipped('cancel_handoff_task', input)('Return skipped', 'note'));
+    const note = await b.recorded(`Überspringen, Grund „${reason ?? ''}“`);
     assert.deepEqual(await b.result('cancel_handoff_task', input, ctx), { ok: true, handoff_task_id: Number(input.handoff_task_id), status: 'open', note });
     const { id: _id, ...now } = await stateOf(b, ENTRY, input.handoff_task_id);
     assert.deepEqual([now, await writesOf(b, ctx)], [OPEN, WRITTEN]);
   }
   const closed = { handoff_task_id: await newEntry(b, 'done') };
-  const error = await b.recorded('Überspringen, geschlossen', () => b.shipped('cancel_handoff_task', closed)('Skip rejected', 'error'));
+  const error = await b.recorded('Überspringen, geschlossen');
   assert.deepEqual(await b.result('cancel_handoff_task', closed), { ok: false, card_sent: false, error, code: 'handoff_task_closed', candidates: [] });
 });
 
@@ -123,7 +122,7 @@ test('Absage der Datenbank kommt vor der Karte, im Wortlaut des n8n-Ablaufs', as
   for (const [pkg, tool, own, code, entry] of REFUSED) {
     const b = bench[pkg];
     const input = tool === 'record_plan_wish' ? own : { ...own, handoff_task_id: await newEntry(b, entry) };
-    const error = await b.recorded(`${tool}: Absage`, () => b.shipped(tool, input)('Dry run rejected', 'error'));
+    const error = await b.recorded(`${tool}: Absage`);
     assert.deepEqual(await b.result(tool, input), { ok: false, card_sent: false, error, code, candidates: [] }, tool);
   }
 });
@@ -154,7 +153,7 @@ test('defer_hint und record_handoff_check: ein Vermerk ohne Karte, die Absage im
     const input = { domain: 'finance', ...own };
     const r = await b.admin.fn<JsonObject>(def.write.fn, { ...input, chat_id: String(who), outcome: 'matches' });
     assert.equal(r.ok, false);
-    await b.sameRefusal(tool, input, node, who, { $json: { r } });
+    await b.sameRefusal(tool, input, node, who);
   }
   assert.deepEqual(b.alerts, []);
 });
@@ -163,6 +162,6 @@ test('Beschreibung und Felder der Kern-Werkzeuge: Wort für Wort wie im letzten 
   for (const name of ['record_plan_wish', 'defer_hint', 'record_handoff_check', 'record_handoff_correction']) {
     const tool = bench.core.tool(name);
     const own = toolSchema(`tool_${name}`, tool, { use: tool.key, ...('domain' in tool.def.fields ? { fixed: { domain: 'finance' } } : {}) }, false);
-    assert.deepEqual(own, await bench.finance.recorded(`Berater: ${name}`, () => shippedTool(nodeOf(builtNodes('finance', 'agent.finance_advisor'), `tool_${name}`))));
+    assert.deepEqual(own, await bench.finance.recorded(`Berater: ${name}`));
   }
 });

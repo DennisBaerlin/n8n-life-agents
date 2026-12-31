@@ -76,10 +76,7 @@ test('delete_holding: Position nach Symbol oder ISIN; mit Käufen keine Karte, n
   const symbols = async () => (await b.admin.many<{ symbol: string }>('SELECT symbol FROM finance.depot_holdings ORDER BY symbol')).map((r) => r.symbol);
   const idOf = async (symbol: string) => (await b.admin.one<{ id: number }>('SELECT id FROM finance.depot_holdings WHERE symbol = $1', [symbol]))!.id;
   for (const input of [{ depot_name: 'Nirgendwo', position: 'WEG' }, { depot_name: 'Depot', position: 'NICHTS' }]) {
-    const [error, code, candidates] = await b.recorded(`delete_holding: Holding not found, ${input.depot_name}`, () => {
-      const shipped = b.shipped('delete_holding', input);
-      return Promise.all(['error', 'code', 'candidates'].map((f) => shipped('Holding not found', f)));
-    });
+    const [error, code, candidates] = await b.recorded<[string, string, JsonObject[]]>(`delete_holding: Holding not found, ${input.depot_name}`);
     assert.ok(code);
     assert.deepEqual(await b.result('delete_holding', input), { ok: false, error, code, candidates });
   }

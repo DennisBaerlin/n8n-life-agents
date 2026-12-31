@@ -80,10 +80,9 @@ test('Gegenprobe Angaben: ein Schlüssel, den die Funktion nie liest, wird genan
 const SCAN_ON = "INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('score_jobs', 'career', 'person', false);INSERT INTO agent.reminder_prefs (person_id, cron_key, enabled) VALUES ('lena', 'score_jobs', true);";
 const SCAN_REST = "DELETE FROM agent.reminder_prefs WHERE person_id = 'lena' AND cron_key = 'score_jobs';DELETE FROM core.cron_labels WHERE cron_key = 'score_jobs';";
 
-test('Ein Schreib-Fall eines Pakets im Dienst nennt seine Nachrichten', () => {
+test('Ein Schreib-Fall nennt seine Nachrichten', () => {
   const spec = { task: 'x', verify_sql: 'SELECT 1', expect: 1 };
-  assert.deepEqual([specProblem(spec, undefined), specProblem({ ...spec, sent: [] }, 'kern'), specProblem({ task: 'x' }, undefined)], [null, null, 'braucht task, verify_sql und expect']);
-  assert.match(specProblem(spec, 'kern')!, /^braucht sent/);
+  assert.deepEqual([{ ...spec, sent: [] }, spec, { task: 'x' }].map(specProblem), [null, 'braucht sent', 'braucht task, verify_sql und expect']);
 });
 
 test('Ein Tag in sent folgt dem Kalender: der nächste Monatserste, ein Monat beim Namen', () => {

@@ -933,26 +933,11 @@ _review_status() {
   return 0
 }
 
-# _drop_old_bot_webhook <alter-token> <neuer-token> <adresse> — Bot-Wechsel auf einer Bestandsinstanz:
-#   dem alten Bot den Webhook nehmen — der Webhook-Geheimwert <wfId>_<nodeId> haengt nicht am Bot, der alte Bot lieferte
-#   sonst weiter an diesen Server. Nur wenn sein Webhook nachweislich auf https://<adresse>/ zeigt (ein anderswo genutzter
-#   Bot bleibt unangetastet); bei der Erstinstallation war der alte Token nie hier angebunden -> nichts tun. Token nur ueber
-#   tg_api_curl (Config-Kanal, nie argv). Danach der /start-Hinweis fuer den neuen Bot. Best-effort, gibt immer 0 zurueck.
-_drop_old_bot_webhook() {
-  local old="$1" new="$2" dom="$3" url
-  [ -n "$old" ] && [ "$old" != "$new" ] || return 0
+# _new_bot_hint <alter-token> <neuer-token> — Bot-Wechsel auf einer Bestandsinstanz: der /start-Hinweis fuer den neuen Bot.
+#   Gibt immer 0 zurueck.
+_new_bot_hint() {
+  [ -n "$1" ] && [ "$1" != "$2" ] || return 0
   _is_first_install && return 0
-  if [ -n "$dom" ]; then
-    url="$(tg_api_curl "$old" getWebhookInfo -fsS --max-time 10 2>/dev/null | jq -r '.result.url // ""' 2>/dev/null || true)"
-    if [ -n "$url" ] && [ "${url#"https://${dom}/"}" != "$url" ]; then
-      if tg_api_curl "$old" deleteWebhook -fsS --max-time 10 -X POST \
-           -H 'content-type: application/json' --data '{"drop_pending_updates":true}' >/dev/null 2>&1; then
-        ok "Alter Bot: Webhook entfernt (er liefert nichts mehr an diesen Server)."
-      else
-        warn "Alter Bot: Webhook ließ sich nicht entfernen — unkritisch (alter Token schon ungültig?)."
-      fi
-    fi
-  fi
   ui_box 'Neuer Telegram-Bot' <<'EOF'
 Öffne deinen neuen Bot in Telegram und schreib ihm einmal /start — ein Bot darf dir erst
 schreiben, wenn du ihn gestartet hast. Deine Verbindung bleibt bestehen (sie hängt an deinem
@@ -986,7 +971,7 @@ _review_edit() {
         _host_key_ask "$id" 1
         eval "v=\${$id:-}"
         _store_answer "${INSTALL_ENV_FILE:-}" "$id" "$v"
-        if [ "$id" = "TELEGRAM_BOT_TOKEN" ]; then _drop_old_bot_webhook "$old_token" "$v" "${DOMAIN:-}"; fi
+        if [ "$id" = "TELEGRAM_BOT_TOKEN" ]; then _new_bot_hint "$old_token" "$v"; fi
       fi ;;
     packages)
       _ask_initial_packages 1

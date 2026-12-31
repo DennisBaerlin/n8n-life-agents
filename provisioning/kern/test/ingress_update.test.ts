@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { attachmentTask, commandOf, intakeOf, messageKind } from '../src/ingress/update.ts';
 import type { TgMessage, TgUpdate } from '../src/ingress/types.ts';
-import { builtNodes, coreValues, evaluate, nodeOf } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const values = coreValues('ingress_update');
 after(() => { values.check(); });
@@ -39,10 +39,7 @@ test('Art der Nachricht, in fester Reihenfolge', async () => {
   // Was kein Agent lesen kann, bekommt eine feste Antwort; Sticker und Ähnliches bleiben still.
   const kinds = ['video', 'video_note', 'location', 'contact', 'sticker', 'poll', 'dice', 'story'].map((key) => [key, messageKind(msg({ [key]: {} }))]);
   assert.deepEqual(kinds.map(([, kind]) => kind), [...Array(4).fill('unsupported'), ...Array(4).fill('none')]);
-  assert.deepEqual(Object.fromEntries(kinds.map(([key, kind]) => [key, kind === 'unsupported'])), await values.recorded('Feste Antwort', () => {
-    const rule = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), 'Unsupported type?').parameters.conditions!.conditions[0]!.leftValue;
-    return Object.fromEntries(kinds.map(([key]) => [key, evaluate(rule, { 'Trigger normalize': { message: msg({ [key!]: {} }) } as never }) as boolean]));
-  }));
+  assert.deepEqual(Object.fromEntries(kinds.map(([key, kind]) => [key, kind === 'unsupported'])), await values.recorded('Feste Antwort'));
   // Neuere Arten mit Text darin, etwa die weitergeleitete Antwort eines anderen Bots. n8n schweigt dazu.
   assert.deepEqual(['rich_message', 'checklist'].map((key) => messageKind(msg({ [key]: {} }))), ['unsupported', 'unsupported']);
 });

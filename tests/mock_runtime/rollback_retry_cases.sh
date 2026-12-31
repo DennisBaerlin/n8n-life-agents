@@ -70,7 +70,7 @@ for f in require_root update_lock_acquire load_install_env schema_baseline_guard
          resolve_household_timezone prepare_db_access telegram_webhook_preflight _preflight_summary \
          install_card_renderer bootstrap_owner ensure_lifeagents_dir register_package seed_data menus_defer_begin \
          _packages_to_process menus_flush install_release_keyring \
-         drop_legacy_repo_token reach_converge owner_connect_guided display_install_recap _recap_backup_kit heartbeat_record \
+         reach_converge owner_connect_guided display_install_recap _recap_backup_kit heartbeat_record \
          images_prune_own pg_wait_ready _upg_carry_backup_keys rt_image_ensure rt_target_images \
          lifeagents_db_name; do eval "$f() { :; }"; done
 OWNER_CONNECT_RESULT=connected

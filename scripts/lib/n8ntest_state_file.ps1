@@ -1,9 +1,9 @@
 ﻿#Requires -Version 7.6
-# n8ntest_state_file.ps1 -- die eine Adresse der Zustandsdatei des Test-Substrats (URL der socat-Bruecke, API-Schluessel, mock_*):
+# n8ntest_state_file.ps1 -- die eine Adresse der Zustandsdatei des Test-Substrats (URL der socat-Bruecke, Container, mock_*):
 # .local/n8ntest_state.<container>.json im Haupt-Checkout, je Container eine Datei (Container = $env:N8NTEST_CONTAINER, sonst der
-# Bootstrap-Default). Die Datei gehoert zum Container, nicht zum Worktree: Laege sie im Worktree, laese ein zweiter Worktree
-# gegen denselben Container einen alten Schluessel (401 Unauthorized); eine gemeinsame Datei fuer alle Container liesse ein zweites
-# Substrat den Schluessel des ersten ueberschreiben (403). Jeder Leser und Schreiber holt den Pfad hier.
+# Bootstrap-Default). Die Datei gehoert zum Container, nicht zum Worktree: Laege sie im Worktree, faende ein zweiter Worktree
+# denselben Container nicht oder laese einen alten Stand; eine gemeinsame Datei fuer alle Container liesse ein zweites
+# Substrat die Angaben des ersten ueberschreiben. Jeder Leser und Schreiber holt den Pfad hier.
 # Dot-sourcen; Test: scripts/dev/n8ntest_state_file_test.ps1.
 # Der Haupt-Checkout wird je Lauf einmal ermittelt: git rev-parse kostet rund 50 ms, die Treiber fragen den Pfad in Warteschleifen.
 $script:TestN8nMainCheckout = $null

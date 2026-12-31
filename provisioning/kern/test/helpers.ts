@@ -2,7 +2,7 @@
 // (tests/mock_llm, tests/mock_telegram) und der Dienst im echten Zusammenbau. Aufruf nur über provisioning/kern/test.ps1.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
@@ -26,7 +26,6 @@ export const OWNER = 900501;
 export const PARTNER = 900502;
 export const CHILD = 900503;
 export const STRANGER = 900599;
-export const SECRET = 'test-fake-kern-secret-for-the-local-server';
 export const TIME_ZONE = 'Europe/Berlin';
 
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -403,21 +402,26 @@ export function lastCard(calls: TgCall[], chatId: number): { token: string; choi
   return null;
 }
 
-// Tipp auf einen Knopf, wie n8n ihn weiterreicht.
-export async function tap(k: Pick<KernUnderTest, 'url'>, chatId: number, data: string): Promise<{ handled: boolean }> {
-  const r = await call(k, 'POST', '/telegram/callback', { id: randomBytes(6).toString('hex'), data, from: { id: chatId }, message: { message_id: 1, chat: { id: chatId, type: 'private' } } });
-  if (r.status !== 200) throw new Error(`/telegram/callback antwortet ${r.status}`);
-  return r.body as unknown as { handled: boolean };
+// Tipp auf einen Knopf einer Karte, ohne den Eingang.
+export const tap = (k: Pick<KernUnderTest, 'tap'>, chatId: number, data: string): Promise<{ handled: boolean }> =>
+  k.tap({ data, chat_id: String(chatId), chat_type: 'private', callback_id: randomBytes(6).toString('hex') });
+
+// Beginnt einen Lauf, dessen Antwort der Dienst selbst sendet, und kommt zurück, sobald seine Zeile steht; gerechnet wird weiter.
+export async function begin(k: Pick<KernUnderTest, 'runner'>, admin: Queryable, p: { agent: string; task: string; chat: number }): Promise<string> {
+  const run_id = randomUUID();
+  void k.runner.start({ run_id, agent: p.agent, task: p.task, chat_id: String(p.chat), deliver: 'telegram' });
+  await until(() => admin.one('SELECT 1 AS x FROM agent.runs WHERE run_id = $1', [run_id]), 'Lauf angelegt');
+  return run_id;
 }
 
-export async function call(k: Pick<KernUnderTest, 'url'>, method: 'GET' | 'POST', path: string, body?: JsonObject, headers: Record<string, string> = { 'x-kern-secret': SECRET }): Promise<{ status: number; body: JsonObject }> {
-  const r = await fetch(`${k.url}${path}`, { method, headers: { ...headers, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+export async function call(k: Pick<KernUnderTest, 'url'>, method: 'GET' | 'POST', path: string, body?: JsonObject): Promise<{ status: number; body: JsonObject }> {
+  const r = await fetch(`${k.url}${path}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, ...(body ? { body: JSON.stringify(body) } : {}) });
   const raw = await r.text();
   return { status: r.status, body: raw ? JSON.parse(raw) as JsonObject : {} };
 }
 
 // ---- Dienst -------------------------------------------------------------------------------------------------------
-export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number | ''; cardUrl?: string;
+export interface KernOptions { db: Db; packagesDir?: string; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number | ''; cardUrl?: string;
   // true: KERN_INGRESS=on; mit Teilen läuft der Eingang wirklich.
   ingress?: true | IngressParts;
   // KERN_APP=on mit diesem Pfad und Port.
@@ -436,8 +440,8 @@ export function kernConfig(o: KernOptions): KernConfig {
   const packageSecrets = { packageSecret: (name: string): string | undefined => o.secrets?.[name] };
   return {
     ...packageSecrets, db: dbConfig(o.db), apiKey: 'test-fake-key', modelUrl: m.modelUrl, keepAliveHours: 0, tgToken: 'test-fake-bot', tgUrl: m.tgUrl, ownerChatId: String(o.ownerChatId ?? OWNER),
-    cardUrl: o.cardUrl ?? 'http://127.0.0.1:1', timeZone: TIME_ZONE, secret: SECRET, host: '127.0.0.1', port: 0,
-    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [], ingress: o.ingress !== undefined && !o.ingressOff, googleApiKey: o.googleApiKey, app: o.app ?? null,
+    cardUrl: o.cardUrl ?? 'http://127.0.0.1:1', timeZone: TIME_ZONE, port: 0,
+    packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, crons: o.crons ?? [], ingress: o.ingress !== undefined && !o.ingressOff, googleApiKey: o.googleApiKey, app: o.app ?? null,
   };
 }
 
@@ -477,8 +481,8 @@ export async function launchKern(o: KernOptions, more: Record<string, string> = 
   const port = await freePort();
   const env: Record<string, string> = {
     PATH: process.env.PATH!, DB_POSTGRESDB_HOST: c.db.host, DB_POSTGRESDB_PORT: String(c.db.port), DB_POSTGRESDB_DATABASE: c.db.database, DB_POSTGRESDB_USER: c.db.user, DB_POSTGRESDB_PASSWORD: 'test-fake-p',
-    ANTHROPIC_API_KEY: c.apiKey, TELEGRAM_BOT_TOKEN: c.tgToken, OWNER_CHAT_ID: c.ownerChatId, KERN_SECRET: c.secret, KERN_MODEL_URL: c.modelUrl, TELEGRAM_API_URL: c.tgUrl, CARD_RENDERER_URL: c.cardUrl,
-    CORE_RO_PASSWORD: 'test-fake-p', CONTEXT_RO_PASSWORD: 'test-fake-p', LLM_GATEWAY_KEEPALIVE_HOURS: '0', KERN_PORT: String(port), KERN_PACKAGES_DIR: c.packagesDir, KERN_AGENTS: c.agents === '*' ? '*' : c.agents.join(','), ...more,
+    ANTHROPIC_API_KEY: c.apiKey, TELEGRAM_BOT_TOKEN: c.tgToken, OWNER_CHAT_ID: c.ownerChatId, KERN_MODEL_URL: c.modelUrl, TELEGRAM_API_URL: c.tgUrl, CARD_RENDERER_URL: c.cardUrl,
+    CORE_RO_PASSWORD: 'test-fake-p', CONTEXT_RO_PASSWORD: 'test-fake-p', LLM_GATEWAY_KEEPALIVE_HOURS: '0', KERN_PORT: String(port), KERN_PACKAGES_DIR: c.packagesDir, ...more,
   };
   const child = spawn(process.execPath, [join(import.meta.dirname, '..', 'src', 'main.ts')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';

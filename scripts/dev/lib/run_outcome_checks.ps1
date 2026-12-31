@@ -110,7 +110,7 @@ function Get-ShapeField($Shape, [string]$Node, [string]$Field) {
 # Route-Knoten, die liefen (F = keiner, obwohl der Fall Weiterleiten verlangt).
 function Get-ShapeRoute($Shape) { return @($Shape.nodes | Where-Object { $_.name -cmatch "^Call 'agent\." } | ForEach-Object { $_.name }) }
 
-# Symptom eines Laufs ohne Route-Knoten, genau eines, in dieser Reihenfolge (Werte, die die Workflows selbst nutzen):
+# Symptom eines Laufs ohne Route-Knoten, genau eines, in dieser Reihenfolge (Felder der Form aus Get-KernRoundShape):
 # step_limit (Agent error reply.step_limit), net (Handover check.net oder Relay compose.net_parts >= 1), self_answer, empty_notice, other.
 function Get-RouterFailSymptom($Shape) {
     if ((Get-ShapeRoute $Shape).Count) { return 'routed' }
@@ -134,8 +134,8 @@ function Get-UsageRowField($Row, [string]$Name) {
 }
 
 # Klasse aus den main_route-Zeilen einer gescheiterten Runde (Plan-Tabelle): D Schleife bis zur Schrittgrenze (Symptom step_limit,
-# mindestens 3 Zeilen, keine mit tool_miss; vor open geprueft, braucht die Form-Felder nicht; ab 3 Zeilen hat n8n selbst neu gefragt,
-# C3 sind genau 2), A letzte Zeile mit Aufruf, B Text statt Aufruf, C3 zwei leere Zeilen (Neuversuch ebenso leer), C1 eine leere
+# mindestens 3 Zeilen, keine mit tool_miss; vor open geprueft, braucht die Form-Felder nicht; nach einer leeren Antwort fragt der Dienst
+# nur einmal neu, das sind genau 2 Zeilen = C3), A letzte Zeile mit Aufruf, B Text statt Aufruf, C3 zwei leere Zeilen (Neuversuch ebenso leer), C1 eine leere
 # Zeile mit end_turn, C2 leer mit anderem Ende, X sonst; open, wenn einer Zeile die Felder stop/tool_uses/texts fehlen.
 function Get-RouterFailClass([object[]]$Rows, [string]$Symptom = '') {
     $rows = @($Rows | Where-Object { $null -ne $_ })
@@ -207,8 +207,8 @@ function Get-ExpectShapeFailures([object]$Expect, [object]$Shape) {
 # $Row: {id, wants_route, status, route (Liste), symptom, class, wrong, state_miss}. F = Runde verlangt Weiterleiten und kein Route-Knoten lief;
 # eine Runde mit state_miss (expect_shape verfehlt) lief im falschen Zustand: sie zaehlt nur als "Zustand verfehlt", nie zu F oder Klasse,
 # auch vor Timeout (ein unfertiger Lauf im falschen Zustand sagt nichts ueber das Weiterleiten);
-# getrennt und nicht als F zaehlen ein unfertiger Lauf (Timeout: Status timeout, running, new oder waiting; Wait-ExecResolvingGates gibt
-# nach der Frist den laufenden Lauf zurueck) und eine Runde, deren Form nicht lesbar war (symptom unread). $Planned = alle geplanten Ids:
+# getrennt und nicht als F zaehlen ein unfertiger Lauf (Timeout: Status timeout, running, new oder waiting; nach der Frist wartet
+# Wait-KernRound nicht weiter) und eine Runde, deren Form nicht lesbar war (symptom unread). $Planned = alle geplanten Ids:
 # ein Lauf ohne Runde (Abbruch, Kostengrenze) steht als "ohne Ergebnis". Gueltig = fertig, gelesen, Zustand getroffen; Netz = Runde mit
 # Handover check.net (Merkmal neben dem Symptom, aendert F und Klasse nicht).
 # Danach eine Zeile "alle Faelle des Aufrufs" mit den Klassen je Symptom und dem Ergebnis der Entscheidungs-Tabelle:

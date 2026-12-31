@@ -1,8 +1,7 @@
 ﻿#Requires -Version 7.6
 # Die Markerzeile NEXT_STEP der Router-/Hilfe-Agent-Grammatik (core.fn_get_next_step): der Agent schreibt sie als letzte Zeile, das System
 # nimmt sie vor dem Senden aus dem Text und haengt den Knopf an (provisioning/kern/src/ingress/markers.ts, dieselben Muster: markers.test.ts).
-# Der Direkt-Test (n8n_test) trennt die Zeile damit vom Agententext, ebenso e2e_test und lay_metrics (Measure-BotText). Per Dot-Sourcing laden;
-# Selbsttest dev/next_step_marker_test.ps1.
+# lay_metrics (Measure-BotText) nimmt sie vor der Messung heraus. Per Dot-Sourcing laden; Selbsttest dev/next_step_marker_test.ps1.
 # Das Muster gilt je Zeile und ist in .NET, JavaScript und PostgreSQL gleich lesbar.
 # Gross/klein steht im Muster selbst: das System entfernt die Zeile in jeder Schreibweise, ein /i gaelte auch fuer den Nachbarn im selben Muster.
 $script:NextStepMarkerPattern = '^\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\s*$'

@@ -64,12 +64,8 @@ test('Jede Abweichung fällt auf', () => {
   }
 });
 
-test('Sollwert: Fehlt vor dem Umzug die Datei oder der Eintrag, ist der Vergleich rot', async () => {
-  delete process.env.KERN_RECORD;
-  const ask = (file: string, what: string, moved: boolean) => shippedValues(file, moved, '1970-01-01').recorded(what, () => 'x');
-  for (const moved of [false, true]) {
-    await assert.rejects(ask('gibt_es_nicht', 'a', moved), /gibt_es_nicht\.json/);
-    await assert.rejects(ask('ingress_update', 'gibt es nicht', moved), /ingress_update\.json/);
-  }
-  await assert.rejects(ask('gibt_es_nicht', 'a', false), /mit KERN_RECORD aufzeichnen/);
+test('Sollwert: Fehlt die Datei oder der Eintrag, ist der Vergleich rot', async () => {
+  const ask = (file: string, what: string) => shippedValues(file, '1970-01-01').recorded(what);
+  await assert.rejects(ask('gibt_es_nicht', 'a'), /gibt_es_nicht\.json/);
+  await assert.rejects(ask('ingress_update', 'gibt es nicht'), /ingress_update\.json/);
 });

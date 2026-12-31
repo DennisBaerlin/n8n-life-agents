@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { makeTelegram, makeUpdateSource, splitText, unaskedOnly } from '../src/telegram.ts';
 import { KernError } from '../src/types.ts';
 import type { TelegramOut } from '../src/types.ts';
-import { builtNodes, coreValues, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const TOKEN = 'test-fake-bot';
 interface Call { method: string; type: string; body: Buffer; fields: Record<string, unknown> }
@@ -69,15 +69,11 @@ test('Ungefragtes ist außerhalb des Fensters still, eine Antwort nie; silent ge
 });
 
 test('Teilen wie New-TelegramRelayChain; Knöpfe nur am letzten Teil', async () => {
-  const shipped = once(() => {
-    const code = builtNodes('core', 'agent.orchestrator.main_route').map((n) => n.parameters.jsCode ?? '').find((c) => c.includes('const LIMIT = 3500;'))!;
-    return new Function('body', `${code.slice(code.indexOf('const LIMIT = 3500;'), code.indexOf('const esc = '))}\nreturn chunks;`) as (s: string) => string[];
-  });
   const values = coreValues('split_text');
   const long = Array.from({ length: 30 }, (_, i) => `Absatz ${i} ${'wort '.repeat(60 + i)}`.trim()).join('\n\n');
   for (const s of [long, 'x'.repeat(9000), `${'zeile\n'.repeat(1500)}ende`, 'wort '.repeat(3000).trim(), `kurz\n\n${'y '.repeat(2500)}\n\nEnde`, 'eins', long.slice(0, 3500), long.slice(0, 3501)]) {
     const compared = values.group(`${s.length} Zeichen, ${JSON.stringify(s.slice(0, 20))}`);
-    await compared.same(splitText(s), () => shipped()(s.trim()), s.slice(0, 20));
+    await compared.same(splitText(s));
     compared.end();
   }
   values.check();

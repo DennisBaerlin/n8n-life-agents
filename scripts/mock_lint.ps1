@@ -67,8 +67,8 @@ function Get-CaseExpected([object]$Case) {
     return $null
 }
 
-# Orchestrator-Routen-Name -> sanitisierter Tool-Function-Name, wie n8n ihn der LLM anbietet
-# (Call 'agent.finance' -> Call_agent_finance_, mit Unterstrich am Ende). Quelle: scripts/CLAUDE.md *Mock-LLM*.
+# Orchestrator-Routen-Name -> Tool-Name, wie ihn die Szenarien schreiben (Call_agent_finance_, mit Unterstrich am Ende). Der Dienst bietet
+# ihn ohne an, tests/mock_llm/server.js gleicht das ab.
 function ConvertTo-RouteCall([string]$Route) { "Call_agent_${Route}_" }
 
 # C2: was ein Fall als Nutzer-Nachricht schickt. Gespraechsfaelle (conversation_test) schicken je Runde text bzw. caption;
@@ -283,7 +283,7 @@ foreach ($k in ($fixedAllow.Keys | Sort-Object)) {
 }
 
 # --- C6: numerische chat_id eines Agent-Falls ist ein bekannter Absender (TestSenderUids in dev/test_n8n_state.ps1) ---
-# n8n_test paart nur diese Personen; eine andere Zahl liefe als nicht erkannter Absender (Knock-Zweig) statt als gemeinte Person.
+# Set-TestSenderPairing paart nur diese Personen; eine andere Zahl liefe als nicht erkannter Absender (Knock-Zweig) statt als gemeinte Person.
 # Nicht numerische Werte (z. B. 'test_ac01') bedeuten bewusst den Owner. Faelle mit `kind` (Real-Ingress/Infra) haben eigene Treiber und eigene uids.
 . (Join-Path $RepoRoot 'scripts\dev\test_n8n_state.ps1')
 $knownSenders = @{ "$($script:TestOwnerTelegramUid)" = $true }

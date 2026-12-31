@@ -8,15 +8,15 @@ import { after, before, beforeEach, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { HttpClient, Json, JsonObject, TelegramOut } from '../src/types.ts';
 import { makeRoutes } from '../src/ingress/callbacks/routes.ts';
-import { cronBench, readable, runCode, shippedSend } from './cron_bench.ts';
-import type { CronBench, TextCase } from './cron_bench.ts';
-import { collectLog, commandIngress, kern, mocks, OWNER, PARTNER, REPO, runSql, tapUpdate, text, until } from './helpers.ts';
+import { cronBench, readable } from './cron_bench.ts';
+import type { CronBench, TextCase, Message } from './cron_bench.ts';
+import { collectLog, commandIngress, kern, mocks, OWNER, PARTNER, REPO, tapUpdate, text, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import { namedValues } from './shipped_names.ts';
 import type { NamedValues } from './shipped_names.ts';
-import { builtNodes, coreValues, evaluate, nodeOf, toolBench } from './tool_bench.ts';
-import type { Items, ToolBench } from './tool_bench.ts';
+import { coreValues, toolBench } from './tool_bench.ts';
+import type { ToolBench } from './tool_bench.ts';
 
 // ---- Gegenstellen -------------------------------------------------------------------------------------------------
 let urls: string[] = [];
@@ -88,22 +88,13 @@ const inCase = (id: string, work: () => Promise<void>, keepSwitches = false): Pr
     await work();
   });
 };
-const query = async (workflow: string, name: string, $json: JsonObject = {}): Promise<JsonObject[]> => {
-  const { query: sql, options } = nodeOf(builtNodes('finance', workflow), name).parameters;
-  return many(sql!.replace(/^=/, ''), options?.queryReplacement ? [evaluate(options.queryReplacement, {}, { $json }) as Json] : []);
-};
 const forgetClaims = async () => { for (const sql of ['DELETE FROM core.notification_state', 'DELETE FROM core.proactive_budget', 'UPDATE finance.bank_todos SET first_sent_at = NULL']) await many(sql); };
 async function shippedReminders(cron: string) {
   const workflow = `cron_${cron}`;
   // Die Frist rückt auf den nächsten Werktag, und der Fall sucht sich den Bescheid dazu: Beider Abstand zu heute wechselt.
   const [due] = await many('SELECT assessment_date::text AS assessed, finance.fn_tax_objection_deadline(assessment_date)::text AS day FROM finance.tax_assessments WHERE tax_year = 1999');
   await forgetClaims();
-  const want = await v.recorded(`${workflow}: Nachrichten`, async () => {
-    const nodes = builtNodes('finance', workflow);
-    const rows: JsonObject[] = [];
-    for (const one of runCode(nodes, 'Split messages', await query(workflow, 'Claim due'))) rows.push(...await query(workflow, 'Load texts', one));
-    return rows.length ? runCode(nodes, 'Build message', rows).map((row) => shippedSend('finance', workflow, 'Send owner', {}, row)) : [];
-  }, { Frist: due!.day, Bescheid: due!.assessed });
+  const want = await v.recorded(`${workflow}: Nachrichten`, { Frist: due!.day, Bescheid: due!.assessed });
   await forgetClaims();
   return want;
 }
@@ -155,7 +146,7 @@ test('Morgen-Nachricht mit Sachen der Finanzen wie in n8n: Bild, sonst Text; Mer
     ['ctf_docs_one', drawn, 'ko', 'sendPhoto'], ['ctf_docs_pensions', drawn, 'ko', 'sendPhoto'], ['ctf12', drawn, 'ko', 'sendPhoto'], ['ctf_morning_two', drawn, 'ko', 'sendMessage']] as const) {
     await inCase(id, async () => {
       await c.setLang(0, lang);
-      const want = await morning.recorded(id, async () => (await bench.shippedMorning()).map((one) => ({ ...one, text: timeless(one.text) })));
+      const want = await morning.recorded<Message[]>(id);
       const { sent, code, painted } = await bench.run('core.morning');
       // Die Nummer der Frage zählt nach dem Rückweg des Vergleichs weiter.
       for (const one of [...want, ...sent]) one.buttons = one.buttons.map((row) => row.map(([label, data]) => [label!, data!.replace(/^(open:m:price_up:)\d+$/, '$1n')]));
@@ -227,11 +218,7 @@ test('Zinsen: Wer selbst bucht, bekommt jede Periode einmal gebucht, ohne Nachri
   const booked = async (name: string) => (await many("SELECT t.id FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id WHERE a.name = $1 AND t.category = 'interest'", [name])).length;
   const [{ id: locked }] = (await many("SELECT id FROM finance.accounts WHERE name = 'Kern Gesperrt'")) as [{ id: number }];
   // Fällige Perioden wie im gebauten Ablauf: auf dem gesperrten Konto und auf den anderen, dazu der älteste Tag des gesperrten.
-  const { own, blocked, oldest } = await v.recorded('Zinsen: offene Perioden', async () => {
-    const due = await query('cron_remind_interest', 'Get open interest');
-    const [first, ...rest] = due.filter((row) => row.account_id === locked);
-    return { own: due.length - rest.length - 1, blocked: rest.length + 1, oldest: first!.value_date };
-  });
+  const { own, blocked, oldest } = await v.recorded<{ own: number; blocked: number; oldest: string }>('Zinsen: offene Perioden');
   assert.ok(own > 0 && blocked > 0);
 
   // Scheitert nur die älteste Periode eines Kontos, warten seine späteren mit, sonst ginge sie verloren. Das andere Konto hält das nicht auf.
@@ -251,7 +238,6 @@ test('Zinsen: Wer selbst bucht, bekommt jede Periode einmal gebucht, ohne Nachri
 });
 
 // ---- Knopf „Neuen Kurs suchen lassen“ -----------------------------------------------------------------------------
-const SEARCH = 'sub_search_price';
 const ISIN = 'IE00TEST0009';
 async function holding(o: { isin?: string | null; feed?: string } = {}): Promise<string> {
   const { isin = ISIN, feed: provider = null } = o;
@@ -270,7 +256,7 @@ let updateId = 9000;
 async function tapped(data: string, broken: string[] = []) {
   const [messages, models, id] = [m.tgCalls().length, m.modelCalls().length, ++updateId];
   const { log, rows } = collectLog();
-  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), agents: [], crons: [], mocks: m, http, log, ingress: { ...commandIngress({}), routes: makeRoutes() } });
+  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), crons: [], mocks: m, http, log, ingress: { ...commandIngress({}), routes: makeRoutes() } });
   try {
     await m.tgPush(tapUpdate(id, OWNER, data));
     await until(async () => (await many('SELECT state FROM agent.tg_updates WHERE update_id = $1', [id]))[0]?.state === 'done', 'Tipp erledigt');
@@ -281,35 +267,7 @@ async function tapped(data: string, broken: string[] = []) {
 }
 
 // Antwort des gebauten Ablaufs. listed und found = was die Notierungs-Suche zuerst und nach der Web-Suche fand, web = deren Text. Die Datenbank steht danach wie vorher.
-const shippedSearch = (what: string, holding_id: string, listed: JsonObject, web?: JsonObject, found?: JsonObject) => v.recorded(`Kurs suchen: ${what}`, () => builtSearch(holding_id, listed, web, found));
-async function builtSearch(holding_id: string, listed: JsonObject, web: JsonObject = {}, found: JsonObject = {}) {
-  const nodes = builtNodes('finance', SEARCH);
-  const args = (step: string) => ({ chat_id: String(OWNER), args: JSON.stringify({ holding_id, step }) });
-  const items: Items = { Start: args('search'), 'Resolve Yahoo symbol': listed, 'Resolve web tickers': null };
-  items['Read request'] = runCode(nodes, 'Read request', [{}], items)[0]!;
-  let out: { text: string; question: boolean; tickers: string[]; query: string } | undefined;
-  await b.db.tx('host', async (q) => {
-    const row = async (name: string) => {
-      const { query: sql, options } = nodeOf(nodes, name).parameters;
-      return (await q.one<JsonObject>(sql!.replace(/^=/, ''), [evaluate(options!.queryReplacement!, items) as Json]))!;
-    };
-    items['Load gap'] = await row('Load gap');
-    let { r } = await row('Result search') as { r: JsonObject };
-    let tickers: string[] = [];
-    if (r.try_web === true) {
-      const parsed = runCode(nodes, 'Parse tickers', [web], items)[0]!;
-      tickers = String(parsed.tickers).split(',').filter(Boolean);
-      if (tickers.length) items['Resolve web tickers'] = found;
-      ({ r } = await row('Result web') as { r: JsonObject });
-    }
-    const told = await q.fn<{ question: boolean; messages?: { text: string }[] }>('core.fn_tap_result', { chat_id: String(OWNER), tap: '', result: r });
-    const card = told.question ? await q.one<{ t: string }>("SELECT core.fn_ui_text(card->'lines'->0->>'key', 'de', card->'lines'->0->'params') AS t FROM agent.chat_prompts WHERE id = $1::bigint", [r.prompt_id!]) : null;
-    const { query } = nodeOf(nodes, 'Web search').parameters.workflowInputs!.value as { query: string };
-    out = { text: card?.t ?? told.messages![0]!.text, question: told.question, tickers, query: String(evaluate(query, items)) };
-    throw new Error('zurück');
-  }).catch((err: unknown) => { if (!out) throw err; });
-  return out!;
-}
+const shippedSearch = (what: string, holding_id: string, listed: JsonObject, web?: JsonObject, found?: JsonObject) => v.recorded(`Kurs suchen: ${what}`);
 const resolved = (provider_symbol: string, market_price: number | null, adoptable: boolean): JsonObject => ({ provider_symbol, market_price, currency: 'EUR', adoptable, name: 'Fonds X Aktie', exchange: 'GER' });
 const running = () => text('finance.price_search.running').replace('{name}', 'Fonds X');
 
@@ -404,22 +362,16 @@ test('Nachholen: je Abruf nur bei dessen Schalter und nur, wenn heute etwas fehl
 // ---- Bank-Zettel im Chat ------------------------------------------------------------------------------------------
 test('send_bank_todos: je Bank eine Nachricht wie in n8n, ohne Abschalt-Knopf; das Modell hört, wie viele ankamen', async () => {
   const workflow = 'tool_send_bank_todos';
-  const nodes = () => builtNodes('finance', workflow);
-  const nothing = await v.recorded(`${workflow}: Return nothing`, () => Object.fromEntries((nodeOf(nodes(), 'Return nothing').parameters.assignments!.assignments).map(({ name, value }) => [name, value === 'true' ? true : value === 'false' ? false : value])));
+  const nothing = await v.recorded(`${workflow}: Return nothing`);
   assert.deepEqual(await b.result('send_bank_todos', {}), nothing);
   await inCase('ctf_bank_todo', async () => {
     await many(`WITH r AS (INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
         SELECT 'CRONTEXT BT', b.id, a.id, -20, 'month', 5, current_date + 5, current_date + 5 FROM finance.accounts a, finance.accounts b WHERE a.name = 'Lindenbank Giro' AND b.name = 'Testbroker Cash Girokonto' RETURNING id)
       INSERT INTO finance.bank_todos (head_id, event) SELECT id, 'setup' FROM r`);
-    const start = { chat_id: String(OWNER) };
-    const want = await v.recorded(`${workflow}: Nachrichten`, async () => {
-      const { query: sql, options } = nodeOf(nodes(), 'Read todos').parameters;
-      return runCode(nodes(), 'Build messages', await many(sql!.replace(/^=/, ''), [evaluate(options!.queryReplacement!, { Start: start }) as Json]))
-        .map((row) => shippedSend('finance', workflow, 'Send todo', { Start: start }, row));
-    });
+    const want = await v.recorded(`${workflow}: Nachrichten`);
     assert.equal(want.length, 2);
     b.sent.length = 0;
-    const note = (delivered: boolean[]) => v.recorded(`${workflow}: Return sent ${delivered.join(', ')}`, () => runCode(nodes(), 'Return sent', delivered.map((ok) => (ok ? { result: { message_id: 1 } } : { error: 'x' })))[0]!);
+    const note = (delivered: boolean[]) => v.recorded(`${workflow}: Return sent ${delivered.join(', ')}`);
     assert.deepEqual(await b.result('send_bank_todos', {}), await note([true, true]));
     assert.deepEqual(b.sent.map(({ method, chat, args: [message, o] }) => ({ method: method === 'sendText' ? 'sendMessage' : method, chat, text: message,
       buttons: (o as { buttons: { text: string; data: string }[][] }).buttons.map((row) => row.map((x) => [x.text, x.data])) })), want);

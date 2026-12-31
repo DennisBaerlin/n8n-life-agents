@@ -96,7 +96,7 @@ test('invite_household_member: ohne Ja kein offener Code, ein älterer gilt weit
   const NAME = 'invite_household_member';
   const refused = async (person_name: string, chat = OWNER) => {
     const r = await bench.result(NAME, { person_name }, chat);
-    assert.deepEqual([r.ok, r.error], [false, await bench.recorded(`${NAME} „${person_name}“ von ${chat}`, () => bench.shipped(NAME, { person_name }, chat)('Invite invalid', 'error'))], person_name);
+    assert.deepEqual([r.ok, r.error], [false, await bench.recorded(`${NAME} „${person_name}“ von ${chat}`)], person_name);
   };
   const setBot = (name: string) => bench.admin.many("UPDATE core.config SET value = $1 WHERE category = 'telegram' AND key = 'bot_username'", [name]);
   await setBot('your_bot');

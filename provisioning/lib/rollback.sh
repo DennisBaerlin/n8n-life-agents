@@ -325,7 +325,7 @@ _rb_plan() {
   from_img="$(read_env_value "$src" FROM_MASTER_IMAGE || true)"; from_compose="$(read_env_value "$src" FROM_COMPOSE || true)"
 }
 
-# upgrade_rollback — `lifeagents rollback`: der gefuehrte Rueckweg (fuehrt aus, was upgrade_rollback_hint druckt). Zeigt, was passiert, und
+# upgrade_rollback — `lifeagents rollback`: der gefuehrte Rueckweg. Zeigt, was passiert, und
 #   fragt nach (nur mit Terminal: Daten seit der Sicherung gehen verloren -> nie automatisch, auch nicht aus dem Chat).
 #   Braucht: common.sh, master_swap.sh.
 upgrade_rollback() {

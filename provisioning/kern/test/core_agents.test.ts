@@ -9,7 +9,7 @@ import { CHILD, collectLog, faultyDb, kern, mocks, OWNER, PARTNER, REPO, seedReg
 import type { Mocks } from './helpers.ts';
 import { startRecorder } from './recorder.ts';
 import type { Recorder } from './recorder.ts';
-import { builtAgent, builtNodes, nodeOf, toolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let guide: ToolBench;
@@ -27,9 +27,9 @@ before(async () => {
 after(async () => { await model?.stop(); await m?.stop(); await guide?.drop(); await monitor?.drop(); });
 
 test('guide und monitor gleichen den gebauten; ohne Haushalts-Sicht bleiben guide das Laden von Texten und weniger Runden', async () => {
-  guide.sameAgent(undefined, await guide.recorded('guide', () => builtAgent('core', 'guide')));
-  monitor.sameAgent(undefined, await monitor.recorded('monitor', () => builtAgent('core', 'monitor')));
-  const maxIterations = await guide.recorded('Runden ohne Haushalts-Sicht', () => nodeOf(builtNodes('core', 'agent.guide'), 'Guide Agent (personal)').parameters.options!.maxIterations);
+  guide.sameAgent(undefined, await guide.recorded('guide'));
+  monitor.sameAgent(undefined, await monitor.recorded('monitor'));
+  const maxIterations = await guide.recorded('Runden ohne Haushalts-Sicht');
   assert.deepEqual(guide.registry.agents.get('guide')!.def.noHousehold, { tools: ['load_context'], maxIterations });
 });
 
@@ -54,7 +54,7 @@ test('Nächster Schritt: jede Zeile wie im gebauten Agenten, Zeilenumbrüche und
     row({ sees: null, sender: { found: true }, persons: '' }), row({ sender: { found: false } }), row({ sender: null, household_status: null }), row({ household_status: '' }),
   ]) {
     const db = { as: (role: string) => ({ one: async () => { assert.equal(role, 'host'); return given; } }) } as unknown as Db;
-    const tail = await guide.sameTail('Guide Agent', await guide.context(OWNER, { db }), { 'Household status read': given });
+    const tail = await guide.sameTail('Guide Agent', await guide.context(OWNER, { db }));
     seen.add(/\nnext_step: (.*)/.exec(tail)?.[1] ?? '');
   }
   assert.deepEqual([...seen], ['"Konten  A B" (setup area)', '"Konten  A B" (needed first, before the plan)', '"Konten  A B" (the plan)',
@@ -70,7 +70,7 @@ test('guide im echten Lauf: Kind und unlesbarer Haushalt bekommen die enge Fassu
   await guide.admin.many('DELETE FROM agent.runs');
   const run = async (db: Db, chat: number, agent = 'guide') => {
     const [from, first] = [m.modelCalls().length, model.calls.length];
-    const k = await kern({ db, packagesDir: join(REPO, 'packages'), agents: ['guide', 'monitor'], mocks: { ...m, modelUrl: model.url }, log });
+    const k = await kern({ db, packagesDir: join(REPO, 'packages'), mocks: { ...m, modelUrl: model.url }, log });
     try {
       const r = await k.runner.start({ agent, task: 'kern: endlos', chat_id: String(chat), deliver: 'poll' });
       return { r, asked: m.modelCalls().slice(from), system: (model.calls[first]?.body.system as { text: string }[] | undefined)?.map((s) => s.text).join('') ?? '' };

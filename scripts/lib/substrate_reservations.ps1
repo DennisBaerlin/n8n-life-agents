@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Reservierung von n8n-Test-Substrat-Plaetzen: Liste, Frist und Platz-Entscheidung (Bedienung durch Claude:
+# Reservierung von Test-Substrat-Plaetzen: Liste, Frist und Platz-Entscheidung (Bedienung durch Claude:
 # scripts/reserve_substrate_slot.ps1); Wait-SubstrateSlot (unten) ruft bootstrap_test_stack.ps1. Ausserdem: laufende Verbuende
 # zaehlen (Get-RunningSubstrates), Verbund(e) eines Worktrees abbauen (Remove-WorktreeComposeSubstrates) und
 # DB-Test-Ports als Eintraege dbport-<port> reservieren (Add-DbPortReservation). Dot-sourcen; Nutzer: per Grep nach
@@ -114,8 +114,8 @@ function Remove-SlotReservation {
 # die schon laufenden, sie zaehlen nur einmal) die Plaetze.
 function Get-SlotAvailability {
     param([string[]]$Running = @(), $Reservations = @(), [Parameter(Mandatory)][string]$Own, [int]$Max = 2)
-    # Port-Eintraege (dbport-*, n8nport-*) belegen keinen Substrat-Platz
-    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' -and $_.Container -notlike 'n8nport-*' })
+    # Port-Eintraege (dbport-*) belegen keinen Substrat-Platz
+    $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' })
     $running = @($Running | Where-Object { $_ -and $_ -ne $Own })
     $forOthers = @($Reservations | Where-Object { $_.Container -ne $Own -and $running -notcontains $_.Container })
     $ownReserved = [bool]@($Reservations | Where-Object { $_.Container -eq $Own }).Count
@@ -240,7 +240,7 @@ function Get-RunningSubstrates([int]$StoppedMin = 0) {
 # Substrate (Get-RunningSubstrates -StoppedMin) ausser genau $Own -- ein <Own>-b von run_free_gates -Parallel
 # belegt seinen eigenen Platz -- und gueltige Reservierungen fuer andere. Ab $Max (Get-SubstrateMaxParallel, scripts/lib/test_capacity.ps1) wird gewartet
 # (Poll 30 s, hoechstens $WaitMin = N8NTEST_WAIT_MIN, Vorgabe 15 Min), dann Abbruch. Kein Deckel je Container: ein harter
-# --memory-Deckel koennte n8n mitten im Test beenden, die Summe begrenzt diese Grenze. -GetRunning/-ReservationFile nur fuer den
+# --memory-Deckel koennte einen Dienst mitten im Test beenden, die Summe begrenzt diese Grenze. -GetRunning/-ReservationFile nur fuer den
 # Test (scripts/dev/substrate_reservation_test.ps1).
 function Wait-SubstrateSlot {
     param(
@@ -379,22 +379,6 @@ function Add-DbPortReservation {
         $p = if (-not $Port) { Find-FreeDbPort -Reservations $res -InUse $InUse -Own $By }
              elseif (Test-DbPortFree -Port $Port -Reservations $res -InUse $InUse -Own $By) { $Port }
         if ($p -and (Add-SlotReservation -File $File -Container (Get-DbPortEntryName $p) -By $By -Exclusive -Now $Now)) { $p }
-    }
-    return $got
-}
-
-# Add-N8nPortReservation -By <halter> [-InUse <ports>] -> der reservierte n8n-Port aus 5681..5720, $null wenn keiner frei ist.
-# Waehlen und Eintragen unter derselben Sperre wie bei den DB-Ports; eigene Eintraege blockieren nicht (Frist neu). -InUse wie bei
-# Add-DbPortReservation: fehlt es, liest die Funktion die belegten Host-Ports selbst.
-function Add-N8nPortReservation {
-    param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][string]$By, [int[]]$InUse = @(), [datetime]$Now = [datetime]::UtcNow)
-    if (-not $PSBoundParameters.ContainsKey('InUse')) { $InUse = @(Get-DockerHostPorts) }
-    $got = Use-SlotReservationLock {
-        $res = @(Read-SlotReservations -File $File -Now $Now)
-        $taken = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $By } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
-        $own = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -eq $By } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
-        $p = @(@($own) + @(5681..5720) | Where-Object { $InUse -notcontains $_ -and $taken -notcontains $_ })[0]
-        if ($p -and (Add-SlotReservation -File $File -Container "n8nport-$p" -By $By -Exclusive -Now $Now)) { $p }
     }
     return $got
 }

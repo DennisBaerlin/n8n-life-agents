@@ -4,9 +4,8 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { KernError } from '../src/types.ts';
 import type { JsonObject, TelegramOut } from '../src/types.ts';
-import { shippedSend } from './cron_bench.ts';
 import { CHILD, OWNER, PARTNER } from './helpers.ts';
-import { builtNodes, evaluate, manifestOf, nodeOf, toolBench } from './tool_bench.ts';
+import { toolBench } from './tool_bench.ts';
 import type { ToolBench } from './tool_bench.ts';
 
 let b: ToolBench;
@@ -213,13 +212,7 @@ const REFUSALS: [tool: string, node: string, input: JsonObject][] = [
   ['delete_recurring_payment', 'Recurring Payment not found', { recurring_payment_name: 'Nirgends' }],
 ];
 test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des letzten n8n-Ablaufs; ein Zubringer scheitert im Probelauf', async () => {
-  // Der gebaute Satz nennt die offenen Termine aus dem Knoten davor; ein Sollwert enthält sie schon.
-  const open = async (input: JsonObject) => (await b.admin.one<JsonObject>(nodeOf(builtNodes('finance', 'tool_book_recurring_occurrence'), 'Find occurrence').parameters.query!.replace(/^=/, ''),
-    [JSON.stringify({ id: (await b.admin.one<{ id: number }>('SELECT id FROM finance.fn_resolve_recurring_payment($1, TRUE)', [input.recurring_payment_name]))!.id, due_date: input.due_date ?? '' })]))!;
-  for (const [tool, node, input] of REFUSALS) {
-    const reads = tool === 'book_recurring_occurrence' && node !== 'Payment ambiguous' && manifestOf('finance').runtime !== 'kern';
-    await b.sameRefusal(tool, input, node, OWNER, { $json: reads ? await open(input) : {} });
-  }
+  for (const [tool, node, input] of REFUSALS) await b.sameRefusal(tool, input, node);
   assert.match(String((await b.result('book_recurring_occurrence', { recurring_payment_name: 'Zeitung', actual_amount: 1 })).error), /fell into a pause/);
   const r = await b.result('delete_recurring_payment', { recurring_payment_name: 'Zuwachs' });
   assert.deepEqual([r.ok, r.card_sent, r.code], [false, false, 'feeds_savings']);
@@ -227,7 +220,6 @@ test('Ablehnungen vor der Karte: wörtlich und in der Reihenfolge des letzten n8
 });
 
 // ---- Vorschläge ---------------------------------------------------------------------------------------------------
-const SUGGEST = 'tool_send_recurring_suggestions';
 const suggest = async (name: string, amount: number, unit = 'month') => (await b.admin.one<{ id: number }>(
   `INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, status, source, origin, chat_id, version, merged_at)
    SELECT '11111111-1111-4111-8111-111111111111', (SELECT count(*) + 1 FROM finance.import_staging), 'recurring_payment',
@@ -236,19 +228,17 @@ const suggest = async (name: string, amount: number, unit = 'month') => (await b
        'occurrences', (SELECT jsonb_agg(jsonb_build_object('date', (date_trunc('month', core.fn_today()) - make_interval(months => g) + interval '4 days')::date, 'amount', -$2::numeric, 'account_id', a.id)) FROM generate_series(0, 2) g)),
      'staged', 'vision', 'recurring_suggestion', $4, 1, now() FROM finance.accounts a WHERE a.name = 'Dollarkonto' RETURNING id`, [name, amount, unit, String(OWNER)]))!.id;
 // Antwort des letzten n8n-Ablaufs, aus dem, was sein Knoten „Collect results“ gezählt hätte.
-const replied = (counted: JsonObject) => b.recorded(`send_recurring_suggestions, gezählt ${JSON.stringify(counted)}`, () => ({ ok: true, ...Object.fromEntries(nodeOf(builtNodes('finance', SUGGEST), 'Return').parameters.assignments!.assignments.filter((a) => a.name !== 'ok')
-  .map((a) => [a.name, evaluate(a.value, { 'Collect results': { sent: [], rejected: [], more: 0, group: 0, open_count: 0, tried: 0, ...counted } })])) }) as JsonObject);
+const replied = (counted: JsonObject) => b.recorded(`send_recurring_suggestions, gezählt ${JSON.stringify(counted)}`);
 const stamps = () => b.admin.many<{ name: string; status: string; sent: number | null }>("SELECT payload->>'name' AS name, status, sent_version AS sent FROM finance.import_staging ORDER BY id");
 const send = async (who: Parameters<ToolBench['result']>[2] = OWNER) => b.result('send_recurring_suggestions', {}, who);
 
 test('send_recurring_suggestions: Knopf-Nachricht wie in n8n; ein Sende-Fehler hält die übrigen nicht auf, und vermerkt wird nur Gesendetes', async () => {
   assert.deepEqual(await send(), await replied({}));
   await suggest('Abo Eins', 6);
-  const { items } = await b.admin.fn<{ items: JsonObject[] }>('finance.fn_get_recurring_suggestion_queue', { chat_id: String(OWNER) });
   assert.deepEqual([await send(CHILD), b.sent], [await replied({}), []]);
   const ctx = await b.context();
   assert.deepEqual(await send(ctx), await replied({ sent: [1], tried: 1, open_count: 1 }));
-  const want = await b.recorded('send_recurring_suggestions: Nachricht', () => shippedSend('finance', SUGGEST, 'Send suggestion', { Start: { chat_id: String(OWNER) } }, items[0]));
+  const want = await b.recorded('send_recurring_suggestions: Nachricht');
   assert.deepEqual(b.sent.map((s) => [s.chat, s.args[0], (s.args[1] as { buttons: { text: string; data: string }[][] }).buttons.map((r) => r.map((x) => [x.text, x.data]))]), [[want.chat, want.text, want.buttons]]);
   // Der Text der Nachricht steht in keinem Schritt.
   assert.ok(!JSON.stringify(await b.admin.many('SELECT * FROM agent.run_steps WHERE run_id = $1', [ctx.runId])).includes('Abo Eins'));

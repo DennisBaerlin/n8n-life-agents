@@ -52,7 +52,7 @@ foreach ($c in @(@{ t = "RETURN jsonb_build_object('ok', true, 'edit', jsonb_bui
 
 # Vergangenheitsform je Knopf-Text (Owner-Entscheid, Lesen zur Laufzeit core.fn_tap_line): jeder Katalog-Key, der als Knopf-Text
 # dient, hat in derselben Paket-Datei ein Geschwister <key>_done (locale_lint (4) haelt en/ko gleich). Knopf-Text ist jeder Key
-# mit Namensteil btn/button, auch als Wortteil (loan_end_btn_full, pause_btn), jeder Key in einer Tastatur der gebauten Workflows
+# mit Namensteil btn/button, auch als Wortteil (loan_end_btn_full, pause_btn), jeder Key in einer Tastatur im Code des Dienstes
 # und die Bestaetigungs-Knoepfe ohne diesen Namensteil ($beBtnExtra, nur mit Grund ergaenzen). Ausgenommen: die Start-App
 # core.desktop.* und der Menue-Knopf der Mini-App core.app.menu_button (oeffnet die App, kein Tipp mit callback_data).
 $beBtnExtra = @('core.hitl.cancel', 'finance.hitl.accept_depot_risk', 'finance.dialog.emoji_more')

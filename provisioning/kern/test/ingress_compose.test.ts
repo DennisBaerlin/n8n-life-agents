@@ -1,22 +1,17 @@
-// Antwort des Verteilers: jede Regel einmal mit festem Ergebnis, dazu dieselben Eingaben durch den Text des n8n-Knotens
+// Antwort des Verteilers: jede Regel einmal mit festem Ergebnis, dazu viele Eingaben gegen den letzten n8n-Knoten
 // (fixtures/shipped/ingress_compose.json).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { compose, composeInput } from '../src/ingress/compose.ts';
 import type { Composed } from '../src/ingress/compose.ts';
 import type { ManifestView } from '../src/ingress/types.ts';
 import type { JsonObject, LoopEnd, StepNote } from '../src/types.ts';
-import { runCode } from './cron_bench.ts';
-import { REPO } from './helpers.ts';
-import { builtNodes, coreValues, nodeOf, once } from './tool_bench.ts';
+import { coreValues } from './tool_bench.ts';
 
 const values = coreValues('ingress_compose');
 after(() => { values.check(); });
-const nodes = once(() => builtNodes('core', 'agent.orchestrator.main_route'));
 // Rechte aus dem gebauten Ablauf: Beide Seiten der Probe sehen so dieselben Agenten.
-const targets = await values.recorded('Rechte', () => JSON.parse(/const T = (\{.*?\}\}); const F/.exec(nodeOf(nodes(), 'Handover check').parameters.jsCode!)![1]!) as Record<string, { empty_ok: string; choices: boolean }>);
+const targets = await values.recorded<Record<string, { empty_ok: string; choices: boolean }>>('Rechte');
 const advisors = Object.keys(targets).filter((a) => targets[a]!.empty_ok === 'true');
 const entry = Object.keys(targets).find((a) => targets[a]!.choices && !advisors.includes(a))!;
 const view = {
@@ -92,23 +87,6 @@ for (const [name, c, want] of RULES) {
   });
 }
 
-// Was der gebaute Knoten zu derselben Eingabe sagt, in der Form von Composed.
-function shipped(c: Case): Composed {
-  const steps = (c.steps ?? []).map(([agent, output]) => ({ action: { tool: `Call_agent_${agent}_` }, observation: JSON.stringify([typeof output === 'string' ? { output } : output]) }));
-  const [net, reply] = c.net ? [c.net[0], typeof c.net[1] === 'string' ? { output: c.net[1] } : c.net[1]] : [null, {} as JsonObject];
-  const failed = c.end !== undefined && c.end !== 'answer';
-  const [r] = runCode(nodes(), 'Relay compose', [net ? { net_run: true, net_output: reply.output ?? '', net_error: !!reply.error } : {}], {
-    ...(failed ? { 'Agent error reply': [{ step_limit: c.end === 'exhausted' }], 'Orchestrator agent': [{}] } : { 'Agent error reply': [{}], 'Orchestrator agent': [{ output: c.router ?? '', intermediateSteps: steps }] }),
-    'Resolve sender': [{ t: {} }], 'Handover check': [net ? { net_tool: `Call_agent_${net}_`, empty_ok: targets[net]!.empty_ok } : {}],
-  }) as [JsonObject];
-  const bare = (v: unknown): string | null => String(v).replace(/^agent\./, '') || null;
-  return {
-    body: r.body, replyOk: r.reply_ok, silent: r.silent, awaitPrompt: r.await_prompt, open: r.open, signal: r.signal || null, mood: r.mood || null, reactOnly: r.react_only, hasParts: r.has_parts,
-    choices: (r.choices as string[]).length ? r.choices : null, choiceAgent: bare(r.choice_agent), nextMarker: r.next_marker, answerAgent: bare(r.answer_agent),
-    memory: failed ? null : r.memory_signal || r.memory_content || (c.router ?? '').trim(),
-  } as unknown as Composed;
-}
-
 test('Zwillings-Probe: dieselbe Antwort wie der gebaute Knoten „Relay compose“', async () => {
   const texts = ['', 'Gut.', 'Eins. Zwei?', `${HAND}\nHANDOVER: ${entry}`, 'Eins. Zwei.\nHANDOVER', 'Später.\nHandover: morgen', 'HANDOVER', 'NO_REPLY', 'Gut.\nNEXT_STEP', 'Ab wann?\nCHOICES Heute | Morgen', `Weiter.\nHANDOVER\nCHOICES a | b`];
   const outputs: (string | JsonObject)[] = [...texts, FAILED, { ok: false, error: 'overloaded' }];
@@ -120,11 +98,6 @@ test('Zwillings-Probe: dieselbe Antwort wie der gebaute Knoten „Relay compose�
     ['drei Schritte', said.flatMap((a) => outputs.map((o): Case => ({ router: 'FRAME', steps: [a, [entry, 'Mitte.'], [a[0], o]] })))],
     ['gescheitert', (['exhausted', 'failed'] as const).flatMap((end) => said.flatMap((s): Case[] => [{ end, steps: [s] }, { end, net: s }]))],
   ];
-  // Was die Modell-Attrappe in den Fällen des Verteilers sagt. Die Datei wächst mit jedem neuen Fall, darum gibt es dazu keinen Sollwert.
-  const drills: Case[] = values.moved ? [] : (JSON.parse(readFileSync(join(REPO, 'tests/mock_llm/scenarios.json'), 'utf8')) as { final?: string; final_router?: string; calls?: { tool: string }[] }[]).flatMap((s): Case[] => {
-      const agents = (s.calls ?? []).map((c) => c.tool.replace(/^Call_agent_/, '').replace(/_$/, '')).filter((a) => a in targets);
-      return typeof s.final !== 'string' ? [] : [{ router: s.final_router ?? 'FRAME', steps: (agents.length ? agents : [entry]).map((a): Said => [a, s.final!]) }, { router: s.final_router ?? s.final }];
-    }).filter((c) => !/^\s*NO_REPLY\s*$/m.test(c.router!));
   const seen: Record<string, number> = { open: 0, choices: 0, silent: 0, awaitPrompt: 0, reactOnly: 0, nextMarker: 0, replyOk: 0 };
   // Nur das Netz lief: Das Gedächtnis weicht gewollt ab, siehe oben.
   const shape = (c: Case, { memory, ...rest }: Composed) => ({ ...rest, ...(c.net && !c.steps && !c.end ? {} : { memory }) });
@@ -132,12 +105,11 @@ test('Zwillings-Probe: dieselbe Antwort wie der gebaute Knoten „Relay compose�
     const compared = values.group(what);
     for (const c of some) {
       const got = run(c);
-      await compared.same(shape(c, got), () => shape(c, shipped(c)), JSON.stringify(c));
+      await compared.same(shape(c, got));
       for (const k of Object.keys(seen)) if (got[k as keyof Composed]) seen[k]!++;
     }
     compared.end();
   }
-  for (const c of drills) assert.deepEqual(shape(c, run(c)), shape(c, shipped(c)), JSON.stringify(c));
   const total = cases.reduce((n, [, some]) => n + some.length, 0);
   assert.ok(total > 4000 && Object.values(seen).every((n) => n > 5), `${total} ${JSON.stringify(seen)}`);
 });

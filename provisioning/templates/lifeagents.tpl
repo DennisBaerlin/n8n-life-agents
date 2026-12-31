@@ -61,7 +61,7 @@ Usage: lifeagents <befehl> [optionen]
   backup      Nutzerdaten sichern/wiederherstellen: export/restore/key (verschluesselt, paket-bewusst,
               atomar); im Docker-Verbund außerdem host-dir/auto (Sicherungs-Ordner auf dem Rechner).
               `lifeagents backup help` für Details. Braucht root.
-  telegram    Telegram-Bot warten: release-webhook (Webhook loesen; ruft die Start-App beim Abbau), relink (Bot wieder
+  telegram    Telegram-Bot warten: release-webhook (Webhook loesen; laeuft beim Deinstallieren mit), relink (Bot wieder
               mit dieser Installation verbinden, wenn er nichts empfaengt). `lifeagents telegram help` für Details.
   images      Docker-Verbund: keep = Abbilder, die Betrieb und Rückweg noch brauchen (JSON für die Start-App);
               prune = alte eigene Abbilder entfernen (läuft nach jedem Update von selbst, --dry-run zeigt nur).
@@ -240,7 +240,7 @@ case "$cmd" in
     backup_cli "$@"
     ;;
   telegram)
-    # Bot-Wartung (release-webhook fuer die Start-App beim Abbau, relink). Kein root-Zwang: der Schluessel kommt aus Env/core.env.
+    # Bot-Wartung (release-webhook beim Deinstallieren, relink). Kein root-Zwang: der Schluessel kommt aus Env/core.env.
     for f in common.sh install_kern.sh owner_connect.sh telegram_cli.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
       # shellcheck source=/dev/null

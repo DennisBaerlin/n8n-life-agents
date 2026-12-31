@@ -66,7 +66,7 @@ test('Ganze Läufe: Ein fertiger Abschnitt fehlt im nächsten Prompt; keine Kart
   // Die Werkbank beendet ihre Läufe nicht; der Dienst meldete sie sonst beim Start als unterbrochen.
   await b.admin.many('DELETE FROM agent.runs');
   const rec = await startRecorder(m.modelUrl);
-  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), agents: ['career_advisor'], mocks: { ...m, modelUrl: rec.url } });
+  const k = await kern({ db: b.db, packagesDir: join(REPO, 'packages'), mocks: { ...m, modelUrl: rec.url } });
   try {
     const run = async (tool: string) => {
       const r = await k.runner.start({ agent: 'career_advisor', task: `kern: ${tool}`, chat_id: String(PARTNER), deliver: 'poll' });

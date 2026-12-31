@@ -204,18 +204,6 @@ read_env_value() {
 # gestellt/beantwortet — orthogonal zum Wert (read_env_value liefert den).
 env_has_key() { [ -f "$1" ] && grep -qE "^${2}=" "$1"; }
 
-# drop_legacy_repo_token <env-file...> — der Release-Download ist anonym, ein alter GH_TOKEN wird nie gelesen.
-#   Steht er noch in einer Env-Datei, die Zeile entfernen und einmal daran erinnern, ihn auf GitHub zu
-#   widerrufen (ein liegengelassener gueltiger Token ist ein Risiko ohne Nutzen).
-drop_legacy_repo_token() {
-  local f
-  for f in "$@"; do
-    env_has_key "$f" GH_TOKEN || continue
-    env_remove_key "$f" GH_TOKEN
-    warn "Alter GitHub-Token (GH_TOKEN) aus $f entfernt — der Download braucht keinen mehr. Bitte den Token auf GitHub widerrufen (Settings > Developer settings > Personal access tokens)."
-  done
-}
-
 # env_remove_key <file> <key>  — die KEY=-Zeile entfernen (Kommentare/andere Zeilen bleiben, atomar via temp
 # wie env_upsert).
 env_remove_key() {
@@ -237,14 +225,13 @@ LIFEAGENTS_DIR="${LIFEAGENTS_DIR:-/etc/lifeagents}"
 # lifeagents_env_file <pkg>  -> Pfad der per-Paket-env-Datei (core -> /etc/lifeagents/core.env).
 lifeagents_env_file() { printf '%s/%s.env' "$LIFEAGENTS_DIR" "$1"; }
 
-# Release-Quelle: eine Adresse fuer die Runtime (fetch_release.sh = lifeagents update, upgrade_guard.sh = Rueckweg-
-# Hinweis).
+# Release-Quelle: eine Adresse fuer fetch_release.sh, preflight.sh und update_runner.sh.
 PROVISION_REPO_SLUG="${PROVISION_REPO_SLUG:-DennisBaerlin/n8n-life-agents}"
-# shellcheck disable=SC2034  # gelesen von fetch_release.sh + upgrade_guard.sh (gesourct)
+# shellcheck disable=SC2034  # gelesen von den drei genannten (gesourct)
 PROVISION_GH_API="${PROVISION_GH_API:-https://api.github.com}"   # Override nur Test (Mock); Download immer anonym
 
 # Installierter Runtime-Baum (install_cli spiegelt provisioning/ + packages/ hierhin) und sein Marker VERSION: install_cli
-# schreibt ihn, sobald Core + Pakete einmal durchgelaufen sind (auch wenn der Deploy uebersprungen wurde oder ein Paket
+# schreibt ihn, sobald Core + Pakete einmal durchgelaufen sind (auch wenn ein Paket
 # scheiterte — „Core konvergiert") -> fehlt er, ist die Maschine frisch (_is_first_install). Eine Adresse fuer
 # install_cli, _is_first_install, run_installed_release und den Uninstall.
 lifeagents_runtime_dir()    { printf '%s' "${LIFEAGENTS_LIB:-/usr/local/lib/lifeagents}"; }
@@ -391,7 +378,7 @@ psql_superuser_driver() {
 #   persistiert in env_file (override-first reuse: Prozess-Env $var_name oder die Datei gewinnt -> ein
 #   funktionierendes Passwort wird nie rotiert; nach `--purge` ist die Rolle frisch+passwortlos -> die
 #   persistierte Datei liefert dasselbe PW -> Rolle <-> Credential bleiben in Sync), exportiert als
-#   var_name fuer die Credential-Injektion. Generisch fuer Host-Rollen (core_ro/context_ro) und
+#   var_name. Generisch fuer Host-Rollen (core_ro/context_ro) und
 #   Paket-Rollen (<pkg>_rw/_ro) — ein Mechanismus, keine hartkodierte Rollen-Liste. Die Rolle muss
 #   existieren (apply_schema/fn_provision_package_roles legt sie LOGIN ohne Passwort an). Wert nie im argv.
 #   Liest Globals: N8N_DB_NAME, N8N_USER (Datei-Owner). 0 = ok, !=0 = ALTER ROLE fehlgeschlagen.
@@ -417,8 +404,8 @@ provision_role_password() {
 
 # --- template rendering -------------------------------------------------------
 # render_template <tpl> KEY=VAL KEY=VAL ...  → rendered text on stdout.
-# Ersetzt jedes @@KEY@@ woertlich durch VAL, rein in bash: unter den Werten sind Geheimnisse (N8N_ENCRYPTION_KEY,
-# Datenbank-Passwort), und ein Hilfsprogramm wie sed truege sie in seiner Befehlszeile (Test
+# Ersetzt jedes @@KEY@@ woertlich durch VAL, rein in bash: unter den Werten koennen Geheimnisse sein
+# (Passwort, Schluessel), und ein Hilfsprogramm wie sed truege sie in seiner Befehlszeile (Test
 # tests/mock_runtime/shell_trap_cases.sh SH-A). Teilen an der Fundstelle statt ${content//…/…}: dort haette `&` im Wert ab
 # bash 5.2 eine Sonderbedeutung. Ein eingesetzter Wert wird fuer denselben Schluessel nicht noch
 # einmal durchsucht.
@@ -1315,7 +1302,7 @@ ui_fd() { if [ "${UI_QUIET:-0}" = 1 ]; then printf '3'; else printf '2'; fi; }
 
 # --- Erreichbarkeit (geteilt von doctor.sh + owner_connect.sh) ------------------------------------
 # https_code <domain> -> HTTP-Status von https://<domain>/ (000 = keine TLS-Verbindung). Jede Antwort
-# (auch 404 = gesunder webhook-only-Zustand) heisst "TLS-Endpunkt + Reverse Proxy antworten".
+# (auch 404: von aussen antwortet nur die Uebersicht) heisst "TLS-Endpunkt + Reverse Proxy antworten".
 https_code() {
   # curl schreibt bei Verbindungsfehler selbst '000' (-w) und endet != 0 -> ein `|| printf 000` ergaebe '000000'.
   local code; code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 8 "https://$1/" 2>/dev/null)" || true
@@ -1497,8 +1484,8 @@ reach_assess() {
 
 # Die eine Liste oeffentlicher Pfade (contract_lint 34): Vorlage templates/Caddyfile.tpl, die Hilfetexte fuer einen eigenen
 # Proxy (owner_connect.sh, lifeagents proxy show) und der Rand des Docker-Verbunds (lib/reach.sh schreibt denselben Baustein
-# fuer edge). Gebraucht wird nur /webhook/* (Uebersicht); auf den /webhook-waiting-Pfaden antwortet der App-Eingang mit 404.
-LA_PUBLIC_PATHS='/webhook/* /webhook-waiting/* /webhook-waiting-telegram'
+# fuer edge). Offen ist nur die Uebersicht.
+LA_PUBLIC_PATHS='/webhook/*'
 # caddy_webhook_block <template-dir> <upstream> -> der Einfuege-Baustein aus Caddyfile.tpl (Block zwischen den
 #   lifeagents-webhooks-Markern, ohne Einrueckung): Pfad-Matcher + Weiterleitung an <upstream>.
 caddy_webhook_block() {

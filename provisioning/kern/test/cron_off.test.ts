@@ -1,5 +1,5 @@
-// Schutz im Umzug: n8n führt dieselben Zeitpläne aus und kennt core.schedule_state nicht. Ohne Eintrag in KERN_CRONS darf der Kern deshalb
-// keinen einzigen ausführen, auch wenn Datei, Schalter und Paket da sind. Neue Dateien in packages/*/kern/crons sind von selbst erfasst.
+// KERN_CRONS ist die Freigabe je Gerät: Ohne Eintrag darf der Kern keinen Zeitplan ausführen, auch wenn Datei, Schalter und Paket da sind.
+// Neue Dateien in packages/*/kern/crons sind von selbst erfasst.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -51,7 +51,7 @@ async function tickEveryTerm(crons: string[]) {
   } }));
   const http: HttpClient = { request: async (req) => { urls.push(req.url); return { status: 200, contentType: 'application/json', body: Buffer.from(''), json: <T>() => ({ maxErgebnisse: 1 }) as T }; } };
   const [messages, models] = [m.tgCalls().length, m.modelCalls().length];
-  const k = await kern({ db: clock, packagesDir: PACKAGES, agents: [], crons, http, mocks: m });
+  const k = await kern({ db: clock, packagesDir: PACKAGES, crons, http, mocks: m });
   const loaded = [...k.registry.crons.values()];
   try {
     const terms = new Set<number>();
@@ -107,7 +107,7 @@ test('Jeder Zeitplan nimmt genau seine Uhrzeit und seinen Schalter', async () =>
 test('KERN_CRONS: fehlt oder leer heißt keiner, ein Stern wird abgelehnt', () => {
   const env = {
     DB_POSTGRESDB_DATABASE: 'd', DB_POSTGRESDB_USER: 'u', DB_POSTGRESDB_PASSWORD: 'test-fake-p', ANTHROPIC_API_KEY: 'test-fake-k',
-    TELEGRAM_BOT_TOKEN: 'test-fake-b', OWNER_CHAT_ID: '900501', KERN_SECRET: 'test-fake-secret-with-32-characters',
+    TELEGRAM_BOT_TOKEN: 'test-fake-b', OWNER_CHAT_ID: '900501',
   };
   assert.deepEqual(loadConfig(env).crons, []);
   assert.deepEqual(loadConfig({ ...env, KERN_CRONS: ' ' }).crons, []);
@@ -130,7 +130,7 @@ test('Eigener Prozess ohne KERN_CRONS oder ohne Freigabe: wird bereit und führt
   const touched = async () => (await admin.many<{ key: string }>('SELECT key FROM core.schedule_state WHERE claimed_at IS NOT NULL')).map((r) => r.key);
   const start = async (more: Record<string, string>) => {
     await overdue();
-    const p = await launchKern({ db, packagesDir: PACKAGES, agents: [], mocks: m }, more);
+    const p = await launchKern({ db, packagesDir: PACKAGES, mocks: m }, more);
     try { await p.ready(); } catch (err) { p.child.kill('SIGKILL'); throw err; }
     const ready = p.out().split('\n').filter(Boolean).map((l) => JSON.parse(l) as JsonObject).find((l) => l.event === 'kern_ready')!;
     return { crons: ready.crons, end: async () => { p.child.kill('SIGTERM'); await p.code; } };

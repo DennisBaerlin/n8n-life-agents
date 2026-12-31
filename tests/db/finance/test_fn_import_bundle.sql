@@ -60,7 +60,7 @@ BEGIN
       jsonb_build_object('entity_type','pension','name','__test_imp Riester','pension_type','riester',
                          'provider','Eichenversicherung','owner_person','Impa Testfrau','current_value',12000),
       jsonb_build_object('entity_type','savings_goal','name','__test_imp Urlaub','target_amount',5000,
-                         'target_date','2027-12-31','account','__test_imp Giro','first_payment_date','2026-07-01',
+                         'target_date',CURRENT_DATE + 400,'account','__test_imp Giro','first_payment_date','2026-07-01',
                          'reserve_account','__imp_pot__','beneficiary_person','Impi Testfrau'),
       jsonb_build_object('entity_type','pension_statement','pension','__test_imp Riester',
                          'statement_date','2026-05-15','reached_claim',310.40,'projection',780.00)

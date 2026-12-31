@@ -73,6 +73,8 @@ async function serve(o: { tx?: Db['tx']; sendText?: (chat: string, body: string)
   });
   open.add(app);
   await app.start();
+  // Den gefundenen Port kann inzwischen ein anderer Test haben, dann antwortete dessen Attrappe.
+  if (rows.some((r) => r.fields.code === 'app_port_busy')) { open.delete(app); await app.close(0); return serve(o); }
   return { port, app, alerts, sent, rows };
 }
 // Antwort der Datenbank-Funktion von Hand.

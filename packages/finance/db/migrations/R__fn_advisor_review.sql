@@ -574,7 +574,7 @@ BEGIN
         JOIN finance.accounts a ON a.id = rp.account_id
         WHERE k.rn <= 2
         GROUP BY k.head, rp.name, rp.amount, a.currency
-        HAVING count(*) = 2 AND bool_and(k.skipped)
+        HAVING count(*) = 2 AND bool_and(k.skipped) AND NOT finance.fn_card_payment_asked(k.head)   -- so lange klaert es die Frage zur Kreditkarte
     LOOP
         -- Satzwahl: ein Auftrag, den der Nutzer selbst einrichten muss und der nie lief, ist nicht "gekuendigt",
         -- sondern vermutlich nie bei der Bank angelegt (fn_bank_setup_note: Institut beim Namen, sonst _generic).

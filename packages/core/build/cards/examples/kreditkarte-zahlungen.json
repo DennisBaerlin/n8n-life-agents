@@ -1,0 +1,9 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Zahlungen über die Kreditkarte",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"row": {"symbol": "💸", "name": "Handyvertrag", "value": "19,99 €"}},
+    {"row": {"symbol": "💸", "name": "Beispiel-Streaming", "value": "14,99 €"}},
+    {"row": {"symbol": "💸", "name": "Musik-Abo", "value": "10,99 €"}}
+  ],
+  "stamp": "Stand 08.02.2027" }, "theme": "light" }

@@ -13,7 +13,7 @@
 --   aufgeteilte Zeile ist nicht mehr unmatched), keep [{recurring_payment_id, due_date}] (ueberspringt dieser Abgleich nicht: gerade
 --   abgehakt oder noch wartend), bills [{status yes|ask|booked (von Hand gebucht), keys, booked_on, amount, rest, month,
 --   payments, low (passen nicht hinein): je [{recurring_payment_id, due_date, name, amount}]}] (Betraege positiv)}
---   Familie: fn_card_payment_open, fn_card_bill_mark, fn_statement_unknown_mandates, fn_card_skip_excused.
+--   Familie: fn_card_payment_open, fn_card_bill_mark, fn_statement_unknown_mandates, fn_card_skip_excused, fn_card_bill_notes.
 --   Tests: tests/db/finance/test_fn_statement_card_bill.sql, tests/db/finance/test_prop_card_bill_vs_void.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_card_bill(p_account_id int, p_cut date, p_period_end date, p_lines jsonb, p_match jsonb)
@@ -142,4 +142,22 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
             OR EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.bank_statements s ON s.account_id = r.account_id
                        CROSS JOIN LATERAL jsonb_array_elements(s.card_bills) b
                        WHERE r.id = p_rp_id AND b->>'status' = 'booked' AND (b->>'booked_on')::date >= p_due_date));
+$$;
+
+-- fn_card_bill_notes (READ, STABLE): je Abrechnung, in der geplante Zahlungen stecken, ein Satz unter „Abgehakt“: welche, und was uebrig bleibt. Er steht
+--   vorn auf der Karte, denn der Nutzer bestaetigt damit, dass die Zahlungen erledigt sind.
+--   Eingabe: bills von fn_statement_card_bill, Waehrung. RUECKGABE: [{kind:'note', value, params}]
+CREATE OR REPLACE FUNCTION finance.fn_card_bill_notes(p_bills jsonb, p_currency text)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', 'note',
+                'value', CASE WHEN (b->>'rest')::numeric > 0 THEN CASE jsonb_array_length(q.names) WHEN 1 THEN 'finance.note.card_bill_rest_one' ELSE 'finance.note.card_bill_rest' END
+                              ELSE CASE jsonb_array_length(q.names) WHEN 1 THEN 'finance.note.card_bill_one' ELSE 'finance.note.card_bill' END END,
+                'params', jsonb_build_object('amount', core.fn_ui_money((b->>'amount')::numeric, p_currency), 'rest', core.fn_ui_money((b->>'rest')::numeric, p_currency),
+                                             'names', finance.fn_card_bill_list(q.names))) ORDER BY o), '[]'::jsonb)
+              FROM jsonb_array_elements(p_bills) WITH ORDINALITY x(b, o)
+             CROSS JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('name', n.name) ORDER BY n.first, n.name) AS names
+                                   FROM (SELECT i->>'name' AS name, min(i->>'due_date') AS first FROM jsonb_array_elements(b->'payments') i GROUP BY 1) n) q
+             WHERE b->>'status' = 'yes' AND jsonb_array_length(b->'payments') > 0);
+END;
 $$;

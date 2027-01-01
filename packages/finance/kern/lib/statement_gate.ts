@@ -2,7 +2,7 @@
 // (Datei). Rechnen und Karten-Zeilen kommen aus der Datenbank; hier steht nur, was das Modell erfährt, und das sind nie Zeilen des Auszugs.
 import { instead, KernError, withCard } from '../../../../provisioning/kern/src/types.ts';
 import { replyFor } from '../../../core/kern/lib/final_reply.ts';
-import type { CardLine, CardSummary, Instead, Json, JsonObject, ReadContext, WithCard, WriteCall } from '../../../../provisioning/kern/src/types.ts';
+import type { AfterContext, CardLine, CardSummary, Instead, Json, JsonObject, ReadContext, WithCard, WriteCall } from '../../../../provisioning/kern/src/types.ts';
 
 export const STAGE_RECURRING: WriteCall = { fn: 'finance.fn_import_stage_recurring', role: 'finance_rw' };
 const text = (v: Json | undefined): string => (v === undefined || v === null ? '' : String(v));
@@ -96,6 +96,12 @@ export async function sayBooked(p: Booking, r: JsonObject, ctx: ReadContext, mor
     tell_user: said?.say || said?.say_en || '', final_reply: replyFor(reply, said?.say || null, !moreToSay),
     question_open: asks.some((l) => ((l ?? []) as Json[]).length > 0) || Number(pool_unassigned) > 0,
   };
+}
+
+// Meldung und Frage zu Kreditkartenabrechnungen dieses Auszugs, nach allen anderen Schritten; hinaus gehen sie nach der Antwort.
+const QUEUE_CARD_BILL: WriteCall = { fn: 'finance.fn_queue_card_bill', role: 'finance_rw' };
+export async function askCardBill(ctx: AfterContext, r: JsonObject): Promise<void> {
+  if (r.has_card_bill === true) await aside(ctx, QUEUE_CARD_BILL.fn, () => ctx.write(QUEUE_CARD_BILL, { statement_id: r.statement_id ?? null, chat_id: ctx.chatId }));
 }
 
 // Dazu kommt die fertige Antwort aus sayBooked; die übrigen Felder tragen Rückfragen. Die Einzelwerte des Rests fehlen bewusst: Das Modell

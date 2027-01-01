@@ -1,0 +1,11 @@
+{ "template": "notice", "lang": "ko", "data": {
+  "title": "예정보다 적은 카드 대금",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"row": {"symbol": "💳", "name": "1월 카드 대금", "value": "€20.00"}},
+    {"fact": {"name": "출금일", "value": "2월 5일"}},
+    {"section": {"label": "예정된 결제"}},
+    {"row": {"symbol": "💸", "name": "Beispiel-Streaming", "value": "€14.99"}},
+    {"row": {"symbol": "💸", "name": "Musik-Abo", "value": "€10.99"}}
+  ],
+  "stamp": "2027. 02. 08. 기준" }, "theme": "light" }

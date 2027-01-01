@@ -34,7 +34,7 @@ INSERT INTO core.config (package, category, key, value) VALUES
   ('finance', 'finance', 'docs_ask_gap_days', '7'), ('finance', 'finance', 'bank_todo_nudge_days', '7,21'), ('finance', 'finance', 'loan_end_notice_months', '2')
 ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
 INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
-  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'), ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
+  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'), ('card_bill', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede'), ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
 ON CONFLICT (kind) DO NOTHING;
 
 -- due(Person, Tag): Schluessel in Reihenfolge; Merker liegen danach reserviert in pg_temp.l. done(sent) schliesst ab wie der Zeitplan.
@@ -329,6 +329,21 @@ BEGIN
   DELETE FROM agent.chat_prompts WHERE kind = 'debit_day';
   UPDATE finance.recurring_payments SET amount = -29.90 WHERE id = v_rp;
   RAISE NOTICE 'PASS [8b] Abbuchungstag';
+
+  -- [8c] Kreditkarte: eine bereitgelegte Frage wird einmal gemeldet, eine laufende oder entschiedene nicht
+  UPDATE finance.recurring_payments SET amount = -34.90 WHERE id = v_rp;
+  UPDATE finance.bank_statements SET card_bills = jsonb_set('[{"status": "ask", "keys": ["name:musterbank"], "amount": 412.80, "rest": 412.80, "month": null, "payments": [], "low": []}]'::jsonb, '{0,booked_on}', to_jsonb(t - 20)) WHERE id = v_stmt;
+  PERFORM finance.fn_queue_card_bill(jsonb_build_object('statement_id', v_stmt, 'chat_id', '1'));   -- geschickt hat den Auszug jemand anderes
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), 'card_bill:' || v_a, '[8c] Frage');
+  PERFORM pg_temp.done();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[8c] gemeldet');
+  DELETE FROM core.notification_state WHERE source = 'finance:card_bill';
+  UPDATE finance.card_bill_senders SET status = 'no', answered_at = now();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[8c] entschieden');
+  DELETE FROM agent.chat_prompts WHERE kind = 'card_bill'; DELETE FROM finance.card_bill_senders;
+  UPDATE finance.bank_statements SET card_bills = '[]' WHERE id = v_stmt;
+  UPDATE finance.recurring_payments SET amount = -29.90 WHERE id = v_rp;
+  RAISE NOTICE 'PASS [8c] Kreditkarte';
 
   -- [9] durch den ganzen Weg: eine Sache, ihre Frage wird genau gesendet; danach ist fuer heute Schluss
   DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; DELETE FROM agent.guide_onboarding_state;

@@ -1181,7 +1181,7 @@ BEGIN
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date))) END)
                   ORDER BY (m->>'line_date')::date, m->>'name') FROM jsonb_array_elements(v_to_book) m)
-            || finance.fn_statement_match_notes(v_to_book, v_acct.currency);
+            || finance.fn_card_bill_notes(v_bill->'bills', v_acct.currency) || finance.fn_statement_match_notes(v_to_book, v_acct.currency);
     END IF;
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book) m
                WHERE m->>'kind' <> 'savings_plan' AND abs((m->>'amount')::numeric - (m->>'expected')::numeric) > 0.005) THEN

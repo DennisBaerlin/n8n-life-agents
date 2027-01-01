@@ -58,5 +58,18 @@ BEGIN
   r := core.fn_render_prompt(v_id);
   IF (r->'buttons')::text LIKE '%cron_off%' THEN RAISE EXCEPTION 'FAIL [4 Mitglied sieht Abschalten]: %', r->'buttons'; END IF;
   RAISE NOTICE 'PASS [4 Mitglied ohne Abschalten]';
+
+  -- beside_text: am Bild steht die dritte Antwort neben "Als Text zeigen", am Text in einer eigenen Reihe
+  UPDATE agent.chat_prompts SET chat_id = '111', person_id = 'erika', card = v_card - 'extra_buttons',
+         options = '[{"key":"yes","label":"Ja, beide"},{"key":"no","label":"Nein, keine"},{"key":"each","label":"Einzeln","beside_text":true}]' WHERE id = v_id;
+  r := core.fn_render_prompt(v_id);
+  IF r->'buttons' IS DISTINCT FROM format('[[{"text":"Ja, beide","data":"q:%1$s:yes"},{"text":"Nein, keine","data":"q:%1$s:no"}],[{"text":"Einzeln","data":"q:%1$s:each","text_only":true}]]', v_id)::jsonb
+     OR (SELECT array_agg(b->>'data') FROM jsonb_array_elements(r->'picture'->'buttons_extra') x, jsonb_array_elements(x) b) IS DISTINCT FROM ARRAY[format('q:%s:each', v_id), format('q:%s:text', v_id)]
+     OR jsonb_array_length(r->'picture'->'buttons_extra') <> 1 THEN RAISE EXCEPTION 'FAIL [5 beside_text]: %', r; END IF;
+  -- ohne Bild bleibt nichts am Bild zu verstecken: kein text_only
+  UPDATE agent.chat_prompts SET card = v_card - 'extra_buttons' - 'picture' WHERE id = v_id;
+  r := core.fn_render_prompt(v_id);
+  IF jsonb_array_length(r->'buttons') <> 2 OR r ? 'picture' THEN RAISE EXCEPTION 'FAIL [5 ohne Bild]: %', r; END IF;
+  RAISE NOTICE 'PASS [5 dritte Antwort neben Als Text zeigen]';
 END $$;
 ROLLBACK;

@@ -431,6 +431,33 @@ BEGIN
   RAISE NOTICE 'PASS [13 in_run: eigener Lauf kein busy, wartende/offene Frage busy]';
 END $$;
 
+-- ---------- 13b) in_run: eine gesendete Meldung ohne Knoepfe sperrt die naechste Frage nicht; je Sache ersetzt eine neue Frage nur ihre eigene ----------
+DO $$
+DECLARE
+  r jsonb; v_old bigint; v_a bigint; v_b bigint;
+  c record;
+  v_q jsonb := jsonb_build_object('kind', 't_pkgkind', 'chat_id', '111', 'agent', 'agent.finance', 'options', '[{"key":"ok","label":"Ok"}]'::jsonb);
+BEGIN
+  FOR c IN SELECT * FROM (VALUES ('Meldung ohne Knoepfe', '[]'::jsonb, '{}'::jsonb, true, true), ('dieselbe ohne in_run', '[]', '{}', false, false),
+      ('mit Antwort', '[{"key":"ok","label":"Ok"}]', '{}', true, false),
+      ('mit Zusatz-Knopf', '[]', '{"extra_buttons":[{"label_key":"core.prompt.button.accept","data":"plan:ask:finance:account_short:7"}]}', true, false)) v(what, options, card, in_run, want) LOOP
+    DELETE FROM agent.chat_prompts WHERE chat_id = '111';
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, status, sent_at, message_id, card, options)
+    VALUES ('111', 'erika', 'agent.finance', 't_pkgkind', 'open', now(), 950, c.card, c.options) RETURNING id INTO v_old;
+    r := core.fn_queue_package_prompt(v_q || jsonb_build_object('in_run', c.in_run));
+    IF (r->>'ok')::boolean IS DISTINCT FROM c.want THEN RAISE EXCEPTION 'FAIL [13b %]: %', c.what, r; END IF;
+  END LOOP;
+
+  DELETE FROM agent.chat_prompts WHERE chat_id = '111';
+  v_a := (core.fn_queue_package_prompt(v_q || '{"prepared":true,"payload":{"subject":"1"}}')->>'prompt_id')::bigint;
+  v_b := (core.fn_queue_package_prompt(v_q || '{"prepared":true,"payload":{"subject":"2"}}')->>'prompt_id')::bigint;
+  PERFORM core.fn_queue_package_prompt(v_q || '{"in_run":true,"payload":{"subject":"1"}}');
+  IF (SELECT status FROM agent.chat_prompts WHERE id = v_a) <> 'superseded' OR (SELECT status FROM agent.chat_prompts WHERE id = v_b) <> 'queued' THEN
+    RAISE EXCEPTION 'FAIL [13b andere Sache ersetzt]'; END IF;
+  DELETE FROM agent.chat_prompts WHERE chat_id = '111';
+  RAISE NOTICE 'PASS [13b Meldung ohne Knoepfe, Sachen getrennt]';
+END $$;
+
 -- ---------- 14) nie gesendete supersede-Zeile nach 10 Minuten: Paket-Meldung wird nachgesendet, Core-Art verworfen ----------
 DO $$
 DECLARE

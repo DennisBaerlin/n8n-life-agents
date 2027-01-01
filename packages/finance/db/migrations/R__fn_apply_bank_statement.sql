@@ -42,7 +42,7 @@
 --   blocked.partner_lump_possible (kein Transfer, beide Staende wie auf ihren Auszuegen).
 --   Startbetrag des Gegenkontos (Prepare, matched.other_in_opening): fn_book_transfer mit skip_opening_leg bucht nur das Bein dieses
 --   Kontos, die Gruppe haengt daran (auch die Gebuehr). export_gap = Luecke App-Stand/Export (nur Datei mit App-Stand, sonst NULL).
---   Rueckgabe: {ok:true, statement_id, booked_count, transfers[], rest_outflow, rest_inflow, unmatched_in, unmatched_out, rest_other, rest_unexplained, rest_kind, export_gap, difference_candidates[], lump_offsets[], transfers_unclear[], pending_settled, trades_blocked[], export_unknown[], booked_tx_ids[], drift_amount, lump_amount, skipped_occurrences, redated_count,
+--   Rueckgabe: {ok:true, statement_id, has_card_bill (dann ruft das Werkzeug fn_queue_card_bill), booked_count, transfers[], rest_outflow, rest_inflow, unmatched_in, unmatched_out, rest_other, rest_unexplained, rest_kind, export_gap, difference_candidates[], lump_offsets[], transfers_unclear[], pending_settled, trades_blocked[], export_unknown[], booked_tx_ids[], drift_amount, lump_amount, skipped_occurrences, redated_count,
 --   learned_keys, learned_accounts[{account_id, account_name, account_label, account_number}] (IBAN-Lernen der Prepare, per fn_set_account
 --   gespeichert; gesperrt wie die Transfer-Gegenkonten), plan_adjusted[], loan_payments_resplit[] (fn_loan_resplit), savings_plan_estimated[], unknown_mandates[], balance_after,
 --   nur Datei-Import (source file, sonst NULL): balance_at_period_end (Stand am period_end), after_period (Summe der
@@ -455,6 +455,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true,
         'statement_id', v_stmt,
+        'has_card_bill', jsonb_array_length(v_prep->'card_bills') > 0,
         'booked_count', jsonb_array_length(v_prep->'matched')
                         + (SELECT count(*) FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e ? 'fee_add')::int
                         + CASE WHEN COALESCE((v_prep->>'interest_correction')::numeric, 0) <> 0 THEN 1 ELSE 0 END

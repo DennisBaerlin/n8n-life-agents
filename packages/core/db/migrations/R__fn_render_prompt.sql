@@ -8,6 +8,8 @@
 --     (die Karte bleibt).
 --   Knoepfe aus options [{key, label | label_key, label_params?}] mit data (= callback_data) q:<id>:<key>; alle in einer Reihe, wenn es
 --   hoechstens drei sind und ihre Beschriftungen zusammen hoechstens 36 Zeichen haben, sonst einer je Reihe.
+--   beside_text:true an der letzten Option: eine dritte Antwort, die keine Entscheidung ist („Einzeln waehlen“). Am Bild steht sie neben
+--   „Als Text zeigen“ (Karten-Regel 8 in docs/reference/ui.md), am Text in einer eigenen Reihe.
 --   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data, text_only?}]) haengen hinter den Antwort-Knoepfen, im Text- und im
 --   Bild-Weg; erlaubt nur data plan:<domain>, plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
 --   Antwort-Knoepfe stehen vorn: kappt der Versand auf seine festen Plaetze, fallen zuerst Zusatz-Knoepfe weg. card.extra_first
@@ -62,6 +64,7 @@ DECLARE
     v_fn    regprocedure;
     v_facts jsonb;
     v_btns  jsonb;
+    v_more  jsonb;   -- Antwort mit beside_text
     v_pic   jsonb;
 BEGIN
     SELECT * INTO v_row FROM agent.chat_prompts WHERE id = p_id;
@@ -103,6 +106,10 @@ BEGIN
                                         'data', format('q:%s:%s', v_row.id, o->>'key')) ORDER BY i)
       INTO v_btns FROM jsonb_array_elements(v_row.options) WITH ORDINALITY AS x(o, i);
     v_btns := COALESCE(v_btns, '[]'::jsonb);
+    IF v_row.options->-1->'beside_text' = 'true'::jsonb THEN
+        v_more := v_btns->-1;
+        v_btns := v_btns - (-1);
+    END IF;
     -- Zusatz-Knoepfe nur mit festen Wegen im Dienst (plan:<domain> = Plan-Knopf des Menues, plan:ask = Berater-Knopf mit seinen Sperren, cron_off = fester Owner-Knopf);
     -- die Muster begrenzen data unter 64 Byte. Mehr Knoepfe als Plaetze kappt der Dienst kern (Antwort-Knoepfe zuerst).
     v_btns := v_btns || COALESCE((
@@ -124,6 +131,9 @@ BEGIN
     ELSE
         v_btns := (SELECT jsonb_agg(jsonb_build_array(b) ORDER BY i) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
     END IF;
+    IF v_more IS NOT NULL THEN
+        v_btns := v_btns || jsonb_build_array(jsonb_build_array(v_more || CASE WHEN v_row.card ? 'picture' THEN '{"text_only": true}'::jsonb ELSE '{}'::jsonb END));
+    END IF;
     -- Bild nur mit Unterschrift: ohne sie koennte kein Tipp und keine veraltete Frage die Knoepfe am Foto wieder entfernen.
     IF jsonb_typeof(v_row.card->'picture') = 'object' AND NULLIF(v_row.card->'picture'->'caption'->>'key', '') IS NOT NULL THEN
         v_pic := jsonb_build_object(
@@ -131,8 +141,8 @@ BEGIN
             'data', core.fn_ui_render_values(COALESCE(v_row.card->'picture'->'data', '{}'::jsonb), v_lang),
             'caption', core.fn_ui_text(v_row.card->'picture'->'caption'->>'key', v_lang,
                                        COALESCE(v_row.card->'picture'->'caption'->'params', '{}'::jsonb)),
-            'buttons_extra', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang),
-                                                                                    'data', format('q:%s:text', v_row.id)))));
+            'buttons_extra', jsonb_build_array(CASE WHEN v_more IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_more) END
+                || jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang), 'data', format('q:%s:text', v_row.id)))));
     END IF;
     RETURN jsonb_build_object('card', jsonb_build_object('lines', v_lines), 'buttons', v_btns)
         || CASE WHEN v_pic IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('picture', v_pic) END;

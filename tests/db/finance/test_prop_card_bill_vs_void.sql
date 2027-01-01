@@ -3,6 +3,7 @@
 --   D1 zuruecknehmen(einlesen(x)) = x: Buchungen, fehlende Termine, offene Zahlungen ueber die Karte, Kontostand und Vorschau; die Marken bleiben
 --   D2 erneut einlesen = beim ersten Mal (Buchungen, Rest, Einmaliges, Merker)
 --   D3 die Buchungen eines Auszugs ergeben zusammen immer seine Zeilen, und kein Termin ist doppelt erledigt
+--   D4 nachtraeglich in die Abrechnung gelegte Zahlungen aendern weder Kontostand noch Summe, und D1 gilt auch danach
 --   Dazu der Fall von Hand: 1.000,00, Abrechnung 398,20 mit 14,99 + 10,99. Alle Werte erfunden.
 BEGIN;
 CREATE FUNCTION pg_temp.acct() RETURNS int LANGUAGE sql AS $$
@@ -62,7 +63,7 @@ END $$;
 
 DO $$
 DECLARE
-  a int; l jsonb; v0 jsonb; v1 jsonb; v_rp int; v_amt numeric; v_ps date; v_pe date; v_stand numeric; v_voll int := 0; v_niedrig int := 0; v_namen text[] := ARRAY['Streaming', 'Musik', 'Zeitung', 'Cloud'];
+  a int; l jsonb; v0 jsonb; v1 jsonb; v_rp int; v_amt numeric; v_ps date; v_pe date; v_stand numeric; v_voll int := 0; v_niedrig int := 0; v_spaet int := 0; v_st int; v_bills jsonb; v_namen text[] := ARRAY['Streaming', 'Musik', 'Zeitung', 'Cloud'];
 BEGIN
   PERFORM setseed(0.4);
   FOR i IN 1..15 LOOP BEGIN   -- je Runde zurueckgerollt, sonst waechst der Bestand mit
@@ -90,6 +91,17 @@ BEGIN
         RAISE EXCEPTION 'FAIL [D3 doppelt % %]: %', i, mon, v1; END IF;
       v_voll := v_voll + jsonb_array_length(jsonb_path_query_array(v1->'auszug', '$[last][3][*].payments[*]'));
       v_niedrig := v_niedrig + jsonb_array_length(jsonb_path_query_array(v1->'auszug', '$[last][3][*].low[*]'));
+      -- nachtraeglich bucht „laeuft ueber die Karte“ uebersprungene Termine, „ist enthalten“ den ersten zu niedrigen: Kontostand und Summe bleiben, der Storno nimmt beides mit
+      SELECT s.id, s.card_bills INTO v_st, v_bills FROM finance.bank_statements s WHERE s.account_id = a AND s.period_end = v_pe;
+      v_stand := finance.fn_get_balance(a);
+      PERFORM finance.fn_card_bill_settle(v_st, ARRAY(SELECT DISTINCT (x->>'recurring_payment_id')::int FROM finance.bank_statements s, jsonb_array_elements(s.skipped) x WHERE s.id = v_st AND x ? 'recurring_payment_id'));
+      PERFORM finance.fn_card_bill_book(v_st, n::int - 1, jsonb_build_array(e->'low'->0)) FROM jsonb_array_elements(v_bills) WITH ORDINALITY x(e, n) WHERE jsonb_array_length(e->'low') > 0;
+      v_spaet := v_spaet + (SELECT COALESCE(sum(jsonb_array_length(e->'payments')), 0) FROM finance.bank_statements s, jsonb_array_elements(s.card_bills) e WHERE s.id = v_st)
+                         - (SELECT COALESCE(sum(jsonb_array_length(e->'payments')), 0) FROM jsonb_array_elements(v_bills) e);
+      IF finance.fn_get_balance(a) <> v_stand OR EXISTS (SELECT 1 FROM finance.bank_statements s, jsonb_array_elements(s.card_bills) e WHERE s.id = v_st AND e->>'status' = 'yes'
+             AND (e->>'rest')::numeric <> (e->>'amount')::numeric - (SELECT COALESCE(sum((q->>'amount')::numeric), 0) FROM jsonb_array_elements(e->'payments') q))
+         OR (SELECT COALESCE(sum(t.amount), 0) FROM finance.transactions t WHERE t.bank_statement_id = v_st) IS DISTINCT FROM COALESCE((SELECT sum((x->>'amount')::numeric) FROM jsonb_array_elements(l) x), 0) THEN
+        RAISE EXCEPTION 'FAIL [D4 % %]: % / %', i, mon, l, pg_temp.bild(a); END IF;
       PERFORM pg_temp.undo(a);
       IF pg_temp.bild(a) IS DISTINCT FROM v0 THEN RAISE EXCEPTION 'FAIL [D1 % %]: % / % / %', i, mon, l, v0, pg_temp.bild(a); END IF;
       PERFORM pg_temp.run(a, v_ps, v_pe, l);
@@ -97,7 +109,7 @@ BEGIN
     END LOOP;
     RAISE EXCEPTION USING ERRCODE = 'RS001', MESSAGE = 'rollback';
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END; END LOOP;
-  IF v_voll < 30 OR v_niedrig < 3 THEN RAISE EXCEPTION 'FAIL [zu wenig Faelle]: abgehakt %, zu niedrig %', v_voll, v_niedrig; END IF;
-  RAISE NOTICE 'PASS [D1-D3, abgehakt %, zu niedrig %]', v_voll, v_niedrig;
+  IF v_voll < 30 OR v_niedrig < 3 OR v_spaet < 5 THEN RAISE EXCEPTION 'FAIL [zu wenig Faelle]: abgehakt %, zu niedrig %, spaeter %', v_voll, v_niedrig, v_spaet; END IF;
+  RAISE NOTICE 'PASS [D1-D4, abgehakt %, zu niedrig %, spaeter %]', v_voll, v_niedrig, v_spaet;
 END $$;
 ROLLBACK;

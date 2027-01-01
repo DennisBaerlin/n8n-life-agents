@@ -364,3 +364,29 @@ test('reconcile_bank_statement: scheitert nach der Buchung die Suche nach Dauera
     assert.ok('question_open' in got, JSON.stringify(Object.keys(got)));
   } finally { await b.admin.many('ALTER FUNCTION finance.fn_import_stage_recurring_away(jsonb) RENAME TO fn_import_stage_recurring'); }
 });
+
+test('Nach dem Buchen fragt die Datenbank nach der Kreditkartenabrechnung, bei Auszug und Export; scheitert das, kommt der fertige Satz trotzdem an', async () => {
+  await b.admin.many("INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES ('card_bill', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING");
+  const BILL = 'Kreditkartenabrechnung';
+  const asked = async () => (await b.admin.many<{ asked: string }>("SELECT a.name || ': ' || (c.payload->>'ask') AS asked FROM agent.chat_prompts c JOIN finance.accounts a ON a.id = (c.payload->>'account_id')::int WHERE c.kind = 'card_bill' ORDER BY c.id")).map((r) => r.asked);
+  const pdf = async (name: string, iban: string): Promise<Parked> => {
+    await saved('finance.fn_create_account', { name, account_type: 'cash', currency: 'EUR', account_number: iban, opening_balance: 2000, opening_balance_date: month.at(0, 0) });
+    return b.card(TOOL, { file_id: 'a1', doc_hint: 'Auszug', ...REPLY }, (await reader({ ...STATEMENT, account_number: iban, closing_balance: 1587.2, lines: [line(18, -412.8, 'Musterbank', { purpose: BILL })] })).ctx);
+  };
+  const first = await pdf('Kartenkonto A', 'DE54000000000000000064');
+  assert.deepEqual(await asked(), [], 'nicht schon vor dem Ja');
+  assert.equal(plain(await b.commit(first)).ok, true);
+  assert.deepEqual(await asked(), ['Kartenkonto A: bill']);
+
+  await saved('finance.fn_create_account', { name: 'Kartenkonto B', account_type: 'cash', currency: 'EUR', bank: 'N26', opening_balance: 1000, opening_balance_date: ago(20) });
+  const rows = [N26_HEAD, n26(9, '-412.80').map((c, i) => (N26_HEAD[i] === 'Payment Reference' ? BILL : c === 'Presentment' ? 'Direct Debit' : c))];
+  const file: FileReply = { ok: true, mime: 'text/csv', bytes: Buffer.from(rows.map((r) => r.map((x) => `"${x}"`).join(',')).join('\n')) };
+  await b.commit(await b.card(EXPORT, { file_id: 'f4', account_name: 'Kartenkonto B', closing_balance: '587.20', ...REPLY }, await b.context(OWNER, { task: 'Die App zeigt 587.20 Euro', files: { fetch: async () => file } })));
+  assert.deepEqual(await asked(), ['Kartenkonto A: bill', 'Kartenkonto B: bill']);
+
+  const broken = await pdf('Kartenkonto C', 'DE27000000000000000065');
+  await b.admin.many('ALTER FUNCTION finance.fn_queue_card_bill(jsonb) RENAME TO fn_queue_card_bill_away');
+  try {
+    assert.match(String(plain(await b.commit(broken)).tell_user), /Kartenkonto C/);
+  } finally { await b.admin.many('ALTER FUNCTION finance.fn_queue_card_bill_away(jsonb) RENAME TO fn_queue_card_bill'); }
+});

@@ -519,6 +519,14 @@ test('Nur an der Text-Fassung: ein so markierter Knopf fehlt am Bild, auch bei d
   assert.deepEqual(of([[yes], [no], [textOff], [more]]).picture!.rows, [[yes, no], [more], [btn('q:1:text')]], 'er nimmt am Bild keinem anderen den Platz');
 });
 
+test('Dritte Antwort neben „Als Text zeigen“: am Text behält sie ihre eigene Reihe unter den zwei anderen', () => {
+  const [yes, no, each] = ['q:1:yes', 'q:1:no', 'q:1:each'].map((d) => btn(d)) as [JsonObject, JsonObject, JsonObject];
+  const picture = { template: 'notice', lang: 'de', data: { title: 'x' }, caption: 'Zeile', buttons_extra: [[each, btn('q:1:text')]] };
+  const card = buildPrompt({ send: true, prompt_id: 1, card: { lines: [] }, buttons: [[yes, no], [{ ...each, text_only: true }]], picture }).card!;
+  assert.deepEqual(card.picture!.rows, [[yes, no], [each, btn('q:1:text')]]);
+  assert.deepEqual(card.buttons, [[yes, no], [each]]);
+});
+
 const ASK: DuePrompt = { replied: false, runStartedAt: '', sendNext: 'true', agent: '' };
 const RECALL: DuePrompt = { ...ASK, agent: 'agent.rat' };
 const picture = { template: 'progress', data: { title: 'Notgroschen' }, caption: { key: 'core.list.show_text', params: {} } };

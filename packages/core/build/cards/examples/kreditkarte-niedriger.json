@@ -1,0 +1,11 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Abrechnung niedriger als geplant",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"row": {"symbol": "💳", "name": "Abrechnung Januar", "value": "20,00 €"}},
+    {"fact": {"name": "Abgebucht am", "value": "5. Februar"}},
+    {"section": {"label": "GEPLANTE ZAHLUNGEN"}},
+    {"row": {"symbol": "💸", "name": "Beispiel-Streaming", "value": "14,99 €"}},
+    {"row": {"symbol": "💸", "name": "Musik-Abo", "value": "10,99 €"}}
+  ],
+  "stamp": "Stand 08.02.2027" }, "theme": "light" }

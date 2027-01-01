@@ -427,4 +427,23 @@ BEGIN
   PERFORM set_config('t_cb.today', '', true);
   RAISE NOTICE 'PASS [V Vormerkung und Uebertrag]';
 END $$;
+
+-- (H) Satz auf der Buchungs-Karte je Abrechnung, in der etwas steckt: mit und ohne Rest, eine und zwei Zahlungen; zwei Termine derselben zaehlen als ein Name
+DO $$
+DECLARE a int; x record; p jsonb;
+BEGIN
+  FOR x IN SELECT * FROM (VALUES (398.20, 2, 'card_bill_rest Beispiel-Streaming,Musik-Abo 398.20 372.22'), (25.98, 2, 'card_bill Beispiel-Streaming,Musik-Abo 25.98 0.00'),
+                                 (398.20, 1, 'card_bill_rest_one Beispiel-Streaming 398.20 383.21'), (14.99, 1, 'card_bill_one Beispiel-Streaming 14.99 0.00'), (20.00, 2, NULL)) v(bill, n, want) LOOP
+    a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.mark(pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 5)));
+    IF x.n = 2 THEN PERFORM pg_temp.mark(pg_temp.rp(a, 'Musik-Abo', -10.99, pg_temp.day(1, 5))); END IF;
+    p := pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, 20), x.bill)));
+    PERFORM pg_temp.soll('H ' || x.bill || '/' || x.n, (SELECT string_agg(concat_ws(' ', split_part(e->>'value', '.', 3), (SELECT string_agg(z #>> '{}', ',' ORDER BY z #>> '{}') FROM jsonb_path_query(e->'params'->'names', '$.** ? (@.type() == "string" && @ like_regex "^[BM]")') z),
+                e->'params'->'amount'->>'value', e->'params'->'rest'->>'value'), ', ') FROM jsonb_array_elements(p->'card_lines') e WHERE e->>'value' LIKE 'finance.note.card_bill%' AND NOT COALESCE((e->>'detail')::boolean, false)), x.want);
+  END LOOP;
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.mark(pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 5)));
+  p := pg_temp.run(a, pg_temp.day(1, 1), pg_temp.feb(), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 20), 100)));
+  PERFORM pg_temp.soll('H zwei Termine', (SELECT string_agg(e->>'value' || (e->'params'->>'names') || (e->'params'->'rest'->>'value'), ', ') FROM jsonb_array_elements(p->'card_lines') e WHERE e->>'value' LIKE 'finance.note.card_bill%'),
+      'finance.note.card_bill_rest_oneBeispiel-Streaming70.02');
+  RAISE NOTICE 'PASS [H Satz auf der Karte]';
+END $$;
 ROLLBACK;

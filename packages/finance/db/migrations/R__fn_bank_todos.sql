@@ -3,7 +3,7 @@
 --   Eingabe wie fn_bank_setup_note (p_rp_id beliebiges Glied, p_event 'bank_setup'|'bank_change'|'bank_stop', p_params).
 --   Rueckgabe: die Notiz. Leere Notiz -> kein Punkt. Offener Punkt je Kopf hoechstens einer (Partial-UNIQUE):
 --     setup+change und setup+stop bleiben setup; change+stop -> stop; stop+setup/change -> change, lief die eigene Kette nie -> setup;
---     change ohne offenen Punkt und nie gelaufen -> setup. Lief die Kette bei offenem setup schon, ist sie eingerichtet, auch ohne Tipp:
+--     change ohne offenen Punkt und nie gelaufen -> setup. Gelaufen heisst gebucht oder laut Angabe bei der Bank (executed_by bank). Lief die Kette bei offenem setup schon, ist sie eingerichtet, auch ohne Tipp:
 --     setup ist erledigt, das neue Ereignis wird ein eigener Punkt (als setup bliebe es unsichtbar, fn_bank_todo_visible).
 --   Ein schon gesendeter Punkt wird ersetzt statt geaendert (erledigt + neue Zeile in derselben Transaktion): Merker und Knopf haengen an
 --   der id, und der alte Knopf darf keinen Betrag oder Tag abhaken, den seine Nachricht nicht nannte. Nur ein stop, der die Art
@@ -28,7 +28,9 @@ BEGIN
     IF v_new IS NULL THEN RAISE EXCEPTION 'fn_bank_note_recorded: unknown event %', p_event; END IF;
     IF v_note = '[]'::jsonb THEN RETURN v_note; END IF;
     v_head := finance.fn_recurring_lineage_head(p_rp_id);
-    v_ran := EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head)));
+    -- die Angabe des Nutzers zaehlt wie eine Buchung: ein aus dem Auszug uebernommener Dauerauftrag laeuft schon, gebucht ist sein Lauf noch nicht
+    v_ran := EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head)))
+             OR finance.fn_transfer_executed_by(v_head) = 'bank';
     SELECT * INTO v_row FROM finance.bank_todos WHERE head_id = v_head AND status = 'open' FOR UPDATE;
     IF v_row.event = 'setup' AND v_ran THEN
         UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_row.id;

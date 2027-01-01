@@ -204,6 +204,27 @@ BEGIN
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 
+  -- (1b) laeuft laut Angabe schon bei der Bank, gebucht ist noch nichts: derselbe Knopf
+  BEGIN
+    h := pg_temp.haus(); g := pg_temp.giro(); o := pg_temp.pay(g, 'Ausgleich', -1400, 1, h); UPDATE finance.recurring_payments SET executed_by = 'bank' WHERE id = o;
+    PERFORM pg_temp.morning();
+    r := pg_temp.tap('yes');
+    PERFORM pg_temp.eq(r->'edit'->>'append', 'Gut, ich rechne ab ' || d || ' mit 1.550,00 €. Tippe hier, sobald der Dauerauftrag bei Lindenbank geändert ist.', '1b Satz');
+    PERFORM pg_temp.eq(format('%s %s', r->'edit'->'buttons'->0->0->>'text', (SELECT string_agg(event, ',') FROM finance.bank_todos WHERE status = 'open')), 'Bei Lindenbank erledigt change', '1b Knopf');
+    PERFORM pg_temp.back();
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  -- (1c) nach der Frage kommt ein Nebenjob dazu. Ab der dritten Ausfuehrung: neu gefragt wuerde nicht mehr (1.215,98), das Ja zu 1.550 gilt noch. Ab der naechsten: abgelehnt
+  FOR c IN SELECT * FROM (VALUES (3, '1400 ab frueher, 1550 ab ' || f), (1, '1400 ab frueher')) v(months, want) LOOP
+    BEGIN
+      h := pg_temp.haus(); g := pg_temp.giro(); o := pg_temp.ord(g, h, 1400); PERFORM pg_temp.morning(); x := pg_temp.pay(h, 'Nebenjob', 300);
+      UPDATE finance.recurring_payments SET first_payment_date = (f + make_interval(months => c.months))::date, valid_from = (f + make_interval(months => c.months))::date WHERE id = x;
+      PERFORM pg_temp.eq(finance.fn_balance_order_findings()->>'items', '[]', '1c neu gefragt');
+      r := pg_temp.tap('yes');
+      PERFORM pg_temp.eq(pg_temp.plan(h), c.want, format('1c Ja, Nebenjob nach %s Monaten', c.months));
+      PERFORM pg_temp.back();
+    EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  END LOOP;
+
   -- (2) der naechste Termin ist zu nah (weniger als drei Tage), noch offen oder schon gebucht: er behaelt den alten Betrag, das Ja gilt ab dem danach
   v_near := (SELECT min(x1::date) FROM generate_series(CURRENT_DATE, CURRENT_DATE + 2, interval '1 day') x1 WHERE extract(day FROM x1) <= 28 OR extract(day FROM x1 + interval '1 day') = 1);
   v_dom := CASE WHEN extract(day FROM v_near) <= 28 THEN extract(day FROM v_near) ELSE -1 END;

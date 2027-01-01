@@ -97,6 +97,9 @@ Rechnung `fn_balance_order_need`, Fund `fn_balance_order_findings`, Frage `fn_ba
 - **Die Folge wartet auf die Ursache:** Offene Fragen zu Abbuchungstag und Kreditkarte ändern dieselben Zahlungen, darum ruht die Frage zum Konto bis zu `balance_order_wait_days` Tage.
 - **Nie am selben Tag wie „Geld wird knapp“:** in beide Richtungen, über `told_on` und den Merker der Morgen-Nachricht. Nur `told_on` reichte nicht: Scheitert das Senden, schwiege sonst auch die Warnung. Ausnahme ist die Antwort auf einen Kontoauszug, den der Nutzer danach selbst schickt.
 - **Kein Stichtag in der Merkzeile:** Er wird bei Anzeige und Antwort neu gerechnet. Ein „Ja“ nach dem Termin gilt ab dem nächsten.
+- **Im Übergang gibt es zwei richtige Zahlen.** Beginnt im April ein Eingang, braucht das Konto davor mehr und danach weniger. Eine einzelne Zahl schlug erst hoch, dann runter vor. Darum zählt Erhöhen alles fest Geplante, Senken nur Geld, das schon einmal da war, und beides muss für die nächsten drei Ausführungen gelten. Der Preis: Was nur ein, zwei Monate fehlt, meldet „Geld wird knapp“ statt dieser Frage.
+- **Eine gestellte Frage gilt weiter, wenn eine neue Ausführung dazukommt.** Mit jedem Stichtag rückt eine dritte nach; ohne `p_asked` ginge das „Ja“ am Tag danach ins Leere.
+- **Grenze an der Quelle:** Ein Gehalt, das erst nach der dritten Ausführung endet, gilt als ausreichend. Weiter zu schauen hieße, heute vor etwas zu warnen, das sich bis dahin meist ändert.
 
 ## Ersteinrichtung aus einer Datei
 

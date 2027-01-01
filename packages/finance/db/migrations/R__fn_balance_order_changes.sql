@@ -7,7 +7,8 @@
 --   Familie: fn_balance_order_recipient(source_id, target_id) (READ) = Person, die gefragt wird: der Partner, dem das Quellkonto gehoert, wenn auch das Ziel seines
 --     oder ein Haushaltskonto ist („So gerechnet“ zeigt dessen Zahlungen), sonst der Owner.
 --   Familie: fn_balance_order_item(notice_id) (READ) = die Meldung, neu gerechnet: Fund + gewaehlte source_account_id und was dort fehlt (source_short). sources nur, was
---     die gefragte Person waehlen darf; faellt das gewaehlte Konto weg, ist die Quelle wieder offen. NULL: beantwortet, oder Richtung oder Betrag stimmen nicht mehr.
+--     die gefragte Person waehlen darf; faellt das gewaehlte Konto weg, ist die Quelle wieder offen. NULL: beantwortet, oder Richtung oder Betrag stimmen auch
+--     fuer die naechste Ausfuehrung nicht mehr (fn_balance_order_findings.p_asked).
 --   Familie: fn_balance_order_wait(account_id) (READ) = heute nicht fragen, denn zum Konto ist eine andere Frage offen (Abbuchungstag, Kreditkarte; in jedem Chat,
 --     hoechstens balance_order_wait_days alt), „Geld wird knapp“ kam heute, oder heute kam ein Auszug (seine Antwort nennt den Engpass). Ob „Geld wird knapp“ noch
 --     kommen kann, prueft der Aufrufer (fn_account_short_pending, teuer). Liest agent.chat_prompts, darum nur unter der Host-Rolle.
@@ -39,7 +40,7 @@ DECLARE
 BEGIN
     SELECT * INTO n FROM finance.balance_order_notices x WHERE x.id = p_notice_id AND x.status = 'asked';
     IF NOT FOUND THEN RETURN NULL; END IF;
-    f := finance.fn_balance_order_findings(core.fn_today(), n.account_id)->'items'->0;
+    f := finance.fn_balance_order_findings(core.fn_today(), n.account_id, n.new_amount)->'items'->0;
     IF f->>'direction' IS DISTINCT FROM n.direction OR (f->>'new_amount')::numeric IS DISTINCT FROM n.new_amount THEN RETURN NULL; END IF;
     IF n.direction <> 'new' THEN RETURN f; END IF;
     v_all := EXISTS (SELECT 1 FROM core.fn_household_persons() hp WHERE hp.person_id = n.person_id AND hp.role = 'owner');

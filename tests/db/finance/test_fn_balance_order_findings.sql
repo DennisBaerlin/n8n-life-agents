@@ -167,19 +167,16 @@ BEGIN
        pg_temp.pay({H},''Kurs'',-10,15,''2026-01-01'',''2027-03-16'')', 'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | -'),
     ('Ende erklaert es nicht', '2027-03-10', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2027-02-28''), pg_temp.pay({H},''Kurs'',-10,15,''2026-01-01'',''2027-03-16'')',
       'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | -'),
-    -- Geld zaehlt erst, wenn es vor der naechsten Ausfuehrung ankommt: im Maerz fehlt es noch. Ab 1.4.: 1.515,98 - 300 = 1.215,98
+    -- fest geplantes Geld verhindert das Erhoehen (1.515,98 - 300 = 1.215,98), senken darf es erst, wenn es einmal da war
     ('Eingang ab 1.4., 30.1.', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')', NULL),
-    ('Eingang ab 1.4., Auftrag 1.400', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')',
-      'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -'),
-    ('Eingang ab 1.4., 27.2.', '2027-02-27', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.est({H},60,''2027-01-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')',
-      'down 1550.00 > 1250 ab 2027-04-01 | G | - | 384.02 | -'),
-    ('Eingang setzt im Maerz aus', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.change(pg_temp.pay({H},''Nebenjob'',300),''2027-04-01'',300,''2027-02-02'')',
-      'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -'),
+    ('Eingang ab 1.4., Auftrag 1.400', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')', NULL),
+    ('Eingang ab 1.4., 27.2.', '2027-02-27', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.est({H},60,''2027-01-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')', NULL),
+    ('Eingang setzt im Maerz aus', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.change(pg_temp.pay({H},''Nebenjob'',300),''2027-04-01'',300,''2027-02-02'')', NULL),
     -- 27.2., dann 30.3.: dazwischen liegen zwei Ausfuehrungen am 28., der Eingang laeuft trotzdem
     ('Eingang am vorletzten Tag', '2027-02-12', 'SELECT pg_temp.ord({G},{H},1250,''2020-01-01'',NULL,28), pg_temp.pay({H},''Nebenjob'',300); UPDATE finance.recurring_payments SET schedule_day_of_month = -2 WHERE account_id = {H} AND amount > 0', NULL),
     -- ab 1.4.: 1.515,98 - 200 = 1.315,98
-    ('zweiter Auftrag ab 1.4., 30.1.', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2026-12-31''), pg_temp.ord({G},{H},200,''2027-04-01'')', 'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -'),
-    ('zweiter Auftrag ab 1.4., 27.2.', '2027-02-27', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2027-01-31''), pg_temp.ord({G},{H},200,''2027-04-01'')', 'down 1400.00 > 1350 ab 2027-04-01 | G | - | 134.02 | -'),
+    ('zweiter Auftrag ab 1.4., 30.1.', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2026-12-31''), pg_temp.ord({G},{H},200,''2027-04-01'')', NULL),
+    ('zweiter Auftrag ab 1.4., 27.2.', '2027-02-27', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2027-01-31''), pg_temp.ord({G},{H},200,''2027-04-01'')', NULL),
     ('zweiter endet, letzter Termin ausgelassen', '2027-01-12', 'SELECT pg_temp.ord({G},{H},1000); INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (pg_temp.ord({G},{H},400,''2020-01-01'',''2027-02-02''), ''2027-02-01'')',
       'up 1000.00 > 1550 ab 2027-02-01 | G | - | -465.98 | -'),
     ('am Monatsende', '2027-03-10', 'SELECT pg_temp.ord({G},{H},1400,''2020-01-01'',NULL,1); UPDATE finance.recurring_payments SET schedule_day_of_month = -1 WHERE target_account_id = {H}',
@@ -294,10 +291,10 @@ BEGIN
   v_new := pg_temp.change(v_old, '2026-06-05', -1300);
   r := finance.fn_balance_order_findings('2027-01-12');
   IF r IS DISTINCT FROM jsonb_build_object('ok', true, 'items', jsonb_build_array(
-       jsonb_build_object('account_id', h, 'direction', 'up', 'currency', 'EUR', 'on_date', '2027-02-05', 'day', 5, 'old_amount', 1300.00, 'new_amount', 1550, 'order_root_id', v_old, 'order_head_id', v_new,
+       jsonb_build_object('account_id', h, 'direction', 'up', 'currency', 'EUR', 'on_date', '2027-02-05', 'calc_on', '2027-02-05', 'day', 5, 'old_amount', 1300.00, 'new_amount', 1550, 'order_root_id', v_old, 'order_head_id', v_new,
                           'source_account_id', g, 'source_short', NULL, 'sources', '[]'::jsonb, 'outflow', 1465.98, 'inflow', 1300.00, 'buffer_now', -165.98, 'cause', NULL),
        -- 350 + 50 = 400; die Quelle traegt den heutigen Auftrag: 2.800 - 600 - 1.300 - 400 - 400 = 100
-       jsonb_build_object('account_id', k, 'direction', 'new', 'currency', 'EUR', 'on_date', '2027-02-01', 'day', 1, 'old_amount', NULL, 'new_amount', 400, 'order_root_id', NULL, 'order_head_id', NULL,
+       jsonb_build_object('account_id', k, 'direction', 'new', 'currency', 'EUR', 'on_date', '2027-02-01', 'calc_on', '2027-02-01', 'day', 1, 'old_amount', NULL, 'new_amount', 400, 'order_root_id', NULL, 'order_head_id', NULL,
                           'source_account_id', g, 'source_short', NULL, 'sources', -- H steht nicht zur Wahl: Es wird selbst per Ausgleich versorgt
                             jsonb_build_array(jsonb_build_object('account_id', g, 'income', 2800.00, 'left', 100.00, 'short', NULL, 'enough', true)),
                           'outflow', 350.00, 'inflow', 0, 'buffer_now', -350.00, 'cause', NULL))) THEN

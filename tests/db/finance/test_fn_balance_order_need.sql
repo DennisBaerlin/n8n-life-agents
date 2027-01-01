@@ -92,23 +92,27 @@ BEGIN
   v_rp := pg_temp.pay(v_a, 'Strom', -96, 5); v_in := pg_temp.pay(v_a, 'Gehalt', 300, 27);
   PERFORM pg_temp.pay(v_a, 'Bonus', 3600, 27, '2020-06-01', NULL, 1, 'year'), pg_temp.pay(v_a, 'Elterngeld', 1800, 14, '2026-11-01', '2027-11-01');
   r := finance.fn_balance_order_need(v_a, '2027-02-01');
-  PERFORM pg_temp.eq('2 Eingaenge', pg_temp.txt(r->'incomes'), 'Gehalt 300.00/3600.00');
-  PERFORM pg_temp.eq('2 Bedarf', ARRAY[r->>'outflow', r->>'income', r->>'need']::numeric[], ARRAY[211, 300, -39]::numeric[]);
+  PERFORM pg_temp.eq('2 Eingaenge', pg_temp.txt(r->'incomes'), 'Elterngeld 1800.00/21600.00, Gehalt 300.00/3600.00');
+  PERFORM pg_temp.eq('2 Bedarf', ARRAY[r->>'outflow', r->>'income', r->>'need']::numeric[], ARRAY[211, 2100, -1839]::numeric[]);
+  -- befristet: am 1.10. kommt noch der 14.10., am 15.10. nichts mehr
+  PERFORM pg_temp.eq('2 letzter Termin im Fenster', (finance.fn_balance_order_need(v_a, '2027-10-01')->>'income')::numeric, 2100::numeric);
+  PERFORM pg_temp.eq('2 nach dem letzten Termin', (finance.fn_balance_order_need(v_a, '2027-10-15')->>'income')::numeric, 300::numeric);
   UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_rp;
   PERFORM pg_temp.eq('2 Zahlung pausiert', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'outflow')::numeric, 115::numeric);
   PERFORM pg_temp.eq('2 Pause ist kein Ende', finance.fn_balance_order_need(v_a, '2027-02-01', '2027-01-12')->'ended', '[]'::jsonb);
   UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_in;
-  PERFORM pg_temp.eq('2 Eingang pausiert', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'income')::numeric, 0::numeric);
+  PERFORM pg_temp.eq('2 Eingang pausiert', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'income')::numeric, 1800::numeric);
 
   -- erwartete Steuererstattung: ihr Tag ist offen
   v_in := pg_temp.pay(v_a, 'Erstattung', 150, 20);
   INSERT INTO finance.tax_assessments (kind, tax_year, assessment_date, assessed_total, paid_total, refunded_total) VALUES ('income_tax', 2026, '2027-01-04', 1000, 1150, 0) RETURNING id INTO v_tax;
   INSERT INTO finance.tax_assessment_payments (tax_assessment_id, recurring_payment_id) VALUES (v_tax, v_in);
-  PERFORM pg_temp.eq('2 Erstattung', finance.fn_balance_order_need(v_a, '2027-02-01')->'incomes', '[]'::jsonb);
-  -- neuer Eingang: erst wenn er vor der naechsten Ausfuehrung kommt (1.3. bzw. 2.3.)
+  PERFORM pg_temp.eq('2 Erstattung', pg_temp.txt(finance.fn_balance_order_need(v_a, '2027-02-01')->'incomes'), 'Elterngeld 1800.00/21600.00');
+  -- neuer Eingang: dasselbe Fenster wie bei Zahlungen. 29.1. + 1 Monat = 28.2., + 3 = 3.3.; 1.1. -> 4.2.
   PERFORM pg_temp.pay(v_a, 'Nebenjob', 100, 1, '2027-03-01');
-  PERFORM pg_temp.eq('2 neuer Eingang, zu spaet', finance.fn_balance_order_need(v_a, '2027-02-01')->'incomes', '[]'::jsonb);
-  PERFORM pg_temp.eq('2 neuer Eingang', pg_temp.txt(finance.fn_balance_order_need(v_a, '2027-02-02')->'incomes'), 'Nebenjob 100.00/1200.00');
+  PERFORM pg_temp.eq('2 neuer Eingang, zu spaet', pg_temp.txt(finance.fn_balance_order_need(v_a, '2027-01-01')->'incomes'), 'Elterngeld 1800.00/21600.00');
+  PERFORM pg_temp.eq('2 neuer Eingang im Fenster', pg_temp.txt(finance.fn_balance_order_need(v_a, '2027-02-01')->'incomes'), 'Elterngeld 1800.00/21600.00, Nebenjob 100.00/1200.00');
+  PERFORM pg_temp.eq('2 neuer Eingang', pg_temp.txt(finance.fn_balance_order_need(v_a, '2027-02-02')->'incomes'), 'Elterngeld 1800.00/21600.00, Nebenjob 100.00/1200.00');
   RAISE NOTICE 'PASS [2] Rhythmus, Einmaliges, Pause, Eingaenge';
 END $$;
 
@@ -167,11 +171,39 @@ BEGIN
   UPDATE finance.savings_goals SET recurring_payment_id = NULL WHERE id = v_goal;
   UPDATE finance.savings_goals SET recurring_payment_id = v_rate WHERE id = v_other;
   PERFORM pg_temp.eq('4 fremdes Ziel', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'outflow')::numeric, 140::numeric);
-  -- eine Rate, die erst zur naechsten Ausfuehrung beginnt, deckt noch nichts
+  -- eine neue Rate deckt, sobald ihr erster Termin im Fenster liegt; belegt ist sie erst danach
   UPDATE finance.savings_goals SET recurring_payment_id = pg_temp.pay(v_g, 'Neue Rate', -50, 1, '2027-03-01', NULL, 1, 'month', v_a) WHERE id = v_goal;
-  PERFORM pg_temp.eq('4 Rate beginnt spaeter', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'outflow')::numeric, 140::numeric);
+  PERFORM pg_temp.eq('4 Rate beginnt spaeter', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'outflow')::numeric, 90::numeric);
+  PERFORM pg_temp.eq('4 Rate geplant, nicht belegt', (finance.fn_balance_order_need(v_a, '2027-03-01', '2027-02-26', '2027-02-26')->>'outflow')::numeric, 140::numeric);
+  PERFORM pg_temp.eq('4 Rate belegt', (finance.fn_balance_order_need(v_a, '2027-04-01', '2027-03-02', '2027-03-02')->>'outflow')::numeric, 90::numeric);
   PERFORM pg_temp.eq('4 Rate beginnt', (finance.fn_balance_order_need(v_a, '2027-02-02')->>'outflow')::numeric, 90::numeric);
   RAISE NOTICE 'PASS [4] Sparplan aus einem Sparziel';
+END $$;
+
+-- [4b] Ziel-Geld ohne Rate bezahlt jeden Kauf nur einmal. Plan 100 am 15. ab 15.1., heute 12.1., 250 auf dem Konto
+DO $$
+DECLARE v_a int := pg_temp.acc('__bon_vierb__'); v_q int := pg_temp.acc('__bon_vierb_q__'); v_dep int; v_goal int; v_plan int; v_rate int;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('__bon_depot_b__', 'stocks_depot', 'EUR', 'active', v_a) RETURNING id INTO v_dep;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('__bon Boot', 50000, '2040-01-01') RETURNING id INTO v_goal;
+  v_plan := pg_temp.pay(v_a, 'Plan', -100, 15, '2027-01-15');
+  INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id, savings_goal_id) VALUES ('__bon Plan B', v_dep, 'BON3', 'Welt ETF', v_plan, v_goal);
+  INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_goal, v_a, 250, 'manual');
+  -- davor verbraucht: 15.1. -> 150; 15.2. -> 50; 15.3. -> 0
+  PERFORM pg_temp.eq('4b je Ausfuehrung', ARRAY(SELECT (finance.fn_balance_order_need(v_a, d, '2027-01-12')->>'outflow')::numeric FROM unnest('{2027-02-01,2027-03-01,2027-04-01}'::date[]) d),
+                     ARRAY[0, 50, 100]::numeric[]);
+  -- der 15.1. ist vorbei, aber noch nicht gebucht: er zaehlt weiter; gebucht ist er schon vom Stand abgezogen
+  PERFORM pg_temp.eq('4b noch nicht gebucht', (finance.fn_balance_order_need(v_a, '2027-03-01', '2027-01-20')->>'outflow')::numeric, 50::numeric);
+  INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_goal, v_a, -100, 'manual');
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, recurring_payment_id, recurring_due_date) VALUES (v_a, -100, '2027-01-15', 'other', v_plan, '2027-01-15');
+  PERFORM pg_temp.eq('4b gebucht', (finance.fn_balance_order_need(v_a, '2027-03-01', '2027-01-20')->>'outflow')::numeric, 50::numeric);
+  -- Rate 60 am 1.: 150 + 60 (1.2.) - 100 (15.2.) = 110 vor dem 1.3.; vor dem 1.4. 110 + 60 - 100 = 70; danach 30, dann traegt die Rate mehr
+  v_rate := pg_temp.pay(v_q, 'Rate B', -60, 1, '2027-02-01', NULL, 1, 'month', v_a);
+  UPDATE finance.savings_goals SET recurring_payment_id = v_rate WHERE id = v_goal;
+  PERFORM pg_temp.eq('4b mit Rate', ARRAY(SELECT (finance.fn_balance_order_need(v_a, d, '2027-01-20')->>'outflow')::numeric FROM unnest('{2027-03-01,2027-04-01,2027-05-01}'::date[]) d),
+                     ARRAY[0, 30, 40]::numeric[]);
+  PERFORM pg_temp.eq('4b Rate nicht belegt', (finance.fn_balance_order_need(v_a, '2027-03-01', '2027-01-20', '2027-01-20')->>'outflow')::numeric, 50::numeric);
+  RAISE NOTICE 'PASS [4b] Ziel-Geld wird verbraucht';
 END $$;
 
 -- [5] Kredit: die Rate zaehlt bis zur letzten; kann eine Anschlussfinanzierung folgen, darueber hinaus
@@ -192,6 +224,41 @@ BEGIN
   IF (finance.fn_loan_runoff(v_id, t)->>'may_refinance')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [5 Aufbau] %', finance.fn_loan_runoff(v_id, t); END IF;
   PERFORM pg_temp.eq('5 Anschluss moeglich', (finance.fn_balance_order_need(v_a, v_last + 1)->>'outflow')::numeric, 300::numeric);
   RAISE NOTICE 'PASS [5] Kredit';
+END $$;
+
+-- [7] p_proven: nur Geld, das schon einmal da war, hoechstens mit dem Betrag von damals
+DO $$
+DECLARE v_a int := pg_temp.acc('__bon_sieben__'); v_g int := pg_temp.acc('__bon_sieben_q__'); v_rp int; v_new int;
+BEGIN
+  CREATE FUNCTION pg_temp.got(p_acc int, p_on date, p_day date) RETURNS text LANGUAGE sql AS $f$
+    SELECT pg_temp.txt((r->'incomes') || (r->'orders')) FROM finance.fn_balance_order_need(p_acc, p_on, p_day, p_day) r $f$;
+  PERFORM pg_temp.pay(v_a, 'Miete', -900);
+  v_rp := pg_temp.pay(v_a, 'Nebenjob', 300, 1, '2027-04-01');
+  PERFORM pg_temp.eq('7 Tag davor', pg_temp.got(v_a, '2027-04-03', '2027-03-31'), '');
+  PERFORM pg_temp.eq('7 am Tag', pg_temp.got(v_a, '2027-05-01', '2027-04-01'), 'Nebenjob 300.00/3600.00');
+  PERFORM pg_temp.eq('7 Abgaenge zaehlen gleich', (finance.fn_balance_order_need(v_a, '2027-04-03', '2027-03-31', '2027-03-31')->>'outflow')::numeric, 900::numeric);
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, '2027-04-01');
+  PERFORM pg_temp.eq('7 uebersprungen ist kein Beleg', pg_temp.got(v_a, '2027-05-01', '2027-04-12'), '');
+  PERFORM pg_temp.eq('7 der zweite kam', pg_temp.got(v_a, '2027-06-01', '2027-05-12'), 'Nebenjob 300.00/3600.00');
+  -- einmal ausgeblieben ist keine Luecke, eine Pause schon
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, '2027-06-01');
+  PERFORM pg_temp.eq('7 danach ausgeblieben', pg_temp.got(v_a, '2027-07-01', '2027-06-12'), 'Nebenjob 300.00/3600.00');
+  UPDATE finance.recurring_payment_skips SET paused = true WHERE recurring_payment_id = v_rp AND due_date = '2027-06-01';
+  PERFORM pg_temp.eq('7 nach einer Pause', pg_temp.got(v_a, '2027-07-01', '2027-06-12'), '');
+  PERFORM pg_temp.eq('7 wieder da', pg_temp.got(v_a, '2027-08-01', '2027-07-12'), 'Nebenjob 300.00/3600.00');
+  DELETE FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp;
+  -- mehr ab 1.6.: bis dahin belegt ist der alte Betrag; weniger zaehlt ab der Ausfuehrung, die es trifft
+  v_new := pg_temp.change(v_rp, '2027-06-01', 500);
+  PERFORM pg_temp.eq('7 mehr geplant', pg_temp.got(v_a, '2027-06-01', '2027-05-12'), 'Nebenjob 300.00/3600.00');
+  PERFORM pg_temp.eq('7 mehr kam', pg_temp.got(v_a, '2027-07-01', '2027-06-01'), 'Nebenjob 500.00/6000.00');
+  UPDATE finance.recurring_payments SET amount = 100 WHERE id = v_new;
+  PERFORM pg_temp.eq('7 weniger geplant', pg_temp.got(v_a, '2027-06-01', '2027-05-12'), 'Nebenjob 100.00/1200.00');
+  PERFORM pg_temp.eq('7 davor noch mehr', pg_temp.got(v_a, '2027-05-01', '2027-04-12'), 'Nebenjob 300.00/3600.00');
+  DELETE FROM finance.recurring_payments WHERE id = v_new; DELETE FROM finance.recurring_payments WHERE id = v_rp;
+  PERFORM pg_temp.pay(v_g, 'Zweiter', -200, 1, '2027-04-01', NULL, 1, 'month', v_a);
+  PERFORM pg_temp.eq('7 Auftrag geplant', pg_temp.got(v_a, '2027-04-03', '2027-03-31'), '');
+  PERFORM pg_temp.eq('7 Auftrag lief', pg_temp.got(v_a, '2027-05-01', '2027-04-01'), 'Zweiter 200.00/2400.00');
+  RAISE NOTICE 'PASS [7] belegtes Geld';
 END $$;
 
 -- [6] Uebertrag aus einem Konto in fremder Waehrung: umgerechnet, ohne Kurs gemeldet

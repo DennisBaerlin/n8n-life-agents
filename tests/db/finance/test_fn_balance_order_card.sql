@@ -316,6 +316,32 @@ BEGIN
       RAISE EXCEPTION 'FAIL [7 Zeichen]: %', r->'picture'->'data'->'body'; END IF;
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
-  RAISE NOTICE 'PASS fn_balance_order_card [reicht nicht, knapp, zu hoch, Ursache, fehlt, gelb, Kontowahl, Rechnung]';
+
+  -- (8) Uebergang: die Rechnung zeigt die Zeilen, aus denen der Betrag stammt. Hoch: der Kurs endet mit der naechsten Ausfuehrung (1.500 + 50), danach 1.300 + 50.
+  --     Runter: der Nebenjob steigt erst noch auf 500, belegt sind 300: 1.450 + 50 - 300 = 1.200
+  BEGIN
+    h := pg_temp.acc('Haushaltskonto', 'Musterbank'); g := pg_temp.giro(); PERFORM pg_temp.pay(h, 'Miete', -1300), pg_temp.ord(g, h, 1000);
+    o := pg_temp.pay(h, 'Kurs', -200); UPDATE finance.recurring_payments SET valid_to = pg_temp.first() + 1 WHERE id = o;
+    i := pg_temp.item(h);
+    PERFORM pg_temp.eq(format('%s %s %s', i->>'new_amount', i->>'on_date', i->>'calc_on'), format('1350 %s %s', pg_temp.first(), (pg_temp.first() + interval '1 month')::date), '8 hoch');
+    r := pg_temp.render(jsonb_build_object('item', i, 'view', 'calc'));
+    PERFORM pg_temp.eq(pg_temp.pic(r), 'Regelmäßige Zahlungen | Haushaltskonto / Musterbank | 1.300,00 € insgesamt im Monat | Miete 1.300,00 € (15.600,00 € im Jahr)', '8 hoch, Rechnung');
+    PERFORM pg_temp.eq(r->'picture'->>'caption', 'Dazu kommen 50,00 € Puffer, aufgerundet auf volle 50 € sind das 1.350,00 €. Änderst du den Dauerauftrag selbst bei Lindenbank?', '8 hoch, Satz');
+    PERFORM pg_temp.back();
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  BEGIN
+    h := pg_temp.haus(); DELETE FROM finance.recurring_payments WHERE account_id = h; g := pg_temp.giro(); PERFORM pg_temp.pay(h, 'Miete', -1300), pg_temp.ord(g, h, 1700);
+    UPDATE finance.accounts SET everyday_monthly = 150 WHERE id = h;
+    o := pg_temp.pay(h, 'Nebenjob', 300); UPDATE finance.recurring_payments SET valid_to = pg_temp.first() WHERE id = o;
+    INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_interval, schedule_unit, schedule_day_of_month, first_payment_date, valid_from, predecessor_id)
+    SELECT name, account_id, 500, 1, 'month', 1, first_payment_date, valid_to, id FROM finance.recurring_payments WHERE id = o;
+    i := pg_temp.item(h);
+    PERFORM pg_temp.eq(format('%s %s', i->>'direction', i->>'new_amount'), 'down 1200', '8 runter');
+    r := pg_temp.render(jsonb_build_object('item', i, 'view', 'calc'));
+    PERFORM pg_temp.eq(split_part(pg_temp.pic(r), 'KOMMT SCHON AN; ', 2), 'Nebenjob 300,00 € (3.600,00 € im Jahr)', '8 runter, Rechnung');
+    PERFORM pg_temp.eq(r->'picture'->>'caption', 'Davon kommen 300,00 € schon an, für den Rest und 50,00 € Puffer reichen aufgerundet 1.200,00 €. Änderst du den Dauerauftrag selbst bei Lindenbank?', '8 runter, Satz');
+    PERFORM pg_temp.back();
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  RAISE NOTICE 'PASS fn_balance_order_card [reicht nicht, knapp, zu hoch, Ursache, fehlt, gelb, Kontowahl, Rechnung, Uebergang]';
 END $$;
 ROLLBACK;

@@ -99,6 +99,7 @@ Zweiter Bestätigungsweg neben der Karte (`.claude/rules/agents.md` *Schreibzugr
 
 - **Vorschläge für Daueraufträge (`rsug`)** hängen an der Stufe `owner_info` von `tool_create_recurring_payment`/`_transfer`: Wird sie verschärft, muss der Handler mit (`contract_lint` 35).
 - **„Preis gestiegen“ (`price_up`):** Ein Mitglied übernimmt den neuen Betrag einer Konsum-Zahlung am **eigenen** Konto selbst, der Owner bekommt `owner_notice`, obwohl `tool_set_recurring_payment` auf `owner_approval` steht (Owner-Entscheid). Die answer_fn prüft den Konto-Inhaber, alles andere bleibt Owner-Sache; `contract_lint` 35 bindet die Art an die heutige Stufe.
+- **„Neuer Abbuchungstag“ (`debit_day`):** dieselbe Regel für den Tag. Ein Kind ändert auch am eigenen Konto nichts, dort entscheidet der Owner.
 - **Zeichen fürs Konto (`tool_send_account_emoji_picker`, Handler `acem`):** Der Tipp in der Auswahl speichert bewusst ohne Bestätigungs-Karte (Owner-Entscheid): Er ist selbst die Bestätigung des Owners, das Zeichen rechnet nichts und ist sofort wieder änderbar.
 - **Bargeld-Frage (`cash`):** Der Tipp ist die Antwort, keine Karte; er ändert kein Geld und ist bei der nächsten Bargeld-Frage umkehrbar.
 

@@ -304,6 +304,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `remind_bank_end_person` | `true` | boolean | Schaltet die Bank-Erinnerung an die Mitglieder für alle ein oder aus (true/false). | packages/finance/db/migrations/R__fn_bank_end_reminders.sql |
 | `remind_bank_todo` | `true` | boolean | Bank-Zettel an den Haushalts-Inhaber. | packages/finance/db/migrations/R__fn_bank_todos.sql |
 | `remind_bank_todo_person` | `true` | boolean | Bank-Zettel an erwachsene Mitglieder. | packages/finance/db/migrations/R__fn_bank_todos.sql |
+| `remind_debit_day` | `true` | boolean | Fragen, ob sich der Bot einen neuen Abbuchungstag merken soll. | packages/finance/db/migrations/R__fn_debit_day_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `remind_interest` | `true` | boolean | Schaltet die Erinnerung an Zinsgutschriften ein oder aus (true/false). | packages/finance/db/migrations/R__fn_interest_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql<br>packages/finance/kern/crons/remind_interest.ts |
 | `remind_loan_end` | `true` | boolean | Schaltet die Kredit-Erinnerung (Kredit läuft aus) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_loan_end_morning.sql<br>packages/finance/db/migrations/R__fn_open_items.sql |
 | `remind_missing_prices` | `true` | boolean | Schaltet den Kurs-Check (fehlende Wertpapierkurse melden) ein oder aus (true/false). | packages/finance/db/migrations/R__fn_price_gap_morning.sql |
@@ -330,6 +331,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `corporate_action_repeat_days` | `14` | integer >= 0 | Innerhalb so vieler Tage bucht der Bot denselben Aktiensplit kein zweites Mal. | packages/finance/db/finance.tables_init.sql<br>packages/finance/db/migrations/R__fn_corporate_action_guard.sql<br>packages/finance/db/migrations/R__fn_statement_corporate.sql |
 | `corporate_action_same_ratio_days` | `180` | integer >= 0 | Steht derselbe Aktiensplit in zwei Depots, gelten so viele Tage Abstand noch als ein und derselbe. | packages/finance/db/finance.tables_init.sql |
 | `coverage_buffer_eur` | `250` | number >= 0 | Puffer in Euro, unter den der vorausgesagte Kontostand nicht fallen soll. | packages/finance/db/migrations/R__fn_account_outlook.sql |
+| `debit_day_tolerance_days` | `3` | integer 0..27 | Ab mehr Tagen Abstand zum geplanten Tag zählt eine Abbuchung als neuer Abbuchungstag. | packages/finance/db/migrations/R__fn_debit_day_changes.sql |
 | `depot_cover_warn_pct` | `10` | number 0..100 | Ab wie viel Prozent Kursminus unter dem Ziel-Geld ein Depot gelb wird (darunter grau). | packages/finance/db/migrations/R__fn_depot_cover_state.sql |
 | `docs_ask_gap_days` | `7` | integer 1..28 | So viele Tage liegen mindestens zwischen zwei Bitten um Kontoauszüge. | packages/finance/db/migrations/R__fn_morning_due.sql |
 | `everyday_list_eur` | `100` | number >= 1 | Ab welchem Betrag eine Ausgabe aus dem Kontoauszug einzeln gespeichert und gezeigt wird | packages/finance/db/migrations/R__fn_statement_expenses.sql |
@@ -356,9 +358,9 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `setup_session_days` | `7` | integer 1..90 | So viele Tage merkt sich die Einrichtung aus einer Export-Datei ihren Stand. | packages/finance/db/migrations/R__fn_setup_session_cutoff.sql |
 | `spending_price_abs` | `1` | number >= 0.01 | Mindest-Aufschlag in Euro, ab dem der Bot eine Preiserhöhung meldet. | packages/finance/db/migrations/R__fn_price_increases.sql<br>packages/finance/db/migrations/R__fn_statement_plan_change.sql |
 | `spending_price_max_age_days` | `60` | integer >= 1 | Ältere Preiserhöhungen meldet der Bot nicht mehr nachträglich. | packages/finance/db/migrations/R__fn_price_increases.sql |
-| `spending_price_max_asks` | `2` | integer >= 1 | So oft fragt der Bot höchstens zur selben Preiserhöhung. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_max_asks` | `2` | integer >= 1 | So oft fragt der Bot höchstens zur selben Preiserhöhung oder zum selben neuen Abbuchungstag. | packages/finance/db/migrations/R__fn_debit_day_changes.sql<br>packages/finance/db/migrations/R__fn_price_increases.sql |
 | `spending_price_pct` | `5` | integer >= 1 | Ab so viel Prozent Aufschlag meldet der Bot, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_price_increases.sql<br>packages/finance/db/migrations/R__fn_statement_plan_change.sql |
-| `spending_price_reask_days` | `7` | integer >= 1 | Nach so vielen Tagen fragt der Bot eine unbeantwortete Preis-Meldung noch einmal. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_reask_days` | `7` | integer >= 1 | Nach so vielen Tagen kommt eine unbeantwortete Frage zu Preis oder Abbuchungstag noch einmal. | packages/finance/db/migrations/R__fn_debit_day_changes.sql<br>packages/finance/db/migrations/R__fn_price_increases.sql |
 | `split_price_clear_pct` | `40` | number >= 1 | Ab so viel Prozent Abstand erkennt der Bot am Kurs selbst, ob er schon nach einem Aktiensplit gilt. | packages/finance/db/finance.tables_init.sql |
 | `split_price_wait_days` | `7` | integer >= 0 | So viele Tage nach einem Aktiensplit wartet der Bot auf den neuen Kurs, bevor er ihn vermisst. | packages/finance/db/finance.tables_init.sql |
 | `statement_ask_days` | `3,17` | string | Ab diesen Tagen im Monat bittet der Bot um fehlende Kontoauszüge. | packages/finance/db/migrations/R__fn_morning_due.sql |

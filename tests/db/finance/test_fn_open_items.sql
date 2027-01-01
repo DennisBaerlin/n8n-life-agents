@@ -19,14 +19,14 @@ VALUES ('family', 'oi', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'age
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
 INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled)
 SELECT k, CASE WHEN k = 'drift_check' THEN 'core' ELSE 'finance' END, CASE WHEN k LIKE '%\_person' THEN 'person' ELSE 'household' END, TRUE
-FROM unnest(ARRAY['remind_price_up','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
+FROM unnest(ARRAY['remind_price_up','remind_debit_day','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
 ON CONFLICT (cron_key) DO UPDATE SET scope = excluded.scope, default_enabled = TRUE;
 INSERT INTO core.config (package, category, key, value)
 SELECT CASE WHEN k = 'drift_check' THEN 'core' ELSE 'finance' END, 'cron_enable', k, 'true'
-FROM unnest(ARRAY['remind_price_up','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
+FROM unnest(ARRAY['remind_price_up','remind_debit_day','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
 ON CONFLICT (category, key) DO UPDATE SET value = 'true';
 INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
-  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('recurring_group', 'finance.fn_prompt_answer_recurring_group', 'finance', 'supersede'),
+  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'), ('recurring_group', 'finance.fn_prompt_answer_recurring_group', 'finance', 'supersede'),
   ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
 ON CONFLICT (kind) DO NOTHING;
 INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed) VALUES ('open', 'core.fn_handle_open_cb', 'core', TRUE, TRUE)
@@ -82,6 +82,34 @@ BEGIN
   UPDATE finance.price_up_notices SET status = 'wrong', answered_at = now() WHERE id = v_n;
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1 beantwortet]'; END IF;
   RAISE NOTICE 'PASS [1] Preis';
+
+  -- [1b] neuer Abbuchungstag: da; Plan selbst angepasst, Schalter aus, Belege zurueckgenommen oder beantwortet -> weg
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('Sportverein', v_acc, -39.90, 'month', 13, make_date(extract(year FROM t)::int - 1, 2, 13), make_date(extract(year FROM t)::int - 1, 2, 13)) RETURNING id INTO v_rp;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in)
+    VALUES (v_acc, make_date(extract(year FROM t)::int - 1, 2, 1), make_date(extract(year FROM t)::int - 1, 3, 31), 0, 0, 'EUR', 2, 2, 0, 0) RETURNING id INTO v_s;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, recurring_payment_id, recurring_due_date, bank_statement_id)
+    SELECT v_acc, -39.90, make_date(extract(year FROM t)::int - 1, g, 1), 'other', v_rp, make_date(extract(year FROM t)::int - 1, g, 13), v_s FROM generate_series(2, 3) g;
+  INSERT INTO finance.debit_day_notices (root_id, old_day, new_day, due_date, person_id) VALUES (v_rp, 13, 1, make_date(extract(year FROM t)::int - 1, 3, 13), '__oi_o__') RETURNING id INTO v_n;
+  v_q := pg_temp.ask('debit_day', jsonb_build_object('notice_id', v_n, 'item', jsonb_build_object('root_id', v_rp, 'head_id', v_rp, 'name', 'Sportverein', 'old_day', 13, 'new_day', 1)));
+  r := pg_temp.item('__oi_o__', 'debit_day:' || v_n);
+  IF r->>'name' IS DISTINCT FROM 'Sportverein' OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_q OR r->>'emoji' IS DISTINCT FROM finance.fn_list_symbol('recurring', 'expense')
+     OR r->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.debit_day', jsonb_build_object('name', 'Sportverein', 'before', core.fn_ui_month_day(13), 'after', core.fn_ui_month_day(1)))
+     OR r->'banner'->>'value' IS DISTINCT FROM 'finance.open.debit_day_banner' THEN RAISE EXCEPTION 'FAIL [1b]: % / %', r, pg_temp.keys('__oi_o__'); END IF;
+  IF pg_temp.keys('__oi_p__') IS DISTINCT FROM '' OR pg_temp.keys('__oi_k__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1b andere]'; END IF;
+  UPDATE finance.recurring_payments SET schedule_day_of_month = 1 WHERE id = v_rp;
+  IF pg_temp.item('__oi_o__', 'debit_day:' || v_n) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [1b selbst angepasst]'; END IF;
+  UPDATE finance.recurring_payments SET schedule_day_of_month = 13 WHERE id = v_rp;
+  PERFORM pg_temp.sw('remind_debit_day', false);
+  IF pg_temp.item('__oi_o__', 'debit_day:' || v_n) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [1b aus]'; END IF;
+  PERFORM pg_temp.sw('remind_debit_day', true);
+  UPDATE finance.transactions SET bank_statement_id = NULL WHERE recurring_payment_id = v_rp AND extract(month FROM recurring_due_date) = 3;
+  IF pg_temp.item('__oi_o__', 'debit_day:' || v_n) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [1b Beleg weg]'; END IF;
+  UPDATE finance.transactions SET bank_statement_id = v_s WHERE recurring_payment_id = v_rp;
+  UPDATE finance.debit_day_notices SET status = 'kept', answered_at = now() WHERE id = v_n;
+  IF pg_temp.item('__oi_o__', 'debit_day:' || v_n) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [1b beantwortet]'; END IF;
+  DELETE FROM finance.transactions WHERE recurring_payment_id = v_rp; DELETE FROM finance.recurring_payments WHERE id = v_rp; DELETE FROM finance.bank_statements WHERE id = v_s;
+  RAISE NOTICE 'PASS [1b] Abbuchungstag';
 
   -- [2] neue regelmaessige Buchungen: da, solange eine Zeile staged ist
   INSERT INTO finance.import_staging (batch_id, row_no, entity_type) VALUES (v_b, 1, 'recurring_payment') RETURNING id INTO v_s;

@@ -41,7 +41,7 @@ BEGIN
 END $$;
 ROLLBACK;
 
--- Verspaetete Abbuchung: gleicher Betrag + Namensbezug bis 14 Tage nach Faelligkeit, nur Monats-/Jahres-Rhythmus.
+-- Verspaetete Abbuchung: gleicher Betrag + Namensbezug bis 14 Tage nach Faelligkeit, nur Monats-/Jahres-Rhythmus; danach Stufe D.
 BEGIN;
 DO $$
 DECLARE
@@ -55,10 +55,19 @@ BEGIN
            jsonb_build_object('date', (t - 11)::text, 'amount', -120, 'counterparty', 'Versicherung Muster', 'purpose', 'Beitrag')));
   IF (v_m->'matched'->0->>'recurring_payment_id')::int IS DISTINCT FROM v_rp OR (v_m->>'unmatched_out')::numeric IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'FAIL [14 Tage zugeordnet]: %', v_m; END IF;
-  -- +15: nicht mehr
-  v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
-           jsonb_build_object('date', (t - 10)::text, 'amount', -120, 'counterparty', 'Versicherung Muster', 'purpose', 'Beitrag')));
-  IF jsonb_array_length(v_m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [15 Tage]: %', v_m; END IF;
+  -- +15, feste Tage: im selben Kalendermonat greift Stufe D (gleicher Betrag, anderer Tag), im naechsten nichts mehr
+  v_w := finance.fn_add_recurring_payment(v_acc, -130, '__sm Werkstatt Beispiel__', 1::smallint, 'month'::finance.schedule_unit,
+            5::smallint, DATE '2026-03-05', DATE '2026-03-05', NULL, NULL, NULL);
+  v_m := finance.fn_statement_match(v_acc, DATE '2026-02-28', DATE '2026-03-31', jsonb_build_array(
+           jsonb_build_object('date', '2026-03-20', 'amount', -130, 'counterparty', 'Werkstatt Beispiel', 'purpose', 'Beitrag')));
+  IF jsonb_array_length(v_m->'matched') <> 1 OR (v_m->'matched'->0->>'recurring_payment_id')::int IS DISTINCT FROM v_w
+     OR v_m->'matched'->0->>'stage' IS DISTINCT FROM 'D' OR v_m->'matched'->0->>'due_date' IS DISTINCT FROM '2026-03-05' THEN
+    RAISE EXCEPTION 'FAIL [15 Tage, gleicher Monat]: %', v_m; END IF;
+  v_w := finance.fn_add_recurring_payment(v_acc, -140, '__sm Kletterhalle Beispiel__', 1::smallint, 'month'::finance.schedule_unit,
+            25::smallint, DATE '2026-03-25', DATE '2026-03-25', NULL, NULL, NULL);
+  v_m := finance.fn_statement_match(v_acc, DATE '2026-02-28', DATE '2026-04-10', jsonb_build_array(
+           jsonb_build_object('date', '2026-04-09', 'amount', -140, 'counterparty', 'Kletterhalle', 'purpose', 'Beitrag')));
+  IF jsonb_array_length(v_m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [15 Tage, anderer Monat]: %', v_m; END IF;
   -- +12 ohne Namensbezug: bleibt bei 10 Tagen
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 13)::text, 'amount', -120, 'counterparty', 'Assekuranz', 'purpose', 'Beitrag')));

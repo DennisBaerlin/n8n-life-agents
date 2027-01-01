@@ -1,6 +1,6 @@
 -- ============================================================
 -- fn_statement_combined (READ, STABLE) -- Sammelzahlung: eine Auszugszeile enthaelt mehrere erwartete Zahlungen desselben Absenders
---   Letzter Schritt von fn_statement_match, nach der gierigen Zuordnung: teilt eine Geldzeile auf ein Haupt-Vorkommen und
+--   Schritt von fn_statement_match nach der gierigen Zuordnung: teilt eine Geldzeile auf ein Haupt-Vorkommen und
 --   hoechstens zwei weitere auf (Gehalt plus Weihnachtsgeld, Miete plus Stellplatz). Die Teile ergeben immer genau die Zeile.
 --   Eingabe: p_account_id, p_cut, p_period_end, p_lines, p_matched (Treffer der Zuordnung).
 --   Haupt-Vorkommen = Treffer der Zeile (Stufe A/C/E ueber die Gegen-IBAN). Weitere Vorkommen: offen, dieses Konto als Quelle,
@@ -178,7 +178,7 @@ BEGIN
 END;
 $$;
 
--- fn_statement_occurrences (READ, STABLE): offene Termine des Kontos rund um den Auszug fuer Stufe F, Aufteilung und Korrekturen.
+-- fn_statement_occurrences (READ, STABLE): offene Termine des Kontos rund um den Auszug fuer Stufe F, Stufe D, Aufteilung und Korrekturen.
 --   Das Fenster ist weiter als das der Zuordnung: "selber Kalendermonat" reicht bis zu einem Monat ueber den Haupt-Termin hinaus.
 --   Eine erwartete Steuererstattung bleibt finance.tax_refund_wait_days lang dabei.
 --   RUECKGABE je Termin: rp, head, due, name, expected, mon, is_source (Konto traegt die Zahlung, sonst Ziel eines Uebertrags),
@@ -205,9 +205,10 @@ BEGIN
 END;
 $$;
 
--- fn_statement_match_notes (READ, STABLE): Kartenhinweise zu aufgeteilten und am Namen erkannten Zeilen (fn_statement_prepare, unter "Abgehakt").
+-- fn_statement_match_notes (READ, STABLE): Kartenhinweise zu aufgeteilten, am Namen und an einem anderen Tag erkannten Zeilen (fn_statement_prepare, unter "Abgehakt").
 --   Eingabe: zu buchende Treffer, Waehrung. RUECKGABE: [{kind:'note', value, params}] je weiterem Teil (statement_combined_extra =
---   Mehrbetrag, _split = sonst), dann je geratenem Absender statement_combined_guess, dann je Stufe F statement_named.
+--   Mehrbetrag, _split = sonst), dann je geratenem Absender statement_combined_guess, dann je Stufe F statement_named und je Stufe D
+--   statement_other_day.
 CREATE OR REPLACE FUNCTION finance.fn_statement_match_notes(p_matched jsonb, p_currency text)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -227,6 +228,10 @@ BEGIN
               UNION ALL
               SELECT 3, (m->>'line_idx')::int, m->>'name', jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_named',
                          'params', jsonb_build_object('name', m->>'name', 'due', core.fn_ui_date((m->>'due_date')::date)))
-              FROM jsonb_array_elements(p_matched) m WHERE m->>'stage' = 'F') q), '[]'::jsonb);
+              FROM jsonb_array_elements(p_matched) m WHERE m->>'stage' = 'F'
+              UNION ALL
+              SELECT 4, (m->>'line_idx')::int, m->>'name', jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_other_day',
+                         'params', jsonb_build_object('name', m->>'name', 'due', core.fn_ui_date((m->>'due_date')::date)))
+              FROM jsonb_array_elements(p_matched) m WHERE m->>'stage' = 'D') q), '[]'::jsonb);
 END;
 $$;

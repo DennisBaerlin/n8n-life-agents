@@ -54,11 +54,11 @@ BEGIN
     SELECT * INTO v_n FROM finance.price_up_notices WHERE id = (v_pl->>'notice_id')::int FOR UPDATE;
     IF NOT FOUND THEN
         PERFORM finance.fn_price_up_close_prompt(p);
-        RETURN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('finance.price_up.toast_gone', v_lang));
+        RETURN finance.fn_prompt_refusal('gone', 'finance.price_up.toast_gone', v_lang);
     END IF;
     IF v_n.status <> 'asked' THEN
         PERFORM finance.fn_price_up_close_prompt(p);
-        RETURN jsonb_build_object('ok', false, 'reason', 'answered', 'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
+        RETURN finance.fn_prompt_refusal('answered', 'core.toast.prompt_outdated', v_lang);
     END IF;
     v_per := finance.fn_price_up_per_key(v_item->>'per');
 
@@ -71,7 +71,7 @@ BEGIN
             'append', core.fn_ui_text('finance.price_up.append_wrong', v_lang, jsonb_build_object('name', v_item->>'name')));
     END IF;
     IF v_key <> 'take' THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'unknown_option', 'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
+        RETURN finance.fn_prompt_refusal('unknown_option', 'core.toast.prompt_outdated', v_lang);
     END IF;
 
     -- take: aktueller Kopf der Kette, Rechte am Konto
@@ -79,11 +79,11 @@ BEGIN
     SELECT * INTO v_rp FROM finance.recurring_payments WHERE id = v_head;
     IF NOT FOUND OR v_rp.status <> 'active' OR (v_rp.valid_to IS NOT NULL AND v_rp.valid_to <= current_date) THEN
         PERFORM finance.fn_price_up_close_prompt(p);
-        RETURN jsonb_build_object('ok', false, 'reason', 'gone', 'toast', core.fn_ui_text('finance.price_up.toast_gone', v_lang));
+        RETURN finance.fn_prompt_refusal('gone', 'finance.price_up.toast_gone', v_lang);
     END IF;
     IF v_who->>'role' IS DISTINCT FROM 'owner'
        AND (SELECT a.owner_person_id FROM finance.accounts a WHERE a.id = v_rp.account_id) IS DISTINCT FROM v_who->>'person_id' THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'not_allowed', 'toast', core.fn_ui_text('core.toast.owner_only', v_lang));
+        RETURN finance.fn_prompt_refusal('not_allowed', 'core.toast.owner_only', v_lang);
     END IF;
     v_params := jsonb_build_object('name', v_rp.name, 'per', core.fn_ui_tpl(v_per, '{}'::jsonb),
                     'new', core.fn_ui_money(v_new, (SELECT a.currency FROM finance.accounts a WHERE a.id = v_rp.account_id)));
@@ -104,7 +104,7 @@ BEGIN
         v_res := jsonb_build_object('ok', false);
     END;
     IF (v_res->>'ok')::boolean IS NOT TRUE THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'set_failed', 'toast', core.fn_ui_text('core.toast.prompt_save_failed', v_lang));
+        RETURN finance.fn_prompt_refusal('set_failed', 'core.toast.prompt_save_failed', v_lang);
     END IF;
     UPDATE finance.price_up_notices SET status = 'taken', answered_at = now(), answered_by = v_who->>'person_id'
      WHERE id = v_n.id;

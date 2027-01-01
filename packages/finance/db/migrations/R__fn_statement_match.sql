@@ -50,7 +50,7 @@
 --         desselben Absenders auf (Gehalt plus Sonderzahlung, Miete plus Stellplatz); eine Zeile hat dann mehrere Treffer.
 --   Korrekturen des Nutzers ("Anpassen") laufen danach: fn_statement_match_corrected.
 --   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> Name im Zeilentext, in Stufe A fn_statement_key_rank -> |Tage| -> Zeile -> Kandidat): jede Zeile und
---   jeder Kandidat hoechstens einmal, erst danach V, Stufe F (Name und Termin, fn_statement_named) und Stufe S (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
+--   jeder Kandidat hoechstens einmal, erst danach V, Stufe F (Name und Termin, fn_statement_named), Stufe S und zuletzt Stufe D (anderer Tag im selben Monat, fn_statement_other_day). Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt.
 --   Bank-Export-Datei: Zeilen mit kind (fn_bank_export_normalize) treffen nur passende Kandidaten: buy nur einen
 --   Sparplan bzw. gebuchten Kauf derselben Position (ISIN, Krypto per Symbol), cash/fee nie einen Sparplan oder Kauf,
 --   interest den Zins ohne Textsuche und Betrags-Toleranz (sonst Stufe I), sell/dividend/reward/tax/corporate/unknown nichts (die Prepare behandelt sie selbst).
@@ -368,6 +368,7 @@ BEGIN
     v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_retried(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    v_matched := finance.fn_statement_other_day(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);
 END;
 $$;

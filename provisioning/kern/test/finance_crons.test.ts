@@ -188,6 +188,21 @@ test('Preis gestiegen als einzige Sache am Morgen: die Frage selbst als Bild, oh
   }
 });
 
+test('Neuer Abbuchungstag als einzige Sache am Morgen: die Frage als Bild ohne Abschalt-Knopf, ohne Maler als Text mit ihm', async (t) => {
+  const painter = await startRecorder();
+  t.after(() => painter.stop());
+  for (const [id, bench, method] of [['ctf_debit_day', cronBench(b, m, { painter }), 'sendPhoto'], ['ctf_debit_day_text', cronBench(b, m), 'sendMessage']] as const) {
+    await inCase(id, async () => {
+      const { sent, code } = await bench.run('core.morning');
+      assert.deepEqual([code, sent.map((s) => [s.method, Number(s.chat)])], [undefined, [[method, OWNER]]], id);
+      assert.deepEqual(sent[0]!.buttons.flat().map(([label]) => label), [text('finance.debit_day.btn_take'), text('finance.debit_day.btn_keep'),
+        text(method === 'sendPhoto' ? 'core.list.show_text' : 'core.reminders.btn_off')], id);
+      assert.deepEqual((await bench.run('core.morning')).sent, [], `${id}: höchstens eine am Tag`);
+    }, true);
+    await many("DELETE FROM agent.chat_prompts WHERE kind = 'debit_day'");
+  }
+});
+
 // ---- Konto wird knapp ---------------------------------------------------------------------------------------------
 test('Konto wird knapp: offene Frage als Bild an den Owner, jede Lage einmal', async (t) => {
   const painter = await startRecorder();

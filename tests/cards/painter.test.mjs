@@ -87,6 +87,90 @@ test('object: die Vorlage selbst enthaelt kein Wort', () => {
   const words = [...code.matchAll(/'([^']*)'/g)].map((m) => m[1]).filter((x) => /[A-ZÄÖÜ][a-zäöüß]{2,}|[äöüß€]/.test(x));
   assert.deepEqual(words, []);
 });
+// Karte nach den Karten-Regeln (docs/reference/ui.md): Gelesen wird der Baum der Vorlage, im SVG stehen Buchstaben nur als Pfade.
+const { template: noticeTemplate } = await import('../../packages/core/build/cards/notice.mjs').catch(() => ({}));
+const { TOKENS } = await import('../../packages/core/build/cards/tokens.mjs');
+const notice = (id) => structuredClone(examples.find((e) => e.id === id).data);
+const paintNotice = (data, theme = 'light') => painter.render({ template: 'notice', theme, lang: 'de', data });
+const nodes = (n) => (n && n.props ? [n, ...[].concat(n.props.children ?? []).flatMap(nodes)] : []);
+const noticeNodes = (data) => nodes(noticeTemplate.render(TOKENS.light, data, { lang: 'de' }));
+const textNodes = (data) => noticeNodes(data).filter((n) => typeof n.props.children === 'string');
+// der leere Hinweis links im Fuss gehoert zu parts.mjs foot
+const words = (data) => textNodes(data).map((n) => n.props.children).filter((s, i, all) => s !== '' || i !== all.length - 2);
+
+test('jede Vorlage von core ist im Manifest gemeldet und umgekehrt', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', 'core', 'manifest.json'), 'utf8'));
+  assert.deepEqual(manifest.provides.pictures.map((p) => p.key).sort(), [...painter.templates].sort());
+});
+
+test('notice: Texte stehen in der Reihenfolge Titel, Konto, Angaben, Stand', () => {
+  assert.deepEqual(words(notice('abbuchungstag')),
+    ['Abbuchungstag', '🏦', 'Haushaltskonto', 'Musterbank', '💸', 'Sportverein', '39,90 €', 'Vorher', 'am 13.', 'Nachher', 'am 1.', 'Stand 03.03.2027']);
+  assert.deepEqual(words(notice('konto-wechsel')),
+    ['Sparziel ändern', '💶', 'von Girokonto', 'Lindenbank', '🎯', 'Neues Auto', '150,00 €', 'Vorher', '🐷', 'auf Tagesgeld', 'Lindenbank',
+      'Nachher', '🏦', 'auf Extrakonto', 'Birkenbank', 'Gilt ab', '1. Februar', 'Stand 12.01.2027']);
+  const month = words(notice('zahlungen-monat'));
+  assert.deepEqual(month.slice(0, 9), ['Regelmäßige Zahlungen', '🏦', 'Haushaltskonto', 'Musterbank', '1.465,98 €', 'insgesamt im Monat', '💸', 'Miete', '1.180,00 €']);
+  const flagged = notice('dauerauftrag-fehlt');
+  Object.assign(flagged.body[1].fact, { flag: { text: 'ins Minus', tone: 'alert' } });
+  flagged.body.push({ section: { label: 'DARIN', note: '2 Posten' } });
+  assert.deepEqual(words(flagged).slice(7), ['Betrag', '1.550,00 €', 'Gilt ab', '1. Februar', 'ins Minus', 'Wann', 'am 1. jedes Monats', 'DARIN', '2 Posten', 'Stand 12.01.2027']);
+});
+
+test('notice: die Vorlage selbst enthaelt kein Wort', () => {
+  const code = fs.readFileSync(path.join(CARDS, 'notice.mjs'), 'utf8').replace(/\/\/.*$/gm, '');
+  const found = [...code.matchAll(/(['"`])((?:(?!\1).)*)\1/g)].map((m) => m[2]).filter((x) => /[A-ZÄÖÜ][a-zäöüß]{2,}|[äöüß€]/.test(x));
+  assert.deepEqual(found, []);
+});
+
+test('notice: fehlende Bank laesst keine leere Zeile', async () => {
+  const data = { title: 'Konto ändern', accounts: [{ symbol: '🐷', name: 'Tagesgeld' }], stamp: 'Stand 12.01.2027',
+    body: [{ change: { before: { label: 'Vorher', value: 'Lindenbank' }, after: { label: 'Nachher', value: 'Birkenbank' } } }] };
+  assert.deepEqual(words(data), ['Konto ändern', '🐷', 'Tagesgeld', 'Vorher', 'Lindenbank', 'Nachher', 'Birkenbank', 'Stand 12.01.2027']);
+  const named = structuredClone(data);
+  named.accounts[0].detail = 'Lindenbank';
+  const [without, withBank] = [await paintNotice(data), await paintNotice(named)];
+  assert.ok(without.height <= withBank.height, without.height + ' hoeher als ' + withBank.height);
+  for (const empty of ['', null]) assert.deepEqual(words({ ...data, accounts: [{ ...data.accounts[0], detail: empty }] }), words(data));
+});
+
+test('notice: lange Namen brechen um, kein Betrag wird gekuerzt', async () => {
+  const LONG = 'Gemeinsames Haushaltskonto der Familie Beispiel für alle laufenden Kosten';
+  const short = await paintNotice(notice('konto-wechsel'));
+  const data = notice('konto-wechsel');
+  data.accounts[0].name = LONG;
+  data.body[0].row = { ...data.body[0].row, name: LONG, value: '−1.234.567,89 €' };
+  data.body[1].change.after.account.name = 'Gemeinschaftstagesgeldkonto';
+  data.body[2].fact = { name: LONG, value: '−1.234.567,89 €' };
+  for (const theme of ['light', 'dark']) assert.ok((await paintNotice(data, theme)).height > short.height + 80);
+  const pair = notice('dauerauftrag-reicht-nicht');
+  pair.body[0].change.before.value = pair.body[0].change.after.value = '−1.234.567,89 €';
+  pair.total = { value: '−1.234.567,89 €', note: LONG };
+  await paintNotice(pair);
+  const clipped = (d) => noticeNodes(d).filter((n) => n.props.style?.lineClamp || n.props.style?.textOverflow).map((n) => n.props.children);
+  assert.deepEqual([...clipped(data), ...clipped(pair)].filter((s) => /€/.test(s)), []);
+  for (const d of [data, pair]) assert.ok(words(d).includes('−1.234.567,89 €'));
+  // ein Betrag, der in einer Zeile bleiben muss, steht neben einem langen Namen ganz da
+  const fixed = textNodes(data).filter((n) => n.props.children === '−1.234.567,89 €');
+  assert.ok(fixed.length === 2 && fixed.every((n) => n.props.style.flexShrink === 0), JSON.stringify(fixed.map((n) => n.props.style)));
+});
+
+test('notice: mehr als ein Bild fasst -> too_tall', async () => {
+  const data = notice('zahlungen-monat');
+  data.body = [...data.body, ...data.body];
+  await assert.rejects(paintNotice(data), (e) => e.reason === 'too_tall');
+});
+
+test('notice: unbekannter, doppelter oder unvollstaendiger Eintrag -> bad_data statt leerem Bild', async () => {
+  const fact = { name: 'Gilt ab', value: '1. Februar' };
+  const broken = [[{ rows: [] }], [{}], [null], ['Text'], [{ fact, single: { label: 'Betrag', value: '1,00 €' } }], [{ fact, flag: { text: 'x', tone: 'warn' } }], [],
+    [{ fact: { name: 'Gilt ab' } }], [{ row: { symbol: '💸' } }], [{ section: {} }], [{ single: { label: 'Betrag' } }],
+    [{ change: { before: { label: 'Vorher', value: '1' } } }], [{ change: { before: { value: '1' }, after: { label: 'Nachher', value: '2' } } }],
+    [{ fact: { name: 'Betrag', value: { kind: 'money', value: 5 } } }]];
+  for (const body of broken) await assert.rejects(paintNotice({ ...notice('abbuchungstag'), body }), (e) => e.reason === 'bad_data', JSON.stringify(body));
+  for (const gone of ['title', 'body']) await assert.rejects(paintNotice({ ...notice('abbuchungstag'), [gone]: undefined }), (e) => e.reason === 'bad_data', gone);
+});
+
 test('unbekannte Vorlage -> bad_template, kaputte Daten -> bad_data', async () => {
   await assert.rejects(painter.render({ template: 'nope', theme: 'light', lang: 'de', data: {} }), (e) => e.reason === 'bad_template');
   await assert.rejects(painter.render({ template: 'list', theme: 'light', lang: 'de', data: { title: 'x' } }), (e) => e.reason === 'bad_data');

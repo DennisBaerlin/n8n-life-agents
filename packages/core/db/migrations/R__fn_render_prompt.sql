@@ -8,24 +8,27 @@
 --     (die Karte bleibt).
 --   Knoepfe aus options [{key, label | label_key, label_params?}] mit data (= callback_data) q:<id>:<key>; alle in einer Reihe, wenn es
 --   hoechstens drei sind und ihre Beschriftungen zusammen hoechstens 36 Zeichen haben, sonst einer je Reihe.
---   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data}]) haengen hinter den Antwort-Knoepfen, im Text- und im
+--   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data, text_only?}]) haengen hinter den Antwort-Knoepfen, im Text- und im
 --   Bild-Weg; erlaubt nur data plan:<domain>, plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
 --   Antwort-Knoepfe stehen vorn: kappt der Versand auf seine festen Plaetze, fallen zuerst Zusatz-Knoepfe weg. card.extra_first
---   stellt plan:ask davor (die Loesung vor der Einstellung).
+--   stellt plan:ask davor (die Loesung vor der Einstellung). text_only:true (boolean) = nur an der Text-Fassung: der Knopf traegt das Feld
+--   weiter, und der Dienst laesst ihn am Bild weg (provisioning/kern/src/ingress/due_prompt.ts). Die Knoepfe kommen nur einmal, weil
+--   erst der Dienst weiss, ob das Bild ankam.
 --   Bild (optional, Karten-Spezifikation card.picture {template, data, caption:{key, params}}): data mit typisierten
 --   Werten (core.fn_ui_money/_date/_tpl …) wird in derselben Sprache und Darstellung gerendert wie die Textzeilen
 --   (core.fn_ui_render_values); caption = die eine Zeile unter dem Bild; dazu der Knopf „Als Text zeigen“ (q:<id>:text,
---   core.fn_answer_chat_prompt). Abschalten kommt als Zusatz-Knopf cron_off:<key>, damit Bild und Text-Fassung ihn gleich tragen.
+--   core.fn_answer_chat_prompt). Abschalten kommt als Zusatz-Knopf cron_off:<key>, damit Bild und Text-Fassung ihn gleich tragen
+--   (mit text_only nur die Text-Fassung).
 --   Ohne caption.key kein Bild (die Knoepfe am Foto liessen sich sonst nie entfernen). Die Textzeilen bleiben
 --   die Ersatz-Fassung (kein Bild, „Als Text zeigen“).
---   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data}]], picture?:{template, data, caption, buttons_extra:[[{text, data}]]}}
+--   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data, text_only?}]], picture?:{template, data, caption, buttons_extra:[[{text, data}]]}}
 --   | NULL (unbekannte id). Klartext: Escaping
 --   und Telegram-Format macht der Dienst (packages/core/kern/lib/card_html.ts; Vertrag der Zeilenarten: head, quote, label, text, expand, row,
 --   total, warning, hint).
 --   STABLE, INVOKER (Host-Rolle), search_path gepinnt. plpgsql: ruft alphabetisch spaetere R__-fns (late-bound).
 --   Familie: core.fn_ui_render_values(p_value jsonb, p_lang text) = jeder typisierte Wert ({kind:'money'|'date'|'month'|'number'|'tpl'})
 --   in einem JSON-Baum als Text in p_lang (Darstellung von core.fn_ui_text), alles andere unveraendert.
---   Tests: tests/db/core/test_chat_prompts.sql, tests/db/core/test_fn_advisor_propose_topics.sql
+--   Tests: tests/db/core/test_fn_render_prompt.sql, tests/db/core/test_chat_prompts.sql, tests/db/core/test_fn_advisor_propose_topics.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_ui_render_values(p_value jsonb, p_lang text)
 RETURNS jsonb
@@ -103,7 +106,8 @@ BEGIN
     -- Zusatz-Knoepfe nur mit festen Wegen im Dienst (plan:<domain> = Plan-Knopf des Menues, plan:ask = Berater-Knopf mit seinen Sperren, cron_off = fester Owner-Knopf);
     -- die Muster begrenzen data unter 64 Byte. Mehr Knoepfe als Plaetze kappt der Dienst kern (Antwort-Knoepfe zuerst).
     v_btns := v_btns || COALESCE((
-        SELECT jsonb_agg(jsonb_build_object('text', core.fn_ui_text(y.e->>'label_key', v_lang), 'data', y.e->>'data') ORDER BY y.n)
+        SELECT jsonb_agg(jsonb_build_object('text', core.fn_ui_text(y.e->>'label_key', v_lang), 'data', y.e->>'data')
+                         || CASE WHEN y.e->'text_only' = 'true'::jsonb THEN '{"text_only": true}'::jsonb ELSE '{}'::jsonb END ORDER BY y.n)
           FROM (SELECT e, row_number() OVER (ORDER BY i) AS n
                   FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_row.card->'extra_buttons') = 'array'
                                                  THEN v_row.card->'extra_buttons' ELSE '[]'::jsonb END) WITH ORDINALITY AS x(e, i)

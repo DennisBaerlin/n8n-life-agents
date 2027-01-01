@@ -916,7 +916,7 @@ and sends it, the model only picks the key and writes at most one sentence after
   `core.chat_lists(list_key, package, handler_fn, ord, picture)`; own-schema boundary, `(jsonb)` arity warning; keys are
   unique across packages (unlike §3.12 there is no core exception: core has no list, a core handler would need the `core.*`/`agent.*` boundary first); `fn_pkg_purge_data` deletes the package's rows. `description` (English, no apostrophe) is
   model text: the tool description lists the keys and descriptions. `picture` = key of an image template (`provides.pictures` of the package or of core; core
-  ships the generic templates `list` and `progress`, `provides.pictures: [{key, file}]`), empty = text only.
+  ships the generic templates `list` and `progress` for lists, `object` for confirmation cards and `notice` for questions and notices, `provides.pictures: [{key, file}]`), empty = text only.
   `list:<package>:<list_key>` must fit Telegram's 64-byte `callback_data` (CHECK `chat_lists_button_fits`). `contract_lint` (43).
 - **Picture cards:** with a `picture` key the tool paints the list on the local card renderer (`127.0.0.1:8085`,
   `provisioning/card_renderer`) and sends one protected photo (`protect_content`) per image: caption = one line (the

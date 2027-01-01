@@ -68,6 +68,21 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
 - **Schrift:** Systemschrift (`font`), keine Schriftdatei und kein CDN. Ausnahme Bild-Karten (unten).
 - **Mini-App:** Flächen und Text kommen von Telegrams Theme (`--tg-theme-*`): die Fläche von `bg_color`, Kopf- und Abschnitts-Band von `secondary_bg_color`; Akzent und Zustand aus der Farbdatei. Bedeutung je Element: `docs/package-contract.md` §3.12.
 
+## Karten-Regeln
+
+Vom Owner freigegeben, für jede Karte im Chat; die Übersicht-App folgt ihnen sinngemäß. Umgesetzt in der Vorlage `notice`. `list`, `progress` und `object` haben noch die alte Form und werden angeglichen; bis dahin gilt für sie *Bild-Karten*.
+
+1. **Aufbau:** oben getönt Titel, Konto und bei Listen die Summe, darunter weiß die Angaben, unten der Stand. Der Farbwechsel trennt Konto und Beträge. Titel höchstens vier Wörter; bei einer Meldung nennt er das Problem („Dauerauftrag reicht nicht“).
+2. **Konto:** Symbol, Name, darunter klein die Bank. Dasselbe Konto hat überall dasselbe Symbol. Kennen wir die Bank nicht, fehlt die Zeile. Bei einer Überweisung „von …“ und „auf …“.
+3. **Eine Angabe, eine Zeile:** links was es ist, rechts der Wert („Gilt ab | 1. Februar“, „Wann | am 15. jedes Monats“). Was Titel, Text oder andere Zeilen schon sagen oder niemand zum Entscheiden braucht, fällt weg. Klein steht nur die Bank oder der Anbieter unter dem Namen und in Listen höchstens eine Angabe unter dem Betrag, in allen Zeilen dieselbe. Nie zwei Angaben mit Punkt in einer Zeile. Gilt etwas für mehrere Zeilen, steht es einmal als Zwischenüberschrift.
+4. **Große Zahl:** nur eine Summe oder ein Stand, daneben klein, was sie ist. Eine Summe heißt „insgesamt“, nie „zusammen“.
+5. **Änderung:** links „Vorher“, rechts „Nachher“, für Betrag, Tag, Konto und Bank gleich. Mehrere Änderungen: je ein Paar. Darunter „Gilt ab“, sobald es einen Tag gibt.
+6. **Warnung:** höchstens zwei Wörter, rechts unter dem Betrag, den sie meint. Gleiche Lage, gleiches Wort, gleiche Farbe, auch in der App. Unumkehrbares steht als ganzer Satz im Text.
+7. **Text unter dem Bild:** höchstens zwei Sätze, zuerst der Grund, dann die Frage.
+8. **Knöpfe:** zwei Antworten, die sagen, was passiert („Ja, merken“), darunter höchstens eine Reihe weitere, darin „Als Text zeigen“. „Solche Erinnerungen abschalten“ steht nur an der Text-Fassung. Nach einer Erklärung („So gerechnet“) bleiben die Antworten da.
+9. **Schreibweise:** Beträge mit Cent, Tage als „1. Februar“, das Jahr nur, wenn es nicht das laufende ist. Der Stand hat immer das volle Datum.
+10. **Kinder und Balken:** Geld der Kinder hat einen eigenen Abschnitt und zählt nicht zur Summe. Ein Balken zeigt nur, wie viel geschafft ist.
+
 ## Bild-Karten
 
 Listen im Chat als fertig gemaltes Bild (Bild-Maler `provisioning/card_renderer`, Vorlagen `packages/core/build/cards`, Zuordnung von der Listen-Karte v1 in `list_picture.js`). Es gelten die Listen-Regeln oben; dazu:

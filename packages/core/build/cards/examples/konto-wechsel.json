@@ -1,0 +1,9 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Sparziel ändern",
+  "accounts": [{"symbol": "💶", "name": "von Girokonto", "detail": "Lindenbank"}],
+  "body": [
+    {"row": {"symbol": "🎯", "name": "Neues Auto", "value": "150,00 €"}},
+    {"change": {"before": {"label": "Vorher", "account": {"symbol": "🐷", "name": "auf Tagesgeld", "detail": "Lindenbank"}}, "after": {"label": "Nachher", "account": {"symbol": "🏦", "name": "auf Extrakonto", "detail": "Birkenbank"}}}},
+    {"fact": {"name": "Gilt ab", "value": "1. Februar"}}
+  ],
+  "stamp": "Stand 12.01.2027" }, "theme": "light" }

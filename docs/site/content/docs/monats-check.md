@@ -40,6 +40,8 @@ Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt e
 
 **Der neue Betrag für die Zukunft:** Kommt eine Einnahme, die sonst immer gleich war, mit einem neuen Betrag, bietet der Bot dir nach dem Buchen an, künftig damit zu planen. Wird eine Ausgabe spürbar teurer, fragt er dich an einem der nächsten Tage in der Nachricht am Morgen. Kommt derselbe neue Betrag zum zweiten Mal, passt der Monats-Check den Plan selbst an, und das steht auf der Karte. Hast du selbst einen neuen Betrag geplant und die Bank nimmt beim ersten Mal noch den alten, bleibt dein Plan stehen; die Karte nennt den Unterschied.
 
+**Der Tag hat sich geändert:** Kommt eine bekannte Zahlung an einem ganz anderen Tag als geplant, hakt der Bot den richtigen Termin trotzdem ab, wenn Absender und Betrag stimmen. Beispiel: Der Sportverein ist für den 13. geplant, abgebucht wird am 1. Februar und am 1. März. Nach der zweiten Abbuchung am selben neuen Tag fragt er dich einmal in der Nachricht am Morgen, ob er sich den neuen Tag merken soll. „Ja, merken“ ändert nur, wann der Bot mit der Abbuchung rechnet, bei der Bank und beim Anbieter ist nichts zu tun. Bei „Nein, Tag bleibt“ fragt er zu diesem Tag nicht noch einmal. Abschalten kannst du die Frage mit `/reminders` unter „Abbuchungstag“.
+
 ## Mehrere Zahlungen auf einmal
 
 Manchmal steckt in einer Überweisung mehr als eine geplante Zahlung. Der Bot teilt sie dann auf, und die Karte sagt es dir in einem Satz.

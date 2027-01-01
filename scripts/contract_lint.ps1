@@ -80,7 +80,7 @@
 #       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES. Selbst-Asserts.
 #   (34) RAND-PFADE: eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS) fuer CLI und Rand, keine zweite; Editor/Wizard aus
 #       dem eigenen Namensraum gesperrt, `admin off` in jeder Caddy-Konfiguration. Selbst-Asserts.
-#   (35) KNOPF-STUFE: ein Registry-Prefix bzw. eine Prompt-Art, die per Knopf ohne HITL-Gate schreibt (rsug, price_up), bleibt
+#   (35) KNOPF-STUFE: ein Registry-Prefix bzw. eine Prompt-Art, die per Knopf ohne HITL-Gate schreibt (rsug, price_up, debit_day), bleibt
 #       an die Freigabe-Stufe (approval_matrix) der gekoppelten Einzel-Werkzeuge gebunden. Selbst-Asserts.
 #   (37) APP-BEFEHLE EXISTIEREN: jeder `lifeagents <verb> <sub>` der Start-App (provisioning/desktop/**/*.rs) existiert im CLI-Dispatcher (lifeagents.tpl + *_cli.sh). Selbst-Asserts.
 #   (39) Telegram nur ueber die Helfer: Bot-API-URLs in provisioning/ nur in tg_api_curl/_tg_post; Ausnahmeliste scripts/build/telegram_direct_allowlist.json (Ratchet). Selbst-Asserts.
@@ -2139,11 +2139,11 @@ foreach ($sa in @(
 #     Owner bekommt bei Mitgliedern einen Hinweis, result.owner_notice). Wird die Stufe verschaerft, muss der Handler mit.
 #     price_up (Prompt-Art der offenen Frage): ein Mitglied uebernimmt per Knopf nur den neuen Betrag einer Zahlung am eigenen
 #     Konto, der Owner bekommt owner_notice; gekoppelt an die heutige Stufe owner_approval von
-#     tool_set_recurring_payment: aendert sich die Stufe, muss die answer_fn mit (docs/reference/packages.md *Knopf statt Karte*).
-#     Selbst-Asserts.
+#     tool_set_recurring_payment. debit_day genauso fuer den neuen Abbuchungstag: aendert sich die Stufe, muss die
+#     answer_fn mit (docs/reference/packages.md *Knopf statt Karte*). Selbst-Asserts.
 # ---------------------------------------------------------------
 $knopfKopplung = @{ 'rsug' = @{ tier = 'owner_info'; tools = @('tool_create_recurring_payment', 'tool_create_recurring_transfer') }
-                   'price_up' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') } }
+                   'price_up' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') }; 'debit_day' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') } }
 function Get-ButtonTierIssues($Manifest, [string]$Pkg, [hashtable]$Coupling) {
     $iss = New-Object System.Collections.Generic.List[string]
     $cb = $Manifest.callback_handlers

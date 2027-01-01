@@ -24,6 +24,7 @@ $script:PropWatchedTables = @(
     'finance.real_estate',
     'finance.bank_todos',
     'finance.price_up_notices',
+    'finance.debit_day_notices',
     'estate.case_tasks',
     'finance.recurring_payment_skips',
     'finance.interest_skips',

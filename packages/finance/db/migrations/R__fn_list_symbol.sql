@@ -27,6 +27,22 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- ============================================================
+-- finance.fn_recurring_symbol(p_head_id int) (READ, STABLE) — Zeichen einer festen Ausgabe auf Fragen und Hinweisen dazu
+--   Wie in der Liste der festen Ausgaben: haengt die Zahlung an einer Versicherung, deren Zeichen, sonst das der Ausgabe.
+--   RUECKGABE: text (ein Emoji)
+--   Tests: tests/db/finance/test_fn_recurring_symbol.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_recurring_symbol(p_head_id int)
+RETURNS text
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT finance.fn_list_symbol('recurring', CASE WHEN EXISTS (SELECT 1 FROM finance.insurances i WHERE i.recurring_payment_id = p_head_id)
+                                                    THEN 'insurance' ELSE 'expense' END);
+$$;
+REVOKE ALL ON FUNCTION finance.fn_recurring_symbol(int) FROM public;
+
+-- ============================================================
 -- finance.fn_list_symbol_choices() (READ, IMMUTABLE) — alle Zeichen, die eine Liste im Chat zeigen kann
 --   Vereinigung aus finance.fn_list_symbol (jede Art) und finance.fn_account_emoji_choices (Konto-Zeichen inkl.
 --   Typ-Vorgaben). Grundlage fuer einen spaeteren Waechter der Bild-Karten (je Zeichen ein mitgeliefertes Bild).

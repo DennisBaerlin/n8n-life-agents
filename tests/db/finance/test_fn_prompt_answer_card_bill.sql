@@ -67,8 +67,8 @@ SELECT k, 'de', t, split_part(k, '.', 1) FROM (VALUES
   ('finance.card_bill.append_low_yes', '{name} habe ich abgehakt.'),
   ('finance.card_bill.append_low_no', '{name} bleibt offen bis zur nächsten Kreditkartenabrechnung.'),
   ('finance.card_bill.append_low_none', 'Gut, die Zahlungen bleiben offen bis zur nächsten Kreditkartenabrechnung.'),
-  ('finance.card_bill.owner_notice', '{member} hat bestätigt, was über die Kreditkarte läuft: {names} ({account}).'),
-  ('finance.card_bill.owner_notice_anon', 'Jemand aus dem Haushalt hat bestätigt, was über die Kreditkarte läuft: {names} ({account}).'),
+  ('finance.card_bill.owner_notice', '{member} hat bestätigt, was über die Kreditkarte läuft: {names} ({account}). Du musst nichts tun.'),
+  ('finance.card_bill.owner_notice_anon', 'Jemand aus dem Haushalt hat bestätigt, was über die Kreditkarte läuft: {names} ({account}). Du musst nichts tun.'),
   ('finance.card_bill.toast_gone', 'Diese Frage hat sich erledigt: Den Kontoauszug gibt es nicht mehr.'),
   ('finance.open.card_bill', 'Ist die Abbuchung vom {day} deine Kreditkartenabrechnung?'),
   ('finance.open.card_payments', 'Laufen {n} Zahlungen über die Kreditkarte?'),
@@ -525,9 +525,9 @@ END $$;
 DO $$
 DECLARE a int; r jsonb; x record; two jsonb := '[["Beispiel-Streaming",14.99,false],["Musik-Abo",10.99,false]]'; twoy jsonb := '[["Beispiel-Streaming",14.99,true],["Musik-Abo",10.99,true]]';
 BEGIN
-  FOR x IN SELECT * FROM (VALUES ('7642', 'yes', 412.80, two, 'both', ' hat bestätigt, was über die Kreditkarte läuft: Beispiel-Streaming und Musik-Abo (🏦 Mietkonto).'),
-                                 ('7642', 'yes', 12.00, twoy, 'low_yes', ' hat bestätigt, was über die Kreditkarte läuft: Musik-Abo (🏦 Mietkonto).'),
-                                 ('7642', NULL, 412.80, twoy, 'bill_yes', ' hat bestätigt, was über die Kreditkarte läuft: Beispiel-Streaming und Musik-Abo (🏦 Mietkonto).'),
+  FOR x IN SELECT * FROM (VALUES ('7642', 'yes', 412.80, two, 'both', ' hat bestätigt, was über die Kreditkarte läuft: Beispiel-Streaming und Musik-Abo (🏦 Mietkonto). Du musst nichts tun.'),
+                                 ('7642', 'yes', 12.00, twoy, 'low_yes', ' hat bestätigt, was über die Kreditkarte läuft: Musik-Abo (🏦 Mietkonto). Du musst nichts tun.'),
+                                 ('7642', NULL, 412.80, twoy, 'bill_yes', ' hat bestätigt, was über die Kreditkarte läuft: Beispiel-Streaming und Musik-Abo (🏦 Mietkonto). Du musst nichts tun.'),
                                  ('7642', NULL, 412.80, '[]', 'bill_yes', NULL), ('7642', 'yes', 412.80, two, 'none', NULL), ('7641', 'yes', 412.80, two, 'both', NULL)) v(chat, sender, bill, rps, key, want) LOOP
     DELETE FROM agent.chat_prompts;
     a := pg_temp.acct('Mietkonto', '__cb_p__'); IF x.sender IS NOT NULL THEN PERFORM pg_temp.sender(a); END IF;

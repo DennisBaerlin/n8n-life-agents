@@ -282,7 +282,7 @@ test('Änderungen eines Mitglieds stehen am Morgen beim Owner, mehrere in einer 
 
 test('Hinweis an den Owner ist nur zur Info und sagt nie, dass nichts zu tun ist (er kann eine Warnung tragen): als Zeile neben anderen Sachen und allein, für jedes Paket und jede Sprache', async () => {
   const nothing: Record<string, RegExp> = { de: /nichts tun/i, en: /nothing (for you )?to do|do not (need|have) to do anything/i, ko: /하실 일/ };
-  const info: Record<string, string> = { de: 'Nur zur Info: ', en: 'Just so you know: ', ko: '참고로 알려 드려요: ' };
+  const info: Record<string, string> = { de: 'Zur Info: ', en: 'Just so you know: ', ko: '참고로 알려 드려요: ' };
   const notices = await admin.many<{ key: string; lang: string; text: string }>("SELECT key, lang, text FROM core.ui_texts WHERE key LIKE '%.owner\\_notice%' ORDER BY key, lang");
   assert.ok(new Set(notices.map((n) => n.key)).size >= 6, 'Hinweise der Pakete im Katalog');
   for (const { key, lang, text: owner_notice } of notices) {

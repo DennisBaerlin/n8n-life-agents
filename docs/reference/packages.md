@@ -93,7 +93,7 @@ Zweiter Bestätigungsweg neben der Karte (`.claude/rules/agents.md` *Schreibzugr
 
 - Die Werte kommen aus der DB, nie vom Modell.
 - Die Anlege-fn bleibt das Gesetz (Dubletten, IBAN, Bekannt-Filter, Probelauf vor dem Senden).
-- Tippt ein Mitglied, bekommt der Owner einen Hinweis (`owner_notice`, Gleichstand zu `owner_info`). Er steht in der Morgen-Nachricht; Der Kern stellt „Nur zur Info“ davor (`core.note.member_one`, `_many`). „Du musst nichts tun“ steht nirgends, denn der Hinweis kann eine Warnung tragen (feste Ausgaben höher als die Einnahmen).
+- Tippt ein Mitglied, bekommt der Owner einen Hinweis (`owner_notice`, Gleichstand zu `owner_info`). Er steht in der Morgen-Nachricht; Der Kern stellt „Zur Info“ davor (`core.note.member_one`, `_many`). „Du musst nichts tun“ steht nirgends, denn der Hinweis kann eine Warnung tragen (feste Ausgaben höher als die Einnahmen).
 
 **Grund:** Das Gate sperrt den Chat und erlaubte je Lauf nur wenige Vorschläge. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis statt als Quittung vorab.
 

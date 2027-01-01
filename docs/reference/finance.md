@@ -49,6 +49,7 @@ Ein Sofort-Hinweis steht dort, wo beim Schreiben ein Mensch dabei ist; der Berat
 
 ## Erinnerungen zur Bank
 
+- **Nachfrage zum Bank-Auftrag:** Nur die erste Nachfrage darf die 7 Tage Abstand unterschreiten (spätestens `bank_todo_lead_days` vor „Gilt ab“); danach käme sie erst, wenn die falsche Überweisung schon läuft. Galt der Auftrag bei der Meldung schon, bringt Eile nichts, dann bleibt es bei `bank_todo_nudge_days`. „Noch nicht“ rechnet den Tag mit derselben Regel wie die Morgen-Nachricht (`fn_bank_todo_due`), sonst verspräche der Bot einen Tag, an dem er nicht fragt.
 - **Storno in einem bestätigten Zeitraum:** `fn_void_transaction` sperrt das bestätigte Konto nicht, der Kontostand ändert sich sofort. Deshalb storniert der Monats-Check bei einer Rücklastschrift nie selbst.
 - **Zwei Meldungen zum Ende eines Auftrags:** Der Berater-Alarm `standing_order_ending` warnt vor dem Ende und nur bei Zubringern (Sparplan-Verrechnungskonto, Konto mit Ziel-Geld). Die Sache `bank_end` in der Morgen-Nachricht kommt danach und gilt jedem Bank-Auftrag.
 

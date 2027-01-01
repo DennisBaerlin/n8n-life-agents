@@ -234,40 +234,35 @@ END $$;
 
 -- ============================================================
 -- fn_bank_todo_round (READ) -- welche Nachricht zu diesem offenen Bank-Punkt heute dran waere; NULL = keine
---   0 = die erste, 20 Stunden nach dem Anlegen; 1 und 2 = nachgefasst nach finance.bank_todo_nudge_days ab first_sent_at (beide faellig ->
---   nur die spaetere, stop nie, frueher als 7 Tage vor dem ersten Termin nie). Ob sie schon hinausging, sagt der Merker.
---   Eingabe: p_id, p_on. Tests: tests/db/finance/test_fn_bank_todos.sql
+--   0 = die erste, 20 Stunden nach dem Anlegen (danach bis zum ersten Abstand aus finance.bank_todo_nudge_days); 1 und 2 = nachgefragt ab den
+--   Tagen aus fn_bank_todo_ask_days (beide faellig -> nur die spaetere, stop nie). Ob sie schon hinausging, sagt der Merker.
+--   Eingabe: p_id, p_on. Tests: tests/db/finance/test_fn_bank_todos.sql, tests/db/finance/test_fn_bank_todo_nudge.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_bank_todo_round(p_id int, p_on date DEFAULT core.fn_today())
 RETURNS int LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    t       finance.bank_todos%ROWTYPE;
-    v_nudge text[] := string_to_array(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',');
-    v_days  int;
+    t     finance.bank_todos%ROWTYPE;
+    v_ask date[] := finance.fn_bank_todo_ask_days(p_id);
 BEGIN
     SELECT * INTO t FROM finance.bank_todos WHERE id = p_id;
     IF t.first_sent_at IS NULL THEN
         RETURN CASE WHEN now() - t.created_at >= interval '20 hours' THEN 0 END;
     END IF;
-    v_days := p_on - t.first_sent_at::date;
-    IF v_days < v_nudge[1]::int THEN RETURN 0; END IF;
-    IF t.event = 'stop' OR EXISTS (SELECT 1 FROM finance.recurring_payments h
-                                    WHERE h.id = t.head_id AND p_on < GREATEST(h.first_payment_date, h.valid_from) - 7) THEN
-        RETURN NULL;
-    END IF;
-    RETURN CASE WHEN v_days < v_nudge[2]::int THEN 1 ELSE 2 END;
+    RETURN CASE WHEN p_on >= v_ask[2] THEN 2 WHEN p_on >= v_ask[1] THEN 1
+                WHEN p_on - core.fn_today(t.first_sent_at) < split_part(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',', 1)::int THEN 0 END;
 END $$;
 
 -- ============================================================
 -- fn_bank_todo_morning (WRITE, Merker) -- Bank-Auftraege, die heute in die Morgen-Nachricht einer Person gehoeren
---   Eine Sache je sichtbarer Gruppe (fn_bank_todo_groups), sobald ein Punkt darin dran ist (fn_bank_todo_round); die uebrigen noch nie
---   gemeldeten Punkte stehen mit in der Nachricht und gelten damit als gemeldet. Ein neuer Auftrag zeigt die Gruppe sofort; nachgefasst wird
+--   Eine Sache je sichtbarer Gruppe (fn_bank_todo_groups), sobald ein Punkt darin dran ist (fn_bank_todo_due); die uebrigen noch nie
+--   gemeldeten Punkte stehen mit in der Nachricht und gelten damit als gemeldet. Ein neuer Auftrag zeigt die Gruppe sofort; nachgefragt wird
 --   fruehestens nach dem ersten Abstand aus finance.bank_todo_nudge_days seit der letzten Nachricht dazu: bis dahin zurueckgehalten, nicht
---   gestrichen. Wird nachgefasst, zaehlt das auch fuer die mitgezeigten Punkte, deren Runde vor Ablauf dieses Abstands kaeme.
+--   gestrichen. Nur die erste Nachfrage wartet nicht ueber ihren spaetesten Tag kurz vor „Gilt ab“ hinaus. Wird nachgefragt, zaehlt das auch fuer die
+--   mitgezeigten Punkte, deren Runde vor Ablauf dieses Abstands kaeme.
 --   Schalter remind_bank_todo (Owner) bzw. remind_bank_todo_person (partner); wer heute nicht darf, verliert nichts.
 --   Merker 'finance:bank_todo', Key <id>:r<runde>:owner|<person_id>, reserviert mit core.fn_morning_reserve. Setzt first_sent_at.
---   p: {person_id, chat_id, role}; p_on. Rueckgabe: [{key 'bank_todo:<first_id>', latches}].
---   Tests: tests/db/finance/test_fn_bank_todos.sql, tests/db/finance/test_fn_morning_due.sql
+--   p: {person_id, chat_id, role}; p_on. Rueckgabe: [{key 'bank_todo:<first_id>', latches}]. Den Wortlaut baut fn_bank_todo_reply.
+--   Tests: tests/db/finance/test_fn_bank_todos.sql, tests/db/finance/test_fn_morning_due.sql, tests/db/finance/test_fn_bank_todo_nudge.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_bank_todo_morning(p jsonb, p_on date DEFAULT core.fn_today())
 RETURNS jsonb LANGUAGE plpgsql VOLATILE AS $$
@@ -280,7 +275,6 @@ DECLARE
     v_due   int[];
     v_who   text := CASE WHEN COALESCE(p->>'role' = 'owner', false) THEN 'owner' ELSE p->>'person_id' END;
     v_gap   int := split_part(core.fn_config_require('finance', 'finance', 'bank_todo_nudge_days'), ',', 1)::int;
-    v_hold  boolean;
     v_nudge boolean;
     v_key   text;
     g       jsonb;
@@ -295,13 +289,9 @@ BEGIN
     FOR g IN SELECT e FROM jsonb_array_elements(finance.fn_bank_todo_groups(p->>'chat_id')) e LOOP
         v_ids := ARRAY(SELECT (i->>'id')::int FROM jsonb_array_elements(g->'items') i);
         v_latch := '[]'::jsonb; v_due := '{}'; v_nudge := false;
-        -- nur wirklich Gesendetes zaehlt (ohne Frist festgeschrieben), kein gescheiterter oder gestorbener Lauf
-        v_hold := EXISTS (SELECT 1 FROM core.notification_state s JOIN unnest(v_ids) i ON s.key LIKE i || ':r%:' || v_who
-                           WHERE s.source = c_src AND s.state = 'fired' AND s.expires_at IS NULL AND core.fn_today(s.last_fired_at) > p_on - v_gap);
-        FOR r IN SELECT x.id, x.round FROM (SELECT b.id, finance.fn_bank_todo_round(b.id, p_on) AS round FROM finance.bank_todos b WHERE b.id = ANY (v_ids)) x
-                  WHERE x.round IS NOT NULL ORDER BY x.round, x.id LOOP
+        FOR r IN SELECT d.id, d.round, d.held FROM finance.fn_bank_todo_due(v_ids, v_who, p_on) d LOOP
             v_key := r.id || ':r' || r.round || ':' || v_who;
-            IF (r.round = 0 OR NOT v_hold OR v_latch <> '[]'::jsonb) AND core.fn_morning_reserve(c_src, v_key) THEN
+            IF (NOT r.held OR v_latch <> '[]'::jsonb) AND core.fn_morning_reserve(c_src, v_key) THEN
                 v_latch := v_latch || jsonb_build_object('source', c_src, 'key', v_key);
                 v_due := v_due || r.id; v_nudge := v_nudge OR r.round > 0;
             END IF;

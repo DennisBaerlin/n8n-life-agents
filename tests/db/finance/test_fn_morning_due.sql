@@ -73,10 +73,10 @@ BEGIN
   v_b := (finance.fn_create_account('{"name":"Topf","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   UPDATE finance.accounts SET owner_person_id = '__md_o__' WHERE id IN (v_a, v_b);
 
-  -- [1] Bank-Auftraege: erst nach 20 Stunden; Senden gescheitert oder Lauf gestorben -> wieder dran; danach Tag 7 und Tag 21, nie dazwischen
+  -- [1] Bank-Auftraege, die schon gelten (sonst kaeme die erste Nachfrage vor „Gilt ab“: test_fn_bank_todo_nudge.sql): erst nach 20 Stunden; Senden gescheitert oder Lauf gestorben -> wieder dran; danach Tag 7 und Tag 21, nie dazwischen
   PERFORM pg_temp.sw('reconcile_accounts', false); PERFORM pg_temp.sw('remind_pension_statement', false);
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
-    VALUES ('Sparen A', v_a, v_b, -100, 'month', 5, t + 5, t + 5) RETURNING id INTO v_rp;
+    VALUES ('Sparen A', v_a, v_b, -100, 'month', 5, t - 40, t - 40) RETURNING id INTO v_rp;
   INSERT INTO finance.bank_todos (head_id, event) VALUES (v_rp, 'setup') RETURNING id INTO v_1;
   PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[1] unter 20 Stunden');
   UPDATE finance.bank_todos SET created_at = now() - interval '21 hours' WHERE id = v_1;
@@ -90,7 +90,7 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 6), '', '[1] Tag 6');
   -- [2] ein zweiter Auftrag bei derselben Bank: eine Sache; er wird mitgezeigt und zaehlt damit als gemeldet (Runde 0 beider zusammen)
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
-    VALUES ('Sparen B', v_a, v_b, -50, 'month', 6, t + 6, t + 6) RETURNING id INTO v_rp;
+    VALUES ('Sparen B', v_a, v_b, -50, 'month', 6, t - 40, t - 40) RETURNING id INTO v_rp;
   INSERT INTO finance.bank_todos (head_id, event) VALUES (v_rp, 'setup') RETURNING id INTO v_2;
   PERFORM pg_temp.is(pg_temp.due('__md_o__', t + 7), 'bank_todo:' || v_1, '[2] Runde 1 nennt die Gruppe');
   PERFORM pg_temp.done();

@@ -18,13 +18,11 @@ ON CONFLICT (category, key) DO UPDATE SET value = 'true';
 DO $$
 DECLARE
   v_a int; v_b int; v_rp int; v_id int; v_gap int; v_past text; v_ev text; v_who text; v_n int := 0; v_days text; v_expect text; d int; k text;
-  -- first_sent_at::date rechnet in der Zone der Sitzung: kurz nach Mitternacht Ortszeit liegt das Datum einen Tag zurueck.
-  v_off int := core.fn_today() - now()::date;
 BEGIN
   INSERT INTO finance.accounts (name, account_type, currency, status, bank, owner_person_id) VALUES ('__pt_a__', 'cash', 'EUR', 'active', 'Lindenbank', '__pt_p__') RETURNING id INTO v_a;
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__pt_b__', 'cash', 'EUR', 'active') RETURNING id INTO v_b;
   FOREACH v_gap IN ARRAY ARRAY[14, 20] LOOP
-    v_expect := CASE v_gap WHEN 14 THEN (7 - v_off)::text ELSE '13' END || ',' || (21 - v_off);
+    v_expect := CASE v_gap WHEN 14 THEN '7' ELSE '13' END || ',21';
     FOREACH v_past IN ARRAY ARRAY['neu', 'unterwegs', 'alt'] LOOP FOREACH v_ev IN ARRAY ARRAY['setup', 'change'] LOOP
       FOREACH v_who IN ARRAY ARRAY['owner', '__pt_p__'] LOOP
         BEGIN

@@ -1,0 +1,8 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Kreditkartenabrechnung",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"row": {"symbol": "💳", "name": "Abrechnung Januar", "value": "398,20 €"}},
+    {"fact": {"name": "Abgebucht am", "value": "5. Februar"}}
+  ],
+  "stamp": "Stand 08.02.2027" }, "theme": "light" }

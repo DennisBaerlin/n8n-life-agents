@@ -299,6 +299,7 @@ BEGIN
   ('finance_rw', 'finance.fn_parse_numeric_or_null'),
   ('finance_rw', 'finance.fn_price_gaps'),
   ('finance_rw', 'finance.fn_price_search_result'),
+  ('finance_rw', 'finance.fn_queue_card_bill'),
   ('finance_rw', 'finance.fn_reconcile_account'),
   ('finance_rw', 'finance.fn_reconcile_accounts'),
   ('finance_rw', 'finance.fn_reconcile_accounts_preview'),

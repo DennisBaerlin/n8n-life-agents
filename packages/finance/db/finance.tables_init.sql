@@ -1733,6 +1733,9 @@ ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS replaced_shares jso
 -- redated = Buchungen, deren Datum dieser Abgleich an den Auszug angepasst hat: [{transaction_id, old, new}] (fn_statement_redate).
 -- Provenienz-Snapshot wie replaced_shares: das alte Datum steht sonst nirgends, und die Ruecknahme des Auszugs stellt es wieder her.
 ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS redated jsonb NOT NULL DEFAULT '[]';
+-- card_bills = Kreditkartenabrechnungen dieses Auszugs mit ihrem Rest und den abgehakten bzw. nicht hineinpassenden Terminen (Felder:
+-- fn_statement_card_bill). Provenienz-Snapshot wie returned: nicht ableitbar, die Zeilen werden nicht gespeichert.
+ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS card_bills jsonb NOT NULL DEFAULT '[]';
 
 -- Groessere Ausgaben eines Auszugs einzeln: keine erkannte Zahlung, ab expense_threshold (core.config
 -- finance.everyday_list_eur bzw. everyday_oneoff_eur, der kleinere Wert, in Kontowaehrung). is_oneoff = Sonderausgabe, zaehlt
@@ -1812,6 +1815,42 @@ CREATE TABLE IF NOT EXISTS finance.debit_day_notices (
     CONSTRAINT debit_day_notices_answer_check CHECK ((status <> 'asked') = (answered_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_debit_day_notices_person ON finance.debit_day_notices (person_id, asked_at);
+
+-- ============================================================
+-- CARD BILL SENDERS (Frage "Ist das deine Kreditkartenabrechnung?"): wer auf einem Konto die Karte abrechnet
+-- keys = alles, woran die Zeile wiederzuerkennen ist (fn_card_bill_keys); ein Treffer genuegt.
+-- low_asks = Nachfragen in Folge, weil die Abrechnung niedriger war als die markierten Zahlungen.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.card_bill_senders (
+    id          serial PRIMARY KEY,
+    account_id  int    NOT NULL REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    keys        text[] NOT NULL CHECK (cardinality(keys) > 0 AND array_position(keys, NULL) IS NULL),
+    status      text   NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'yes', 'no')),
+    ask_count   int    NOT NULL DEFAULT 1 CHECK (ask_count >= 1),
+    low_asks    int    NOT NULL DEFAULT 0 CHECK (low_asks >= 0),
+    asked_at    timestamptz NOT NULL DEFAULT now(),
+    answered_at timestamptz,
+    CONSTRAINT card_bill_senders_answer_check CHECK ((status <> 'asked') = (answered_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_card_bill_senders_account ON finance.card_bill_senders (account_id);
+
+-- ============================================================
+-- CARD PAYMENTS (Frage "Laufen sie ueber die Kreditkarte?"): status yes = die Kette steckt in der Abrechnung dieses Kontos
+-- root_id = Wurzel der Kette, damit die Antwort einen neuen Betrag ueberlebt. Zieht die Zahlung auf ein anderes Konto um, gilt sie dort
+-- nicht mehr (fn_card_payment_marked): es ist eine andere Karte.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.card_payments (
+    id          serial PRIMARY KEY,
+    root_id     int    NOT NULL REFERENCES finance.recurring_payments(id) ON DELETE CASCADE,
+    account_id  int    NOT NULL REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    status      text   NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'yes', 'no')),
+    ask_count   int    NOT NULL DEFAULT 1 CHECK (ask_count >= 1),
+    asked_at    timestamptz NOT NULL DEFAULT now(),
+    answered_at timestamptz,
+    CONSTRAINT card_payments_root_key     UNIQUE (root_id),
+    CONSTRAINT card_payments_answer_check CHECK ((status <> 'asked') = (answered_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_card_payments_account ON finance.card_payments (account_id);
 
 -- ============================================================
 -- RECURRING SUGGESTION DISMISSALS (Grabstein: ein "Nein" zu einem erkannten Dauerauftrag gilt dauerhaft)

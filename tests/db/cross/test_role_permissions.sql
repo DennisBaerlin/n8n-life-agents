@@ -2310,7 +2310,8 @@ DO $$
 DECLARE v_res jsonb; v_acc int; v_rp int; v_stmt int; t date := CURRENT_DATE;
 BEGIN
   INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
-  VALUES ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING;
+  VALUES ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'),
+         ('card_bill', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede'), ('card_bill_done', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING;
   INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('remind_price_up', 'finance', 'household', TRUE)
   ON CONFLICT (cron_key) DO NOTHING;
   INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron_enable', 'remind_price_up', 'true')
@@ -2323,6 +2324,18 @@ BEGIN
   INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__rp_pu_o__', 'Olli Muster', 'partner') ON CONFLICT (person_id) DO NOTHING;
   DELETE FROM agent.chat_prompts WHERE chat_id = '7801';
   DELETE FROM core.proactive_budget;
+  -- Auszug mit einer bestaetigten und einer unbekannten Kreditkartenabrechnung am Konto dieser Person
+  v_acc := (finance.fn_create_account(jsonb_build_object('name', '__rp_cb__', 'account_type', 'cash', 'currency', 'EUR', 'owner_person_id', '__rp_pu_o__'))->>'account_id')::int;
+  INSERT INTO finance.card_bill_senders (account_id, keys, status, answered_at) VALUES (v_acc, '{name:musterbank}', 'yes', now());
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in, card_bills)
+  VALUES (v_acc, t - 40, t - 10, 0, 0, 'EUR', 2, 0, 0, 0, jsonb_build_array(
+      jsonb_build_object('status', 'yes', 'keys', '["name:musterbank"]'::jsonb, 'booked_on', t - 30, 'amount', 20, 'rest', 5.01, 'low', '[]'::jsonb, 'payments', '[{"recurring_payment_id": 1, "due_date": "2026-01-05", "name": "Beispiel-Streaming", "amount": 14.99}]'::jsonb),
+      jsonb_build_object('status', 'ask', 'keys', '["name:andere bank"]'::jsonb, 'booked_on', t - 20, 'amount', 30, 'rest', 30, 'low', '[]'::jsonb, 'payments', '[]'::jsonb))) RETURNING id INTO v_stmt;
+  SET LOCAL ROLE finance_rw;
+  v_res := finance.fn_queue_card_bill(jsonb_build_object('statement_id', v_stmt, 'chat_id', '7801'));
+  IF NOT v_res ?& ARRAY['done_prompt_id', 'prompt_id'] THEN RAISE EXCEPTION 'Kreditkarte: Meldung oder Frage fehlt: %', v_res; END IF;
+  RESET ROLE;
+  DELETE FROM agent.chat_prompts WHERE chat_id = '7801';
   SET LOCAL ROLE finance_rw;
   v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'price_up', 'chat_id', '7801', 'agent', 'agent.finance', 'options', '[]'::jsonb));
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'eigene Art abgewiesen: %', v_res; END IF;

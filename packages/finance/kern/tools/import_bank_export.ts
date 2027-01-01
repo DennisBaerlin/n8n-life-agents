@@ -4,7 +4,7 @@ import { defineWriteTool, instead, withCard } from '../../../../provisioning/ker
 import { SENTENCE_REPLY } from '../../../core/kern/lib/final_reply.ts';
 import type { CardLine, Instead, Json, JsonObject, ReadContext, ToolRefusal, WithCard } from '../../../../provisioning/kern/src/types.ts';
 import { readBankTable } from '../lib/bank_table.ts';
-import { prepareStatement, sayBooked, statementCancel, statementCard, statementGate, statementRejected, statementResult, statementWrite } from '../lib/statement_gate.ts';
+import { askCardBill, prepareStatement, sayBooked, statementCancel, statementCard, statementGate, statementRejected, statementResult, statementWrite } from '../lib/statement_gate.ts';
 import type { Booking } from '../lib/statement_gate.ts';
 
 const LOTS = 'finance.fn_replace_takeover_with_lots';
@@ -73,7 +73,10 @@ export default defineWriteTool({
     ...statementResult(r, p), trades_not_booked: r.trades_blocked || [], unknown_export_rows: r.export_unknown || [],
   }),
   // Diese drei Listen nennt der fertige Satz nicht.
-  after: async (p, r, ctx) => (isLots(p) ? undefined
-    : sayBooked(p, r, ctx, [r.trades_blocked, r.export_unknown, p.report.booked.positions_not_matching_export].some((l) => ((l ?? []) as Json[]).length > 0))),
+  async after(p, r, ctx) {
+    if (isLots(p)) return undefined;
+    await askCardBill(ctx, r);
+    return sayBooked(p, r, ctx, [r.trades_blocked, r.export_unknown, p.report.booked.positions_not_matching_export].some((l) => ((l ?? []) as Json[]).length > 0));
+  },
   next: ({ params: p, result }) => (isLots(p) ? { table: p.table, mismatched: p.mismatched, replaced: result.positions_replaced_by_purchases ?? [], cash_effect: result.purchases_cash_effect ?? 0 } : null),
 });

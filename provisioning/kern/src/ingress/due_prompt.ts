@@ -25,7 +25,7 @@ export interface DuePrompt {
 }
 
 interface Picture { template: string; lang: string; data: JsonObject; caption: string; rows: InlineButton[][] }
-// text_only = nur an der Text-Fassung, nie am Bild (core.fn_render_prompt, card.extra_buttons).
+// text_only = nur an der Text-Fassung, nie am Bild (core.fn_render_prompt, card.extra_buttons und beside_text).
 type PromptButton = InlineButton & { text_only?: boolean };
 interface NextPrompt {
   send?: boolean; prompt_id?: string | number; card?: Card; buttons?: PromptButton[][];
@@ -44,8 +44,10 @@ const plain = (b: Partial<InlineButton>): Button => ({ text: String(b.text || '?
 const filledRows = (rows: InlineButton[][] | undefined): Button[][] => (rows ?? []).filter((r) => r.length).map((r) => r.map(plain));
 
 // Mehr als drei Knöpfe hat keine Frage; Zusatz-Knöpfe stehen hinten und fallen zuerst weg.
-function fitting(all: InlineButton[][] | undefined): Button[][] {
+function fitting(all: PromptButton[][] | undefined): Button[][] {
   const rows = filledRows(all);
+  // „Einzeln wählen“ unter zwei Antworten behält seine Reihe: Am Bild steht es neben „Als Text zeigen“.
+  if (rows.map((x) => x.length).join('+') === '2+1' && all!.at(-1)![0]!.text_only) return rows;
   return rows.length && !SHAPES.includes(rows.map((x) => x.length).join('+')) ? rows.flat().slice(0, 3).map((b) => [b]) : rows;
 }
 

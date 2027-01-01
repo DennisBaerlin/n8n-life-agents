@@ -1,0 +1,11 @@
+{ "template": "notice", "lang": "en", "data": {
+  "title": "Bill lower than planned",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"row": {"symbol": "💳", "name": "Bill for January", "value": "€20.00"}},
+    {"fact": {"name": "Debited on", "value": "5 February"}},
+    {"section": {"label": "PLANNED PAYMENTS"}},
+    {"row": {"symbol": "💸", "name": "Beispiel-Streaming", "value": "€14.99"}},
+    {"row": {"symbol": "💸", "name": "Musik-Abo", "value": "€10.99"}}
+  ],
+  "stamp": "as of 08/02/2027" }, "theme": "light" }

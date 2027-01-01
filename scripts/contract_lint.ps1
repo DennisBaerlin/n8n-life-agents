@@ -2139,11 +2139,11 @@ foreach ($sa in @(
 #     Owner bekommt bei Mitgliedern einen Hinweis, result.owner_notice). Wird die Stufe verschaerft, muss der Handler mit.
 #     price_up (Prompt-Art der offenen Frage): ein Mitglied uebernimmt per Knopf nur den neuen Betrag einer Zahlung am eigenen
 #     Konto, der Owner bekommt owner_notice; gekoppelt an die heutige Stufe owner_approval von
-#     tool_set_recurring_payment. debit_day genauso fuer den neuen Abbuchungstag: aendert sich die Stufe, muss die
+#     tool_set_recurring_payment. debit_day genauso fuer den neuen Abbuchungstag, card_bill fuer Zahlungen ueber die Kreditkarte: aendert sich die Stufe, muss die
 #     answer_fn mit (docs/reference/packages.md *Knopf statt Karte*). Selbst-Asserts.
 # ---------------------------------------------------------------
 $knopfKopplung = @{ 'rsug' = @{ tier = 'owner_info'; tools = @('tool_create_recurring_payment', 'tool_create_recurring_transfer') }
-                   'price_up' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') }; 'debit_day' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') } }
+                   'price_up' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') }; 'debit_day' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') }; 'card_bill' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') } }
 function Get-ButtonTierIssues($Manifest, [string]$Pkg, [hashtable]$Coupling) {
     $iss = New-Object System.Collections.Generic.List[string]
     $cb = $Manifest.callback_handlers

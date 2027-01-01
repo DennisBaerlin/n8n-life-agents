@@ -548,18 +548,18 @@ BEGIN
     -- Die juengsten zwei Termine (<= heute) einer laufenden Kette sind beide von einem Kontoauszug als fehlend
     -- festgestellt -> vermutlich gekuendigt oder Anbieter gewechselt. Zaehlt nur Skips, die ein Auszug in seinem Zeitraum
     -- erzeugt hat (bank_statements.skipped): ein Saldo-Abgleich per Chat ueberspringt offene Termine im Sinne von "im
-    -- bestaetigten Stand enthalten", ein manueller Skip ist eine Nutzer-Entscheidung — beides ist kein Fehlen.
+    -- bestaetigten Stand enthalten", ein manueller Skip ist eine Nutzer-Entscheidung — beides ist kein Fehlen. Eine Zahlung ueber die Karte fehlt erst nach ihrer Frist, also in einem spaeteren Auszug.
     -- Key = Ketten-Kopf (split-/reopen-fest). Transfer-Beine teilen die Faelligkeit -> UNION dedupliziert.
     FOR r IN
         WITH heads AS (
             SELECT DISTINCT finance.fn_recurring_lineage_head(id) AS head FROM finance.active_recurring_payments
         ), ev AS (
-            SELECT h.head, s.due_date AS d, true AS skipped
+            SELECT h.head, s.due_date AS d, NOT finance.fn_card_skip_excused(s.recurring_payment_id, s.due_date) AS skipped
             FROM heads h
             JOIN finance.recurring_payment_skips s ON s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(h.head))
             WHERE s.due_date <= current_date
               AND EXISTS (SELECT 1 FROM finance.bank_statements b
-                          WHERE s.due_date BETWEEN b.period_start - 10 AND b.period_end
+                          WHERE s.due_date BETWEEN b.period_start - 10 - CASE WHEN finance.fn_card_payment_marked(s.recurring_payment_id) THEN core.fn_config_require('finance', 'finance', 'card_payment_open_days')::int ELSE 0 END AND b.period_end
                             AND b.skipped @> jsonb_build_array(jsonb_build_object(
                                     'recurring_payment_id', s.recurring_payment_id, 'due_date', s.due_date)))
             UNION
@@ -576,7 +576,7 @@ BEGIN
         JOIN finance.accounts a ON a.id = rp.account_id
         WHERE k.rn <= 2
         GROUP BY k.head, rp.name, rp.amount, a.currency
-        HAVING count(*) = 2 AND bool_and(k.skipped)
+        HAVING count(*) = 2 AND bool_and(k.skipped) AND NOT finance.fn_card_payment_asked(k.head)   -- so lange klaert es die Frage zur Kreditkarte
     LOOP
         -- Satzwahl: ein Auftrag, den der Nutzer selbst einrichten muss und der nie lief, ist nicht "gekuendigt",
         -- sondern vermutlich nie bei der Bank angelegt (fn_bank_setup_note: Institut beim Namen, sonst _generic).

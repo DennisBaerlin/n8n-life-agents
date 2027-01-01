@@ -26,7 +26,7 @@ SELECT CASE WHEN k = 'drift_check' THEN 'core' ELSE 'finance' END, 'cron_enable'
 FROM unnest(ARRAY['remind_price_up','remind_debit_day','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
 ON CONFLICT (category, key) DO UPDATE SET value = 'true';
 INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
-  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'), ('recurring_group', 'finance.fn_prompt_answer_recurring_group', 'finance', 'supersede'),
+  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'), ('card_bill', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede'), ('recurring_group', 'finance.fn_prompt_answer_recurring_group', 'finance', 'supersede'),
   ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
 ON CONFLICT (kind) DO NOTHING;
 INSERT INTO core.callback_handlers (prefix, handler_fn, package, member_permeable, app_allowed) VALUES ('open', 'core.fn_handle_open_cb', 'core', TRUE, TRUE)
@@ -110,6 +110,22 @@ BEGIN
   IF pg_temp.item('__oi_o__', 'debit_day:' || v_n) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [1b beantwortet]'; END IF;
   DELETE FROM finance.transactions WHERE recurring_payment_id = v_rp; DELETE FROM finance.recurring_payments WHERE id = v_rp; DELETE FROM finance.bank_statements WHERE id = v_s;
   RAISE NOTICE 'PASS [1b] Abbuchungstag';
+
+  -- [1c] Kreditkarte: nur die neueste Frage zum Konto; beantwortet oder Auszug weg -> weg
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in, card_bills)
+    VALUES (v_acc, t - 40, t - 10, 0, 0, 'EUR', 1, 0, 0, 0, jsonb_set('[{"status": "ask", "keys": ["name:musterbank"], "amount": 412.80, "rest": 412.80, "month": null, "payments": [], "low": []}]'::jsonb, '{0,booked_on}', to_jsonb(t - 20))) RETURNING id INTO v_s;
+  PERFORM pg_temp.ask('card_bill', jsonb_build_object('statement_id', v_s, 'bill', 0, 'account_id', v_acc, 'subject', v_acc::text, 'ask', 'bill', 'items', '[]'::jsonb));
+  v_q := pg_temp.ask('card_bill', jsonb_build_object('statement_id', v_s, 'bill', 0, 'account_id', v_acc, 'subject', v_acc::text, 'ask', 'bill', 'items', '[]'::jsonb));
+  r := pg_temp.item('__oi_o__', 'card_bill:' || v_acc);
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'card_bill:' || v_acc OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_q OR r->>'emoji' IS DISTINCT FROM '💳'
+     OR r->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.card_bill', jsonb_build_object('day', core.fn_ui_day(t - 20), 'n', NULL, 'name', NULL, 'names', NULL)) THEN RAISE EXCEPTION 'FAIL [1c]: % / %', r, pg_temp.keys('__oi_o__'); END IF;
+  INSERT INTO finance.card_bill_senders (account_id, keys, status, answered_at) VALUES (v_acc, '{name:musterbank}', 'yes', now());
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1c beantwortet]'; END IF;
+  DELETE FROM finance.card_bill_senders;
+  DELETE FROM finance.bank_statements WHERE id = v_s;
+  IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1c Auszug weg]: %', pg_temp.keys('__oi_o__'); END IF;
+  DELETE FROM agent.chat_prompts WHERE kind = 'card_bill';
+  RAISE NOTICE 'PASS [1c] Kreditkarte';
 
   -- [2] neue regelmaessige Buchungen: da, solange eine Zeile staged ist
   INSERT INTO finance.import_staging (batch_id, row_no, entity_type) VALUES (v_b, 1, 'recurring_payment') RETURNING id INTO v_s;

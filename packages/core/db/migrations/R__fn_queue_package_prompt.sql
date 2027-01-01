@@ -14,9 +14,11 @@
 --       die Meldung kommt dann an einem spaeteren Tag, nie unter eine Antwort. Eine aeltere offene Frage und eine geparkte
 --       (payload.parked_at, core.fn_next_chat_prompt) machen der neuen Platz und bleiben tippbar. Eine wartende Paket-Frage, deren
 --       Lauf ohne Senden endete, tritt vorher zurueck: sie hielte den Chat sonst fuer immer beschaeftigt;
---     * eine neue Meldung loest zurueckgetretene derselben Art und Sache (payload.subject) ab, mit in_run alle derselben Art.
+--     * eine neue Meldung loest zurueckgetretene derselben Art und Sache (payload.subject) ab, mit in_run und ohne
+--       genannte Sache alle derselben Art.
 --   Eingabe p: {kind, chat_id, agent, card (Karten-Spezifikation wie core.fn_render_prompt), options [{key, label_key}],
---   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, jede offene Frage schon), resume? (true = nichts anlegen:
+--   payload (Objekt), in_run? (true = Tool im laufenden Lauf dieses Chats: der Denk-Schalter ist kein busy, jede offene Frage schon,
+--   nur eine gesendete Meldung ohne Knoepfe nicht), resume? (true = nichts anlegen:
 --   die prompt_id einer Meldung dieser Art, deren Senden Telegram nie bestaetigt hat (core.fn_chat_prompt_lost); sonst reason none),
 --   drop_lost? (true = nichts anlegen: solche nie bestaetigten Meldungen dieser Art abloesen; fuer Meldungen, deren Inhalt altert.
 --   Rueckgabe reason none samt dropped = ihre payloads), prepared? (true = die Frage nur bereitlegen, zurueckgetreten und auch neben anderen
@@ -101,6 +103,8 @@ BEGIN
     IF NOT v_prep AND (EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat
                 AND c.id IS DISTINCT FROM v_id AND NOT c.payload ? 'parked_at'
                 AND (c.status = 'queued' OR (c.status = 'open'
+                     -- eine gesendete Meldung ohne Knoepfe wartet auf nichts; die Antwort dieses Laufs raeumt sie weg (core.fn_next_chat_prompt)
+                     AND NOT (v_in_run AND c.sent_at IS NOT NULL AND c.options = '[]'::jsonb AND COALESCE(c.card->'extra_buttons', '[]'::jsonb) = '[]'::jsonb)
                      AND (v_in_run OR COALESCE(c.sent_at, c.created_at) > core.fn_advisor_hot_since()))))
        OR (NOT v_in_run
            AND EXISTS (SELECT 1 FROM agent.thinking_lease t WHERE t.chat_id::text = v_chat AND t.expires_at > now()))
@@ -115,7 +119,7 @@ BEGIN
     END IF;
     UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
      WHERE c.chat_id = v_chat AND c.kind = v_kind AND c.status = 'queued' AND c.payload ? 'parked_at'
-       AND (v_in_run OR c.payload->>'subject' = p->'payload'->>'subject');
+       AND (c.payload->>'subject' = p->'payload'->>'subject' OR (v_in_run AND p->'payload'->>'subject' IS NULL));
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)
     VALUES (v_chat, v_pid, v_agent, v_kind, COALESCE(p->'card', '{}'::jsonb), p->'options', COALESCE(p->'payload', '{}'::jsonb)
             || CASE WHEN v_prep THEN jsonb_build_object('prepared', true, 'parked_at', clock_timestamp()) ELSE '{}'::jsonb END)

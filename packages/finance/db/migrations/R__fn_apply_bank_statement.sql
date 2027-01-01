@@ -42,7 +42,7 @@
 --   blocked.partner_lump_possible (kein Transfer, beide Staende wie auf ihren Auszuegen).
 --   Startbetrag des Gegenkontos (Prepare, matched.other_in_opening): fn_book_transfer mit skip_opening_leg bucht nur das Bein dieses
 --   Kontos, die Gruppe haengt daran (auch die Gebuehr). export_gap = Luecke App-Stand/Export (nur Datei mit App-Stand, sonst NULL).
---   Rueckgabe: {ok:true, statement_id, booked_count, transfers[], rest_outflow, rest_inflow, unmatched_in, unmatched_out, rest_other, rest_unexplained, rest_kind, export_gap, difference_candidates[], lump_offsets[], transfers_unclear[], pending_settled, trades_blocked[], export_unknown[], booked_tx_ids[], drift_amount, lump_amount, skipped_occurrences, redated_count,
+--   Rueckgabe: {ok:true, statement_id, has_card_bill (dann ruft das Werkzeug fn_queue_card_bill), booked_count, transfers[], rest_outflow, rest_inflow, unmatched_in, unmatched_out, rest_other, rest_unexplained, rest_kind, export_gap, difference_candidates[], lump_offsets[], transfers_unclear[], pending_settled, trades_blocked[], export_unknown[], booked_tx_ids[], drift_amount, lump_amount, skipped_occurrences, redated_count,
 --   learned_keys, learned_accounts[{account_id, account_name, account_label, account_number}] (IBAN-Lernen der Prepare, per fn_set_account
 --   gespeichert; gesperrt wie die Transfer-Gegenkonten), plan_adjusted[], loan_payments_resplit[] (fn_loan_resplit), savings_plan_estimated[], unknown_mandates[], balance_after,
 --   nur Datei-Import (source file, sonst NULL): balance_at_period_end (Stand am period_end), after_period (Summe der
@@ -390,7 +390,7 @@ BEGIN
         INSERT INTO finance.bank_statements
             (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count,
              unmatched_out, unmatched_in, prev_last_reconciled_balance, prev_last_reconciled_at, skipped, learned_key_ids,
-             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids, replaced_shares, returned, redated, kept_open)
+             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids, replaced_shares, returned, redated, kept_open, card_bills)
         VALUES (v_acct, (v_prep->>'period_start')::date, (v_prep->>'period_end')::date,
                 (v_prep->>'opening_balance')::numeric, (v_prep->>'closing_balance')::numeric, v_prep->>'currency',
                 (v_prep->>'line_count')::int, (v_prep->>'matched_count')::int,
@@ -398,7 +398,7 @@ BEGIN
                 v_skipped, v_keys, v_prep->>'balance_source', (v_prep->>'export_gap')::numeric,
                 (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric, v_linked, (v_prep->>'file_from')::date,
                 ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL), v_shares,
-                (SELECT COALESCE(jsonb_agg(e - 'open'), '[]'::jsonb) FROM jsonb_array_elements(v_prep->'returned') e WHERE (e->>'open')::boolean), v_redated, v_prep->'kept_open')
+                (SELECT COALESCE(jsonb_agg(e - 'open'), '[]'::jsonb) FROM jsonb_array_elements(v_prep->'returned') e WHERE (e->>'open')::boolean), v_redated, v_prep->'kept_open', v_prep->'card_bills')
         RETURNING id INTO v_stmt;
         INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)
         SELECT v_stmt, x.date, x.payee, x.amount, x.oneoff
@@ -455,6 +455,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true,
         'statement_id', v_stmt,
+        'has_card_bill', jsonb_array_length(v_prep->'card_bills') > 0,
         'booked_count', jsonb_array_length(v_prep->'matched')
                         + (SELECT count(*) FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e ? 'fee_add')::int
                         + CASE WHEN COALESCE((v_prep->>'interest_correction')::numeric, 0) <> 0 THEN 1 ELSE 0 END

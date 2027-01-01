@@ -165,9 +165,6 @@ BEGIN
               WHERE e->>'status' <> 'booked' GROUP BY k.id LOOP
         UPDATE finance.card_bill_senders c SET keys = r.keys, low_asks = CASE WHEN r.fits THEN 0 ELSE c.low_asks END WHERE c.id = r.id;
     END LOOP;
-    -- eben gelernt: eine zweite Abrechnung dieses Auszugs, die nur der neue Schluessel verraet
-    PERFORM finance.fn_card_bill_confirm(s.account_id);
-    SELECT * INTO s FROM finance.bank_statements WHERE id = s.id;
 
     SELECT jsonb_build_object('statement_id', s.id, 'account_id', s.account_id, 'bill', n - 1, 'ask', 'done', 'items', e->'payments') INTO v_pl
       FROM jsonb_array_elements(s.card_bills) WITH ORDINALITY x(e, n)

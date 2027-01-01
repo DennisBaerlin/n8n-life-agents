@@ -133,7 +133,9 @@ BEGIN
         PERFORM finance.fn_price_up_close_prompt(p);
         RETURN finance.fn_prompt_refusal('gone', 'finance.card_bill.toast_gone', v_lang);
     END IF;
-    IF NOT finance.fn_card_bill_live(v_pl) THEN
+    -- der Termin dieser Einzelfrage ist nicht mehr offen, etwa weil ein neuer Preis ihn der Folge-Zahlung gab: sonst zaehlte er doppelt
+    IF NOT finance.fn_card_bill_live(v_pl)
+       OR v_ask = 'low' AND v_step IS NOT NULL AND NOT finance.fn_card_bill_low_left(v_pl) @> jsonb_build_array(jsonb_build_object('pos', v_step)) THEN
         PERFORM finance.fn_price_up_close_prompt(p);
         RETURN finance.fn_prompt_refusal('answered', 'core.toast.prompt_outdated', v_lang);
     END IF;

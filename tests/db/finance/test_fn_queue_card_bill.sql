@@ -317,14 +317,6 @@ BEGIN
   PERFORM pg_temp.soll('6 Ja lernt', (SELECT array_to_string(keys, ',') || '|' || count(*) OVER () FROM finance.card_bill_senders WHERE account_id = a), 'iban:DE89370400440532013000,name:musterbank|1');
   PERFORM pg_temp.soll('6 Ja erkannt', pg_temp.bills(a), 'yes 20.01. 412.80 -> 412.80 0/0');
 
-  -- zwei Abrechnungen in einem Auszug, die zweite verraet erst die IBAN der ersten: beide gelten, der Termin am 12. steckt in der zweiten (50,00 - 14,99)
-  DELETE FROM agent.chat_prompts;
-  a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 12))]; PERFORM pg_temp.mark(r[1]);
-  PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, 10), 100) || c_iban, pg_temp.bill(pg_temp.day(1, 20), 50) || c_iban || '{"counterparty": ""}'));
-  PERFORM pg_temp.soll('6 zweite gelernt vorher', pg_temp.bills(a) || pg_temp.state(r[1]), 'yes 10.01. 100.00 -> 100.00 0/0, ask 20.01. 50.00 -> 50.00 0/0');
-  PERFORM pg_temp.soll('6 zweite gelernt Karte', pg_temp.queue(a), 'erledigt 7641 jetzt');
-  PERFORM pg_temp.soll('6 zweite gelernt', pg_temp.bills(a) || ' ' || pg_temp.state(r[1]) || ' ' || finance.fn_get_balance(a), 'yes 10.01. 100.00 -> 100.00 0/0, yes 20.01. 50.00 -> 35.01 1/0 12.01.=20.01.-14.99 850.00');
-
   -- der Auszug nennt weder Name noch IBAN noch Mandat: gefragt wird trotzdem, und die Antwort gilt fuer die naechste ebenso namenlose, mit anderem Zweck
   DELETE FROM agent.chat_prompts;
   a := pg_temp.acct();

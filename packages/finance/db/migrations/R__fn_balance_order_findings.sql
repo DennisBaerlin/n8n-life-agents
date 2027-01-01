@@ -15,9 +15,9 @@
 --   Kein „new“, weil sonst ein zweiter Dauerauftrag entstuende: Das Konto gleicht selbst ein anderes aus; ein Vorschlag fuer einen Uebertrag hierher ist offen; der
 --   juengste Auszug zeigt einen Uebertrag ohne geplante Zahlung (bis zum Tag danach, dort bucht der Auszug des anderen Kontos), oder ab einem Schritt
 --   ungeklaerten Eingang oder nicht buchbare eigene Uebertraege (fn_statement_lump_other). Eine einmalige Erstattung schweigt so mit, bis zum naechsten Auszug.
---   Quelle bei new: von den reichenden (fn_balance_order_source.enough) die mit dem hoechsten Eingang, sonst NULL (der Nutzer waehlt). Keine erlaubte: kein Fund.
+--   Quelle bei new: nie ein Konto, auf das selbst ein Ausgleichs-Auftrag geht (das Geld liefe im Kreis). Von den reichenden (fn_balance_order_source.enough) die mit dem hoechsten Eingang, sonst NULL (der Nutzer waehlt). Keine erlaubte: kein Fund.
 --   Merker (finance.balance_order_notices) und Empfaenger prueft der Aufrufer.
---   Eingabe: p_today. Rueckgabe {ok:true, items:[{account_id, direction, currency, on_date, day (Monatstag, -1 letzter, -2 vorletzter), old_amount|null, new_amount,
+--   Eingabe: p_today, p_account_id (nur dieses Konto; NULL = alle). Rueckgabe {ok:true, items:[{account_id, direction, currency, on_date, day (Monatstag, -1 letzter, -2 vorletzter), old_amount|null, new_amount,
 --   order_root_id|null, order_head_id|null, source_account_id|null, source_short|null (fehlt dort danach im Monat; nur bei up), sources (nur bei new: alle
 --   erlaubten, das mit dem meisten Rest zuerst; fn_balance_order_source), outflow, inflow (alle Eingaenge samt Auftraegen heute), buffer_now = inflow - outflow,
 --   cause|null {head_id, name, monthly, from}}]} nach account_id. cause nur bei down: genau eine Zahlung endet vor dem Stichtag, und mit ihr waere der Auftrag nicht
@@ -84,7 +84,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_balance_order_source(int, date, numeric, numeric, date) FROM public;
 
-CREATE OR REPLACE FUNCTION finance.fn_balance_order_findings(p_today date DEFAULT core.fn_today())
+DROP FUNCTION IF EXISTS finance.fn_balance_order_findings(date);
+CREATE OR REPLACE FUNCTION finance.fn_balance_order_findings(p_today date DEFAULT core.fn_today(), p_account_id int DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
@@ -113,7 +114,7 @@ BEGIN
     FOR v_a IN
         SELECT a.id, a.currency, COALESCE(a.owner_person_id = ANY (v_kids), false) AS is_kid
           FROM finance.accounts a
-         WHERE a.account_type = 'cash' AND a.status = 'active' AND finance.fn_account_has_expenses(a.id)
+         WHERE a.account_type = 'cash' AND a.status = 'active' AND (p_account_id IS NULL OR a.id = p_account_id) AND finance.fn_account_has_expenses(a.id)
          ORDER BY a.id
     LOOP
         CONTINUE WHEN EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from) o WHERE NOT o.plain);
@@ -166,6 +167,7 @@ BEGIN
                       FROM finance.accounts a
                      WHERE a.account_type = 'cash' AND a.status = 'active' AND a.id <> v_a.id AND a.currency = v_a.currency
                        AND (a.owner_person_id IS NULL OR a.owner_person_id <> ALL (v_kids))
+                       AND NOT EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(a.id, v_from) o WHERE o.due IS NOT NULL)
                        -- sonst stuende auch ein Tagesgeldkonto zur Wahl
                        AND (finance.fn_account_is_payment(a.id) OR jsonb_array_length(finance.fn_balance_order_need(a.id, v_first, p_today)->'incomes') > 0)) c
              WHERE c.src IS NOT NULL;
@@ -180,4 +182,4 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'items', v_items);
 END;
 $$;
-REVOKE ALL ON FUNCTION finance.fn_balance_order_findings(date) FROM public;
+REVOKE ALL ON FUNCTION finance.fn_balance_order_findings(date, int) FROM public;

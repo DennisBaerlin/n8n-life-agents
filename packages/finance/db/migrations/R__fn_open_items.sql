@@ -5,6 +5,7 @@
 --                            remind_price_up);
 --     debit_day:<meldung>    Frage zum neuen Abbuchungstag: finance.fn_debit_day_open (Schalter remind_debit_day);
 --     card_bill:<konto>      Frage zur Kreditkartenabrechnung: finance.fn_card_bill_open_item (ohne Schalter);
+--     balance_order:<meldung> Frage zum Dauerauftrag zum Ausgleich: finance.fn_balance_order_open_item (Schalter remind_balance_order);
 --     interest:<konto>:<tag> Frage nach faelligen Zinsen, solange finance.fn_interest_to_ask sie stellt (nur Owner, Schalter remind_interest);
 --     recurring_group:<frage> neue regelmaessige Buchungen aus dem Auszug, solange mindestens eine Zeile staged ist;
 --     recurring_single       dieselben Vorschlaege, einzeln geschickt und unbeantwortet (hoechstens 7 Tage alt); der Tipp bringt
@@ -92,6 +93,9 @@ BEGIN
                 core.fn_ui_tpl('finance.open.debit_day', v_what), core.fn_ui_tpl('finance.open.debit_day_banner', v_what), core.fn_ui_tpl('finance.open.btn_debit_day')));
         ELSIF r.kind = 'card_bill' THEN
             v_out := v_out || COALESCE(finance.fn_card_bill_open_item(r.id, r.pl), '[]'::jsonb);
+        ELSIF r.kind = 'balance_order' THEN
+            CONTINUE WHEN NOT core.fn_reminder_allowed('remind_balance_order', v_pid);
+            v_out := v_out || COALESCE(finance.fn_balance_order_open_item(r.id, r.pl), '[]'::jsonb);
         ELSIF r.kind = 'recurring_group' THEN
             SELECT count(*) INTO v_n FROM jsonb_array_elements(COALESCE(r.pl->'items', '[]'::jsonb)) i
               JOIN finance.import_staging s ON s.id = (i->>'id')::int AND s.status = 'staged';

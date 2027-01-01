@@ -294,11 +294,18 @@ BEGIN
                           'source_account_id', g, 'source_short', NULL, 'sources', '[]'::jsonb, 'outflow', 1465.98, 'inflow', 1300.00, 'buffer_now', -165.98, 'cause', NULL),
        -- 350 + 50 = 400; die Quelle traegt den heutigen Auftrag: 2.800 - 600 - 1.300 - 400 - 400 = 100
        jsonb_build_object('account_id', k, 'direction', 'new', 'currency', 'EUR', 'on_date', '2027-02-01', 'day', 1, 'old_amount', NULL, 'new_amount', 400, 'order_root_id', NULL, 'order_head_id', NULL,
-                          'source_account_id', g, 'source_short', NULL, 'sources', jsonb_build_array(jsonb_build_object('account_id', g, 'income', 2800.00, 'left', 100.00, 'short', NULL, 'enough', true),
-                            -- H ist auch ein Zahlkonto: 1.300 - 1.465,98 - 400
-                            jsonb_build_object('account_id', h, 'income', 1300.00, 'left', -565.98, 'short', 565.98, 'enough', false)),
+                          'source_account_id', g, 'source_short', NULL, 'sources', -- H steht nicht zur Wahl: Es wird selbst per Ausgleich versorgt
+                            jsonb_build_array(jsonb_build_object('account_id', g, 'income', 2800.00, 'left', 100.00, 'short', NULL, 'enough', true)),
                           'outflow', 350.00, 'inflow', 0, 'buffer_now', -350.00, 'cause', NULL))) THEN
     RAISE EXCEPTION 'FAIL [Felder]: %', r; END IF;
+  -- nur ein Konto: derselbe Fund, sonst nichts
+  IF finance.fn_balance_order_findings('2027-01-12', k) IS DISTINCT FROM jsonb_build_object('ok', true, 'items', jsonb_build_array(r->'items'->1)) THEN
+    RAISE EXCEPTION 'FAIL [ein Konto]: %', finance.fn_balance_order_findings('2027-01-12', k); END IF;
+  -- endet der Auftrag auf H (letzter Termin 5. Januar), steht H wieder zur Wahl, obwohl es ebenso wenig reicht
+  UPDATE finance.recurring_payments SET valid_to = '2027-01-06' WHERE id = v_new;
+  IF (SELECT array_agg((e->>'account_id')::int ORDER BY e->>'account_id') FROM jsonb_array_elements(finance.fn_balance_order_findings('2027-01-12', k)->'items'->0->'sources') e)
+     IS DISTINCT FROM (SELECT array_agg(x ORDER BY x::text) FROM unnest(ARRAY[g, h]) x) THEN
+    RAISE EXCEPTION 'FAIL [versorgtes Konto]: %', finance.fn_balance_order_findings('2027-01-12', k); END IF;
   RAISE NOTICE 'PASS [Felder]';
 END $$;
 ROLLBACK;

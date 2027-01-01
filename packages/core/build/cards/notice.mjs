@@ -11,6 +11,8 @@ import { h, txt, frame, row, band, foot, pill, topLine } from './parts.mjs';
 const line = (T) => '1px solid ' + T.hairline;
 // Ein Wort, das breiter ist als sein Feld, liefe sonst ueber die Nachbar-Haelfte
 const WRAP = { wordBreak: 'break-word' };
+// Koreanisch bricht sonst mitten im Wort um. keep-all laesst dafuer ein zu langes Wort ueberlaufen: dann lieber wie ueblich umbrechen
+const wrapSentence = (s) => (/[\uac00-\ud7a3]/.test(s) && !/\S{25}/.test(s) ? { wordBreak: 'keep-all' } : WRAP);
 
 function need(s) {
   if (typeof s !== 'string' || s === '') throw new Error('text missing');
@@ -30,7 +32,7 @@ function account(T, a, top) {
 function strip(T, text, dot, wash) {
   return text === undefined ? null : h('div', { alignItems: 'flex-start', padding: '11px 20px', backgroundColor: T[wash], borderTop: line(T) },
     h('div', { width: 8, height: 8, borderRadius: 4, marginTop: 6, backgroundColor: T[dot], flexShrink: 0 }),
-    txt(need(text), { fontSize: 14.5, fontWeight: 600, marginLeft: 10, flexShrink: 1, minWidth: 0, ...WRAP }));
+    txt(need(text), { fontSize: 14.5, fontWeight: 600, marginLeft: 10, flexShrink: 1, minWidth: 0, ...wrapSentence(text) }));
 }
 
 function half(T, v, on) {

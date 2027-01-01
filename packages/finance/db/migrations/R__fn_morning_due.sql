@@ -1,6 +1,6 @@
 -- ============================================================
 -- finance.fn_morning_due(p) (WRITE) -- was aus den Finanzen heute in die Morgen-Nachricht dieser Person gehoert (core.fn_morning_claim)
---   Bank-Auftraege, beendete Auftraege, auslaufende Kredite, Preise, Abbuchungstage, Kreditkarten, Zinsen und fehlende Kurse entscheidet je ihre eigene Quelle; hier dazu die Unterlagen (nur Owner):
+--   Bank-Auftraege, beendete Auftraege, auslaufende Kredite, Preise, Abbuchungstage, Kreditkarten, der Dauerauftrag zum Ausgleich, Zinsen und fehlende Kurse entscheidet je ihre eigene Quelle; hier dazu die Unterlagen (nur Owner):
 --     statements  faellige Kontoauszuege (finance.fn_statements_due), je Monat eine Runde ab jedem Tag aus finance.statement_ask_days,
 --                 frueheste Wiederholung nach finance.docs_ask_gap_days Tagen (Schalter reconcile_accounts);
 --     pensions    faellige Renteninformationen, einmal im Monat ab finance.pension_ask_day (Schalter remind_pension_statement).
@@ -58,7 +58,7 @@ DECLARE
 BEGIN
     IF COALESCE(p->>'role', '') NOT IN ('owner', 'partner') THEN RETURN v_out; END IF;
     v_on := COALESCE((core.fn_resolve_input_dates(p, ARRAY['on'])->'p'->>'on')::date, core.fn_today());
-    FOREACH v_part IN ARRAY ARRAY['bank_todo', 'bank_end', 'loan_end', 'price_up', 'debit_day', 'card_bill', 'interest', 'price_gap', 'statements', 'pensions'] LOOP
+    FOREACH v_part IN ARRAY ARRAY['bank_todo', 'bank_end', 'loan_end', 'price_up', 'debit_day', 'card_bill', 'balance_order', 'interest', 'price_gap', 'statements', 'pensions'] LOOP
         CONTINUE WHEN v_part IN ('statements', 'pensions') AND p->>'role' <> 'owner';
         BEGIN
             v_out := v_out || CASE v_part
@@ -68,6 +68,8 @@ BEGIN
                 WHEN 'price_up'  THEN finance.fn_price_up_morning(p)
                 WHEN 'debit_day' THEN finance.fn_debit_day_morning(p)
                 WHEN 'card_bill' THEN finance.fn_card_bill_morning(p)
+                -- nach debit_day und card_bill: eine dort eben gestellte Frage zum Konto geht vor
+                WHEN 'balance_order' THEN finance.fn_balance_order_morning(p)
                 WHEN 'interest'  THEN finance.fn_interest_morning(p, v_on)
                 WHEN 'price_gap' THEN finance.fn_price_gap_morning(p)
                 ELSE finance.fn_docs_morning(v_part, v_on) END;

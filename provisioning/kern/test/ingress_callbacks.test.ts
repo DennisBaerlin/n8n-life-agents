@@ -287,6 +287,13 @@ test('Abbuchungstag im fertigen Satz: „am 13.“ bringt seinen Punkt mit, am S
   for (const { key, lang, line } of said) assert.ok(!line.includes('..'), `${key} ${lang}: ${line}`);
   assert.equal(said.find((s) => s.key === 'finance.open.debit_day' && s.lang === 'de')?.line, 'Wird jetzt am 1. statt am 13. abgebucht. Neuen Tag merken?');
 });
+test('Dauerauftrag zum Ausgleich im fertigen Satz: kein doppelter Punkt am Ende, kein stehen gebliebener Platzhalter', async () => {
+  const said = await admin.many<{ key: string; lang: string; line: string }>(`SELECT key, lang, core.fn_ui_text(key, lang,
+      jsonb_build_object('onto', core.fn_ui_tpl('finance.balance_order.onto_konto', '{"account": "Haushaltskonto"}'), 'where', core.fn_ui_tpl('finance.balance_order.where_bank', '{"bank": "Lindenbank"}'), 'member', 'Petra', 'day', core.fn_ui_day('2027-02-01'), 'amount', core.fn_ui_money(1550, 'EUR'))) AS line
+    FROM core.ui_texts WHERE key LIKE 'finance.balance\\_order.append%' OR key LIKE 'finance.balance\\_order.owner%' OR key LIKE 'finance.open.balance\\_order%' ORDER BY key, lang`);
+  assert.equal(said.length, 27);
+  for (const { key, lang, line } of said) assert.ok(!line.includes('..') && !/[{}]/.test(line), `${key} ${lang}: ${line}`);
+});
 test('Hinweis an den Owner ist nur zur Info und sagt nie, dass nichts zu tun ist (er kann eine Warnung tragen): als Zeile neben anderen Sachen und allein, für jedes Paket und jede Sprache', async () => {
   const nothing: Record<string, RegExp> = { de: /nichts tun/i, en: /nothing (for you )?to do|do not (need|have) to do anything/i, ko: /하실 일/ };
   const info: Record<string, string> = { de: 'Zur Info: ', en: 'Just so you know: ', ko: '참고로 알려 드려요: ' };

@@ -102,6 +102,20 @@ Steht als Gegenkonto die IBAN eines deiner eigenen Konten, bucht der Bot einen *
 - **Alltagsausgaben selbst festlegen:** Du kannst je Konto jederzeit einen eigenen Betrag nennen, auch gleich am Anfang („Vom Girokonto gehen für den Alltag etwa 150 € pro Woche weg“). Der Bot rechnet ihn auf den Monat um und zeigt ihn auf der Karte. Dein Betrag geht immer vor und gilt überall, bis du ihn änderst oder sagst: „Schätze die Alltagsausgaben wieder aus den Kontoauszügen.“
 - **Zahlung fehlt:** Kam ein Dauerauftrag zweimal in Folge nicht vom Konto, fragt er, ob du ihn gekündigt hast. Läuft die Zahlung vielleicht [über die Kreditkarte](#zahlungen-über-die-kreditkarte), fragt er zuerst danach. Lief ein eigener Dauerauftrag oder Sparplan noch nie, sagt er stattdessen, dass du ihn bei deiner Bank einrichten oder beenden lassen kannst.
 
+## Dauerauftrag zum Ausgleich
+
+Viele Haushalte zahlen Miete, Strom und Versicherungen von einem eigenen Konto und füllen es jeden Monat mit einem Dauerauftrag auf. Der Bot rechnet nach, ob dessen Betrag noch passt, und fragt dich sonst in der Nachricht am Morgen:
+
+- **Er reicht nicht oder ist knapp.** Beispiel: Vom Haushaltskonto gehen jeden Monat 1.465,98 € ab, der Dauerauftrag bringt 1.400 €. Der Bot schlägt 1.550 € vor: alle regelmäßigen Zahlungen, dazu 50 € Puffer, aufgerundet auf volle 50 €.
+- **Er ist zu hoch.** Das fragt er nur, wenn er deine Alltagsausgaben auf diesem Konto kennt und der letzte Kontoauszug höchstens 45 Tage alt ist.
+- **Er fehlt.** Reicht das Geld auf keinem deiner Konten sicher dafür, wählst du das Konto selbst.
+
+**So gerechnet** zeigt dir jede Zahlung, die in dem Betrag steckt. Was nur einmal im Jahr kommt, zählt mit einem Zwölftel.
+
+**Nach „Ja, mache ich“** rechnet der Bot ab dem genannten Tag mit dem neuen Betrag. Bei deiner Bank ändert er nichts, das machst du selbst und tippst danach auf **Bei … erledigt**. Nach „Nein“ fragt er zu diesem Betrag nicht noch einmal, bei einem fehlenden Dauerauftrag zu diesem Konto gar nicht mehr. Antwortest du nicht, fragt er nach einer Woche noch ein einziges Mal.
+
+Gefragt wird, wem das Konto gehört, von dem das Geld kommt, beim Haushaltskonto der Owner. Kinder fragt der Bot nie. Zum selben Konto schickt er die Frage nie am selben Tag wie „Konto wird knapp“. Abschalten kannst du sie mit `/reminders`.
+
 ## CSV-Export statt Kontoauszug (Trade Republic, N26, Bitvavo)
 
 Manche Banken bieten statt eines Monats-PDFs einen Umsatz-Export als CSV-Datei an, heute Trade Republic, N26 und die Krypto-Börse Bitvavo. Für so ein Konto lautet die Erinnerung anders:

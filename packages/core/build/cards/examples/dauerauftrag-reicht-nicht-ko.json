@@ -6,5 +6,5 @@
     {"fact": {"name": "적용 시작일", "value": "2월 1일"}},
     {"fact": {"name": "이체일", "value": "매월 1일"}}
   ],
-  "hint": "Lindenbank 자동이체를 직접 변경해 주세요",
+  "hint": "Lindenbank에서 자동이체를 직접 변경해 주세요",
   "stamp": "2027. 01. 12. 기준" }, "theme": "light" }

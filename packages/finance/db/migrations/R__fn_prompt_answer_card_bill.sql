@@ -14,8 +14,6 @@
 --   Rueckgabe {ok:true, then none|next, append?, owner_notice?} | {ok:false, reason, toast}; reasons gone (Auszug storniert), answered (anderswo entschieden),
 --   not_allowed, set_failed, unknown_option. Bei gone und answered schliesst die Frage selbst (fn_price_up_close_prompt).
 --   VOLATILE, INVOKER unter der Host-Rolle des Dispatchers.
---   Familie: fn_card_bill_follow(p, payload) (WRITE) legt die Folgefrage in denselben Chat, sie geht mit then:'next' hinaus. Die Marken der
---     getippten Frage erbt sie nicht: mit prepared gaelte sie am naechsten Morgen als neue Meldung.
 --   Familie: fn_card_bill_confirm(account_id) (WRITE) holt fuer Abrechnungen, deren Absender erst jetzt bestaetigt ist, das Abhaken nach.
 --     Rueckgabe: die abgehakten Termine [{recurring_payment_id, due_date, name, amount}].
 --   Familie: fn_card_payment_begin(account_id, root_ids) (WRITE) macht Termine dieser Zahlungen wieder offen, die der juengste Auszug uebersprang
@@ -23,21 +21,7 @@
 --     gibt dieselben Termine frei. Nicht, wenn danach ein Kontostand aus dem Chat kam: der kann sie schon enthalten.
 --   Tests: tests/db/finance/test_fn_prompt_answer_card_bill.sql, tests/db/finance/test_prop_card_bill_vs_void.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_card_bill_follow(p jsonb, p_payload jsonb)
-RETURNS void
-LANGUAGE plpgsql VOLATILE
-SET search_path = pg_catalog, pg_temp
-AS $$
-DECLARE
-    v_msg jsonb := finance.fn_card_bill_card(p_payload);
-BEGIN
-    -- recall_due: core.fn_next_chat_prompt schickt eine schon offene Paket-Frage nur mit diesem Vermerk
-    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)
-    VALUES (p->>'chat_id', p->'prompt'->>'person_id', 'agent.finance', 'card_bill', v_msg->'card', v_msg->'options',
-            (p_payload - ARRAY['prepared', 'parked_at', 'photo', 'text_shown_at']) || jsonb_build_object('asked_from', p->'prompt'->>'id', 'recall_due', true, 'recalled_at', clock_timestamp()));
-END;
-$$;
-REVOKE ALL ON FUNCTION finance.fn_card_bill_follow(jsonb, jsonb) FROM public;
+DROP FUNCTION IF EXISTS finance.fn_card_bill_follow(jsonb, jsonb);   -- jetzt finance.fn_notice_follow
 
 CREATE OR REPLACE FUNCTION finance.fn_card_bill_confirm(p_account_id int)
 RETURNS jsonb
@@ -153,7 +137,8 @@ BEGIN
     END IF;
 
     IF v_key = 'each' THEN
-        PERFORM finance.fn_card_bill_follow(p, v_pl || jsonb_build_object('step', 0, 'items', (SELECT jsonb_agg(i - ARRAY['label', 'pos', 'fits'] ORDER BY n) FROM jsonb_array_elements(v_items) WITH ORDINALITY x(i, n))));
+        v_next := v_pl || jsonb_build_object('step', 0, 'items', (SELECT jsonb_agg(i - ARRAY['label', 'pos', 'fits'] ORDER BY n) FROM jsonb_array_elements(v_items) WITH ORDINALITY x(i, n)));
+        PERFORM finance.fn_notice_follow(p, finance.fn_card_bill_card(v_next), v_next);
         RETURN '{"ok": true, "then": "next"}'::jsonb;
     END IF;
 
@@ -212,7 +197,7 @@ BEGIN
           FROM (SELECT q.id, finance.fn_card_bill_card(q.payload) AS msg FROM agent.chat_prompts q
                  WHERE q.kind = 'card_bill' AND q.status = 'queued' AND q.payload->>'ask' = 'low' AND q.payload->>'subject' = v_acct::text AND finance.fn_card_bill_live(q.payload)) m
          WHERE c.id = m.id;
-        IF v_next IS NOT NULL THEN PERFORM finance.fn_card_bill_follow(p, v_next); END IF;
+        IF v_next IS NOT NULL THEN PERFORM finance.fn_notice_follow(p, finance.fn_card_bill_card(v_next), v_next); END IF;
     EXCEPTION WHEN OTHERS THEN
         RETURN finance.fn_prompt_refusal('set_failed', 'core.toast.prompt_save_failed', v_lang);
     END;

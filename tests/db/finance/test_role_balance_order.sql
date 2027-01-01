@@ -31,6 +31,11 @@ BEGIN
   SET LOCAL ROLE finance_rw;
   INSERT INTO finance.balance_order_notices (account_id, direction, new_amount, source_account_id, person_id) VALUES (h, 'up', 1050, g, '__rbo_o__') RETURNING id INTO v_id;
   UPDATE finance.balance_order_notices SET ask_count = ask_count + 1 WHERE id = v_id;
+  -- die Warnung „Geld wird knapp“ laeuft unter finance_rw und liest den Merker nur zu einer Frage von heute
+  UPDATE finance.balance_order_notices SET told_on = core.fn_today(), ask_count = 1 WHERE id = v_id;
+  IF finance.fn_balance_order_told(h) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [finance_rw ohne Merker]'; END IF;
+  PERFORM core.fn_should_notify('finance:balance_order', v_id || ':1', interval '1 day');
+  IF finance.fn_balance_order_told(h) IS DISTINCT FROM v_id || ':1' THEN RAISE EXCEPTION 'FAIL [finance_rw Merker]: %', finance.fn_balance_order_told(h); END IF;
   DELETE FROM finance.balance_order_notices WHERE id = v_id;
   RESET ROLE;
   RAISE NOTICE 'PASS [finance_rw]';

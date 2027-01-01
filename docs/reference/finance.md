@@ -88,6 +88,15 @@ Bei uns anders: kein Zahler-/Anteils-Feld je Sparplan (externe Zahler sind Einga
 - **Bewusst hingenommen:** Eine regelmäßige große Zahlung ohne Dauerauftrag gilt jeden Monat als Sonderausgabe und fehlt so im Alltag. Sie gehört als Dauerauftrag erfasst (Vorschläge kommen aus dem Import).
 - **Umsortieren läuft über `tool_set_account` (`expense_id`),** ohne eigenes Werkzeug, wegen der Werkzeug-Decke des Buchhalters.
 
+## Dauerauftrag zum Ausgleich
+
+Rechnung `fn_balance_order_need`, Fund `fn_balance_order_findings`, Frage `fn_balance_order_morning`, Antwort `fn_prompt_answer_balance_order`. Gründe, die der Code nicht zeigt:
+
+- **Nicht `fn_account_funding`:** Es rechnet mit dem Alltag samt Einmaligem; eine Kartenrechnung würde den Dauerauftrag dauerhaft erhöhen.
+- **Die Folge wartet auf die Ursache:** Offene Fragen zu Abbuchungstag und Kreditkarte ändern dieselben Zahlungen, darum ruht die Frage zum Konto bis zu `balance_order_wait_days` Tage.
+- **Nie am selben Tag wie „Geld wird knapp“:** in beide Richtungen, über `told_on` und den Merker der Morgen-Nachricht. Nur `told_on` reichte nicht: Scheitert das Senden, schwiege sonst auch die Warnung. Ausnahme ist die Antwort auf einen Kontoauszug, den der Nutzer danach selbst schickt.
+- **Kein Stichtag in der Merkzeile:** Er wird bei Anzeige und Antwort neu gerechnet. Ein „Ja“ nach dem Termin gilt ab dem nächsten.
+
 ## Ersteinrichtung aus einer Datei
 
 - **Bei uns anders:** Die Rohdatei liegt nicht in der Datenbank (`finance.setup_session` hält nur Datei-Referenz, Bindung und Antworten), eine Finanzdatei bleibt nie ruhend gespeichert. Schlägt das Holen fehl, bittet der Bot um erneutes Senden.

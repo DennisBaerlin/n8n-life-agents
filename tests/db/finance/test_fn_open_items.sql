@@ -19,11 +19,11 @@ VALUES ('family', 'oi', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'age
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
 INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled)
 SELECT k, CASE WHEN k = 'drift_check' THEN 'core' ELSE 'finance' END, CASE WHEN k LIKE '%\_person' THEN 'person' ELSE 'household' END, TRUE
-FROM unnest(ARRAY['remind_price_up','remind_debit_day','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
+FROM unnest(ARRAY['remind_price_up','remind_debit_day','remind_balance_order','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
 ON CONFLICT (cron_key) DO UPDATE SET scope = excluded.scope, default_enabled = TRUE;
 INSERT INTO core.config (package, category, key, value)
 SELECT CASE WHEN k = 'drift_check' THEN 'core' ELSE 'finance' END, 'cron_enable', k, 'true'
-FROM unnest(ARRAY['remind_price_up','remind_debit_day','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
+FROM unnest(ARRAY['remind_price_up','remind_debit_day','remind_balance_order','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_pension_statement','drift_check']) k
 ON CONFLICT (category, key) DO UPDATE SET value = 'true';
 INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
   ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'), ('card_bill', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede'), ('recurring_group', 'finance.fn_prompt_answer_recurring_group', 'finance', 'supersede'),

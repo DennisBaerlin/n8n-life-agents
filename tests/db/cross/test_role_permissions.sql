@@ -2311,7 +2311,7 @@ DECLARE v_res jsonb; v_acc int; v_rp int; v_stmt int; t date := CURRENT_DATE;
 BEGIN
   INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply)
   VALUES ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'),
-         ('card_bill', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede'), ('card_bill_done', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING;
+         ('card_bill', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede'), ('card_bill_done', 'finance.fn_prompt_answer_card_bill', 'finance', 'supersede'), ('balance_order', 'finance.fn_prompt_answer_balance_order', 'finance', 'supersede') ON CONFLICT (kind) DO NOTHING;
   INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('remind_price_up', 'finance', 'household', TRUE)
   ON CONFLICT (cron_key) DO NOTHING;
   INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron_enable', 'remind_price_up', 'true')
@@ -2341,6 +2341,8 @@ BEGIN
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'eigene Art abgewiesen: %', v_res; END IF;
   v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'debit_day', 'chat_id', '7801', 'prepared', true, 'agent', 'agent.finance', 'options', '[]'::jsonb));
   IF (v_res->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'debit_day abgewiesen: %', v_res; END IF;
+  v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'balance_order', 'chat_id', '7801', 'prepared', true, 'agent', 'agent.finance', 'options', '[]'::jsonb));
+  IF (v_res->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'balance_order abgewiesen: %', v_res; END IF;
   PERFORM core.fn_proactive_has_room(NULL, 'price_up');
   v_res := core.fn_queue_package_prompt(jsonb_build_object('kind', 'choice', 'chat_id', '1', 'agent', 'agent.finance', 'options', '[]'::jsonb));
   IF v_res->>'reason' <> 'foreign_kind' THEN RAISE EXCEPTION 'fremde Art nicht abgewiesen: %', v_res; END IF;

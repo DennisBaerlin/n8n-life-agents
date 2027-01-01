@@ -3,10 +3,10 @@
 --   Gerufen von core.fn_answer_chat_prompt (Prefix q); die Frage steht in payload.ask (fn_card_bill_ask), ihre Knoepfe in fn_card_bill_card.
 --     bill      bill_yes -> Absender bestaetigt. Was schon ueber die Karte laeuft und noch offen ist, steckt darin wie beim Einlesen
 --               (fn_card_bill_confirm); passt es nicht, folgt gleich die Nachfrage, sonst die Frage nach fehlenden Zahlungen. bill_no -> nie wieder.
---     payments  both|all|card_yes -> Zahlungen laufen ueber die Karte (card_payments yes), ihre uebersprungenen Termine kommen nachtraeglich
---               in die Abrechnung oder werden wieder offen (fn_card_bill_settle). none|card_no -> no, alles bleibt, wie es war.
+--     payments  both|all|card_yes -> Zahlungen laufen ab der naechsten Abrechnung ueber die Karte (card_payments yes, fn_card_payment_begin);
+--               gebuchte Auszuege aendert das nicht. none|card_no -> no, alles bleibt, wie es war.
 --     low       low_yes -> die Zahlung steckt doch in der zu niedrigen Abrechnung, wird gebucht. none|low_no -> sie bleibt offen.
---     each      je Zahlung eine Frage ohne Bild (payload.step ab 0, bisherige Ja in payload.yes). Jede Antwort gilt sofort, denn die naechste
+--     each      je Zahlung eine Frage ohne Bild (payload.step ab 0). Jede Antwort gilt sofort, denn die naechste
 --               kann ausbleiben; bei low wird nicht mehr gefragt, was danach nicht mehr passt.
 --   Rechte: Owner, oder ein Mitglied am eigenen Konto (wurde dabei etwas zugeordnet: owner_notice an den Owner, ohne Vornamen der Schluessel _anon;
 --   contract_lint 35 koppelt das an die Stufe von tool_set_recurring_payment); ein Kind nie.
@@ -18,11 +18,9 @@
 --     getippten Frage erbt sie nicht: mit prepared gaelte sie am naechsten Morgen als neue Meldung.
 --   Familie: fn_card_bill_confirm(account_id) (WRITE) holt fuer Abrechnungen, deren Absender erst jetzt bestaetigt ist, das Abhaken nach.
 --     Rueckgabe: die abgehakten Termine [{recurring_payment_id, due_date, name, amount}].
---   Familie: fn_card_bill_settle(statement_id, root_ids, all_ids?) (WRITE) ordnet die Termine ab diesem Auszug zu, uebersprungene wie offene
---     (die letzten Tage eines Auszugs ueberspringt er noch nicht), nach denselben Grenzen wie fn_statement_card_bill: nach Buchungstag je Abrechnung alles bis zu ihrem Tag, wenn es zusammen in den Rest passt.
---     Was in keine passt oder zu alt ist, bleibt uebersprungen, sein Geld steckt schon im Rest. Ein Termin nach der letzten Abrechnung
---     wird wieder offen, ausser ein Kontostand aus dem Chat kam danach: der kann sie schon enthalten.
---     all_ids = Ketten, die mit hineinpassen muessen, obwohl ihre Antwort noch aussteht; ohne = root_ids.
+--   Familie: fn_card_payment_begin(account_id, root_ids) (WRITE) macht Termine dieser Zahlungen wieder offen, die der juengste Auszug uebersprang
+--     und die nach der letzten Abrechnung liegen: Sie warten auf die naechste. Bucht nichts. Nur der juengste Auszug, denn seine Ruecknahme
+--     gibt dieselben Termine frei. Nicht, wenn danach ein Kontostand aus dem Chat kam: der kann sie schon enthalten.
 --   Tests: tests/db/finance/test_fn_prompt_answer_card_bill.sql, tests/db/finance/test_prop_card_bill_vs_void.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_card_bill_follow(p jsonb, p_payload jsonb)
@@ -74,63 +72,33 @@ END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_card_bill_confirm(int) FROM public;
 
-CREATE OR REPLACE FUNCTION finance.fn_card_bill_settle(p_statement_id int, p_roots int[], p_all int[] DEFAULT NULL)
+CREATE OR REPLACE FUNCTION finance.fn_card_payment_begin(p_account_id int, p_roots int[])
 RETURNS void
 LANGUAGE plpgsql VOLATILE
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-    v_days  int  := core.fn_config_require('finance', 'finance', 'card_payment_open_days')::int;
-    s       finance.bank_statements%ROWTYPE;
-    v_mine  int[] := ARRAY(SELECT finance.fn_recurring_lineage(x) FROM unnest(p_roots) x);
-    v_all   int[] := ARRAY(SELECT finance.fn_recurring_lineage(x) FROM unnest(p_roots || p_all) x);
-    v_hand  date[];        -- Tage der von Hand gebuchten Abrechnungen: was sie enthielten, ist schon gezahlt
-    v_last  date;          -- Ende des juengsten Auszugs
-    v_bill  date;          -- Tag der juengsten bestaetigten Abrechnung
-    v_terms jsonb;
-    v_due   jsonb;
-    v_book  jsonb;
-    v_res   jsonb;
-    b       record;
+    v_days int  := core.fn_config_require('finance', 'finance', 'card_payment_open_days')::int;
+    v_mine int[] := ARRAY(SELECT finance.fn_recurring_lineage(x) FROM unnest(p_roots) x);
+    s      finance.bank_statements%ROWTYPE;
+    v_bill date;
 BEGIN
-    SELECT * INTO s FROM finance.bank_statements WHERE id = p_statement_id;
-    v_hand := ARRAY(SELECT (e->>'booked_on')::date FROM finance.bank_statements q, jsonb_array_elements(q.card_bills) e WHERE q.account_id = s.account_id AND e->>'status' = 'booked');
-    v_last := (SELECT max(q.period_end) FROM finance.bank_statements q WHERE q.account_id = s.account_id);
-    SELECT jsonb_agg(jsonb_build_object('recurring_payment_id', k.recurring_payment_id, 'due_date', k.due_date, 'mine', k.recurring_payment_id = ANY (v_mine),
-                     'amount', abs(round(COALESCE(finance.fn_recurring_occurrence_amount(r.id, k.due_date), r.amount), 2)))) INTO v_terms
-      FROM (SELECT z.recurring_payment_id, z.due_date FROM finance.bank_statements q CROSS JOIN LATERAL jsonb_array_elements(q.skipped) e
-              JOIN finance.recurring_payment_skips z ON z.recurring_payment_id = (e->>'recurring_payment_id')::int AND z.due_date = (e->>'due_date')::date
-             WHERE q.account_id = s.account_id AND q.period_end >= s.period_end AND z.recurring_payment_id = ANY (v_all)
-            UNION
-            SELECT o.recurring_payment_id, o.due_date FROM finance.fn_recurring_due_open(s.period_start - v_days, v_last) o WHERE o.recurring_payment_id = ANY (v_all)) k
-      JOIN finance.recurring_payments r ON r.id = k.recurring_payment_id AND r.account_id = s.account_id
-     -- direkt abgegangen und zurueckgekommen: steckt in keiner Abrechnung (fn_card_payment_open)
-     WHERE NOT EXISTS (SELECT 1 FROM finance.bank_statements q
-                        WHERE q.account_id = s.account_id AND q.returned @> jsonb_build_array(jsonb_build_object('recurring_payment_id', k.recurring_payment_id, 'due_date', k.due_date)));
-
-    FOR b IN SELECT q.id, n::int - 1 AS idx, (e->>'booked_on')::date AS day, (e->>'rest')::numeric AS rest
-               FROM finance.bank_statements q CROSS JOIN LATERAL jsonb_array_elements(q.card_bills) WITH ORDINALITY x(e, n)
-              WHERE q.account_id = s.account_id AND q.period_end >= s.period_end AND e->>'status' <> 'booked'
-                AND EXISTS (SELECT 1 FROM finance.fn_card_bill_sender(s.account_id, ARRAY(SELECT jsonb_array_elements_text(e->'keys'))) k WHERE k.status = 'yes')
-              ORDER BY 3, 1, 2 LOOP
-        v_bill := b.day;
-        SELECT jsonb_agg(t), jsonb_agg(t) FILTER (WHERE (t->>'mine')::boolean) INTO v_due, v_book FROM jsonb_array_elements(v_terms) t
-         WHERE (t->>'due_date')::date BETWEEN b.day - v_days AND b.day
-           AND NOT EXISTS (SELECT 1 FROM unnest(v_hand) h WHERE h BETWEEN (t->>'due_date')::date AND b.day);
-        CONTINUE WHEN v_book IS NULL OR (SELECT sum((t->>'amount')::numeric) FROM jsonb_array_elements(v_due) t) > b.rest;
-        v_res := finance.fn_card_bill_book(b.id, b.idx, v_book);
-        IF (v_res->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION '%', v_res->>'reason'; END IF;
-        v_terms := (SELECT jsonb_agg(t) FROM jsonb_array_elements(v_terms) t WHERE NOT v_due @> jsonb_build_array(t));
-    END LOOP;
-
-    IF (SELECT a.last_reconciled_at FROM finance.accounts a WHERE a.id = s.account_id) = v_last THEN
-        PERFORM finance.fn_reconciliation_release_skips(s.account_id, (SELECT jsonb_agg(t) FROM jsonb_array_elements(v_terms) t
-            WHERE (t->>'mine')::boolean AND (t->>'due_date')::date > COALESCE(v_bill, '-infinity') AND (t->>'due_date')::date >= v_last - v_days
-              AND NOT EXISTS (SELECT 1 FROM unnest(v_hand) h WHERE h >= (t->>'due_date')::date)));
+    SELECT * INTO s FROM finance.bank_statements q WHERE q.account_id = p_account_id ORDER BY q.period_end DESC, q.id DESC LIMIT 1;
+    IF (SELECT a.last_reconciled_at FROM finance.accounts a WHERE a.id = p_account_id) IS DISTINCT FROM s.period_end THEN
+        RETURN;
     END IF;
+    v_bill := (SELECT max((e->>'booked_on')::date) FROM finance.bank_statements q, jsonb_array_elements(q.card_bills) e
+                WHERE q.account_id = p_account_id AND e->>'status' IN ('yes', 'booked'));
+    PERFORM finance.fn_reconciliation_release_skips(p_account_id, (
+        SELECT jsonb_agg(e) FROM jsonb_array_elements(s.skipped) e JOIN finance.recurring_payments r ON r.id = (e->>'recurring_payment_id')::int
+         WHERE r.id = ANY (v_mine) AND r.account_id = p_account_id
+           AND (e->>'due_date')::date > COALESCE(v_bill, '-infinity') AND (e->>'due_date')::date >= s.period_end - v_days
+           -- direkt abgegangen und zurueckgekommen: steckt in keiner Abrechnung (fn_card_payment_open)
+           AND NOT EXISTS (SELECT 1 FROM finance.bank_statements q WHERE q.account_id = p_account_id
+                              AND q.returned @> jsonb_build_array(jsonb_build_object('recurring_payment_id', r.id, 'due_date', e->'due_date')))));
 END;
 $$;
-REVOKE ALL ON FUNCTION finance.fn_card_bill_settle(int, int[], int[]) FROM public;
+REVOKE ALL ON FUNCTION finance.fn_card_payment_begin(int, int[]) FROM public;
 
 CREATE OR REPLACE FUNCTION finance.fn_prompt_answer_card_bill(p jsonb)
 RETURNS jsonb
@@ -214,13 +182,13 @@ BEGIN
             v_line := CASE WHEN v_key IN ('none', 'card_no') THEN CASE cardinality(v_roots) WHEN 1 THEN 'finance.card_bill.append_unmarked_one' ELSE 'finance.card_bill.append_unmarked' END
                            ELSE CASE cardinality(v_roots) WHEN 1 THEN 'finance.card_bill.append_marked_one' WHEN 2 THEN 'finance.card_bill.append_marked_both'
                                                           ELSE 'finance.card_bill.append_marked_all' END END;
-            IF v_key IN ('none', 'card_no') THEN v_roots := '{}'; ELSE v_told := v_items; END IF;
-            v_roots := v_roots || ARRAY(SELECT jsonb_array_elements_text(v_pl->'yes')::int);
+            IF v_key NOT IN ('none', 'card_no') THEN
+                v_told := v_items;
+                PERFORM finance.fn_card_payment_begin(v_acct, v_roots);
+            END IF;
             IF v_step + 1 < jsonb_array_length(v_pl->'items') THEN
-                v_next := v_pl || jsonb_build_object('step', v_step + 1, 'yes', to_jsonb(v_roots));
-                PERFORM finance.fn_card_bill_settle(v_stmt, v_roots, ARRAY(SELECT (i->>'root_id')::int FROM jsonb_array_elements(v_pl->'items') WITH ORDINALITY x(i, n) WHERE n > v_step + 1));
+                v_next := v_pl || jsonb_build_object('step', v_step + 1);
             ELSE
-                PERFORM finance.fn_card_bill_settle(v_stmt, v_roots);
                 v_next := finance.fn_card_bill_ask(v_stmt, 'payments');   -- mehr als auf eine Karte passten
                 IF v_next IS NOT NULL THEN PERFORM finance.fn_card_bill_asked(v_next); END IF;
             END IF;

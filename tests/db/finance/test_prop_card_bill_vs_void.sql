@@ -65,7 +65,7 @@ END $$;
 
 DO $$
 DECLARE
-  a int; l jsonb; v0 jsonb; v1 jsonb; v_rp int; v_amt numeric; v_ps date; v_pe date; v_stand numeric; v_voll int := 0; v_niedrig int := 0; v_spaet int := 0; v_neu int := 0; v_rand boolean; v_st int; v_bills jsonb; v_namen text[] := ARRAY['Streaming', 'Musik', 'Zeitung', 'Cloud'];
+  a int; l jsonb; v0 jsonb; v1 jsonb; v_rp int; v_amt numeric; v_ps date; v_pe date; v_stand numeric; v_voll int := 0; v_niedrig int := 0; v_spaet int := 0; v_neu int := 0; v_neue int[]; v_rand boolean; v_st int; v_bills jsonb; v_namen text[] := ARRAY['Streaming', 'Musik', 'Zeitung', 'Cloud'];
 BEGIN
   PERFORM setseed(0.4);
   FOR i IN 1..15 LOOP BEGIN   -- je Runde zurueckgerollt, sonst waechst der Bestand mit
@@ -93,10 +93,14 @@ BEGIN
         RAISE EXCEPTION 'FAIL [D3 doppelt % %]: %', i, mon, v1; END IF;
       v_voll := v_voll + jsonb_array_length(jsonb_path_query_array(v1->'auszug', '$[last][3][*].payments[*]'));
       v_niedrig := v_niedrig + jsonb_array_length(jsonb_path_query_array(v1->'auszug', '$[last][3][*].low[*]'));
-      -- nachtraeglich bucht „laeuft ueber die Karte“ uebersprungene Termine, „ist enthalten“ den ersten zu niedrigen: Kontostand und Summe bleiben, der Storno nimmt beides mit
+      -- „laeuft ueber die Karte“ verschiebt nur, was auf die naechste Abrechnung wartet, „ist enthalten“ bucht den ersten zu niedrigen: Kontostand und Summe bleiben, der Storno nimmt beides mit
       SELECT s.id, s.card_bills INTO v_st, v_bills FROM finance.bank_statements s WHERE s.account_id = a AND s.period_end = v_pe;
       v_stand := finance.fn_get_balance(a);
-      PERFORM finance.fn_card_bill_settle(v_st, ARRAY(SELECT DISTINCT (x->>'recurring_payment_id')::int FROM finance.bank_statements s, jsonb_array_elements(s.skipped) x WHERE s.id = v_st AND x ? 'recurring_payment_id'));
+      v_neue := ARRAY(SELECT r.id FROM finance.recurring_payments r WHERE r.account_id = a AND NOT finance.fn_card_payment_marked(r.id));
+      v_spaet := v_spaet + (SELECT count(*) FROM finance.recurring_payment_skips k WHERE k.recurring_payment_id = ANY (v_neue));
+      INSERT INTO finance.card_payments (root_id, account_id, status, answered_at) SELECT x, a, 'yes', now() FROM unnest(v_neue) x;
+      PERFORM finance.fn_card_payment_begin(a, v_neue);
+      v_spaet := v_spaet - (SELECT count(*) FROM finance.recurring_payment_skips k WHERE k.recurring_payment_id = ANY (v_neue));
       PERFORM finance.fn_card_bill_book(v_st, n::int - 1, jsonb_build_array(e->'low'->0)) FROM jsonb_array_elements(v_bills) WITH ORDINALITY x(e, n) WHERE jsonb_array_length(e->'low') > 0;
       v_spaet := v_spaet + (SELECT COALESCE(sum(jsonb_array_length(e->'payments')), 0) FROM finance.bank_statements s, jsonb_array_elements(s.card_bills) e WHERE s.id = v_st)
                          - (SELECT COALESCE(sum(jsonb_array_length(e->'payments')), 0) FROM jsonb_array_elements(v_bills) e);
@@ -105,6 +109,7 @@ BEGIN
          OR (SELECT COALESCE(sum(t.amount), 0) FROM finance.transactions t WHERE t.bank_statement_id = v_st) IS DISTINCT FROM COALESCE((SELECT sum((x->>'amount')::numeric) FROM jsonb_array_elements(l) x), 0) THEN
         RAISE EXCEPTION 'FAIL [D4 % %]: % / %', i, mon, l, pg_temp.bild(a); END IF;
       PERFORM pg_temp.undo(a);
+      DELETE FROM finance.card_payments c WHERE c.root_id = ANY (v_neue);
       IF pg_temp.bild(a) IS DISTINCT FROM v0 THEN RAISE EXCEPTION 'FAIL [D1 % %]: % / % / %', i, mon, l, v0, pg_temp.bild(a); END IF;
       UPDATE finance.card_bill_senders SET status = 'asked', answered_at = NULL WHERE account_id = a AND status = 'yes';
       IF FOUND THEN

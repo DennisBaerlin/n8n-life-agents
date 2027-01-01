@@ -67,8 +67,8 @@ SELECT k, 'de', t, split_part(k, '.', 1) FROM (VALUES
   ('finance.card_bill.append_low_yes', '{name} habe ich abgehakt.'),
   ('finance.card_bill.append_low_no', '{name} bleibt offen bis zur nächsten Kreditkartenabrechnung.'),
   ('finance.card_bill.append_low_none', 'Gut, die Zahlungen bleiben offen bis zur nächsten Kreditkartenabrechnung.'),
-  ('finance.card_bill.owner_notice', '{member} hat geplante Zahlungen der Kreditkarte zugeordnet ({account}): {names}.'),
-  ('finance.card_bill.owner_notice_anon', 'Jemand aus dem Haushalt hat geplante Zahlungen der Kreditkarte zugeordnet ({account}): {names}.'),
+  ('finance.card_bill.owner_notice', '{member} hat bestätigt, was über die Kreditkarte läuft: {names} ({account}).'),
+  ('finance.card_bill.owner_notice_anon', 'Jemand aus dem Haushalt hat bestätigt, was über die Kreditkarte läuft: {names} ({account}).'),
   ('finance.card_bill.toast_gone', 'Diese Frage hat sich erledigt: Den Kontoauszug gibt es nicht mehr.'),
   ('finance.open.card_bill', 'Ist die Abbuchung vom {day} deine Kreditkartenabrechnung?'),
   ('finance.open.card_payments', 'Laufen {n} Zahlungen über die Kreditkarte?'),
@@ -202,17 +202,17 @@ BEGIN
   PERFORM pg_temp.soll('1 Frage 2', split_part(pg_temp.alive(), ' # ', 3), '[Ja, beide][Nein, keine][Einzeln wählen]');
   PERFORM pg_temp.soll('1 geht gleich hinaus', core.fn_next_chat_prompt('{"chat_id": "7641"}')->>'prompt_id', pg_temp.last()::text);
   PERFORM pg_temp.soll('1 Frage 2 Ja', pg_temp.tap('both'), 'Gemerkt. Mit der nächsten Kreditkartenabrechnung hake ich beide ab. | none');
-  PERFORM pg_temp.soll('1 gebucht', pg_temp.state(r[1]) || ' ' || pg_temp.state(r[2]) || ' ' || pg_temp.sums(a) || ' ' || pg_temp.marks(a),
-      '05.01.=20.01.-14.99 05.01.=20.01.-10.99 offen -386.82 einmalig -386.82 Rest -386.82 einzeln -386.82 Stand 587.20 Beispiel-Streaming yes, Musik-Abo yes');
+  PERFORM pg_temp.soll('1 gebucht bleibt gebucht', pg_temp.state(r[1]) || ' ' || pg_temp.state(r[2]) || ' ' || pg_temp.sums(a) || ' ' || pg_temp.marks(a),
+      'fehlt 05.01. fehlt 05.01. offen -412.80 einmalig -412.80 Rest -412.80 einzeln -412.80 Stand 587.20 Beispiel-Streaming yes, Musik-Abo yes');
   RAISE NOTICE 'PASS [1 Frage 1 und 2]';
 END $$;
 
--- [2] Ja zu Karte 2 je Hoehe der Abrechnung
+-- [2] Ja zu Karte 2 gilt ab der naechsten Abrechnung: in der gebuchten bleibt das Geld im Rest, je Hoehe der Abrechnung
 DO $$
 DECLARE a int; r int[]; x record; two jsonb := '[["Beispiel-Streaming",14.99,false],["Musik-Abo",10.99,false]]';
 BEGIN
-  FOR x IN SELECT * FROM (VALUES (200.00, 'offen -174.02 einmalig 0.00 Rest -174.02 einzeln -174.02 Stand 800.00', '05.01.=20.01.-14.99'),
-                                 (260.00, 'offen -234.02 einmalig 0.00 Rest -234.02 einzeln -234.02 Stand 740.00', '05.01.=20.01.-14.99'),
+  FOR x IN SELECT * FROM (VALUES (200.00, 'offen -200.00 einmalig 0.00 Rest -200.00 einzeln -200.00 Stand 800.00', 'fehlt 05.01.'),
+                                 (260.00, 'offen -260.00 einmalig -260.00 Rest -260.00 einzeln -260.00 Stand 740.00', 'fehlt 05.01.'),
                                  (20.00, 'offen -20.00 einmalig 0.00 Rest -20.00 einzeln - Stand 980.00', 'fehlt 05.01.')) v(bill, sums, state) LOOP
     DELETE FROM agent.chat_prompts;
     a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, x.bill, two); PERFORM pg_temp.queue(a);
@@ -240,14 +240,14 @@ BEGIN
   DELETE FROM agent.chat_prompts;
   a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.jan(a, 412.80, two || '[["Sportkurs",60,false]]'), pg_temp.queue(a);
   PERFORM pg_temp.soll('2 alle', pg_temp.tap('all'), 'Gemerkt. Mit der nächsten Kreditkartenabrechnung hake ich alle ab. | none');
-  PERFORM pg_temp.soll('2 alle Rest', pg_temp.sums(a), 'offen -326.82 einmalig -326.82 Rest -326.82 einzeln -326.82 Stand 587.20');   -- 412,80 - 85,98
+  PERFORM pg_temp.soll('2 alle Rest', pg_temp.sums(a), 'offen -412.80 einmalig -412.80 Rest -412.80 einzeln -412.80 Stand 587.20');
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, 412.80, two); PERFORM pg_temp.queue(a);
   PERFORM pg_temp.soll('2 keine', pg_temp.tap('none'), 'Gut, diese Zahlungen laufen nicht über die Kreditkarte. | none');
   PERFORM pg_temp.soll('2 keine Stand', pg_temp.marks(a) || '|' || pg_temp.state(r[1]) || '|' || pg_temp.queue(a), 'Beispiel-Streaming no, Musik-Abo no|fehlt 05.01.|-');
   a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.jan(a, 412.80, '[["Musik-Abo",10.99,false]]'), pg_temp.queue(a);
   PERFORM pg_temp.soll('2 eine nein', pg_temp.tap('card_no'), 'Gut, Musik-Abo läuft nicht über die Kreditkarte. | none');
 
-  -- einzeln: nur Streaming laeuft ueber die Karte, gebucht wird nach der letzten Antwort
+  -- einzeln: nur Streaming laeuft ueber die Karte
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, 412.80, two); PERFORM pg_temp.queue(a);
   PERFORM pg_temp.soll('2 einzeln', pg_temp.tap('each'), 'next');
   PERFORM pg_temp.soll('2 Schritt 1', pg_temp.alive(), 'Zahlung 1 von 2: Läuft Beispiel-Streaming über die Kreditkarte? # [Ja, über die Karte][Nein, läuft anders]');
@@ -255,13 +255,13 @@ BEGIN
   PERFORM pg_temp.soll('2 Schritt 2', pg_temp.alive(), 'Zahlung 2 von 2: Läuft Musik-Abo über die Kreditkarte? # [Ja, über die Karte][Nein, läuft anders]');
   PERFORM pg_temp.soll('2 Schritt 2 Nein', pg_temp.tap('card_no'), 'Gut, Musik-Abo läuft nicht über die Kreditkarte. | none');
   PERFORM pg_temp.soll('2 einzeln Stand', pg_temp.alive() || '|' || pg_temp.marks(a) || '|' || pg_temp.state(r[1]) || '|' || pg_temp.state(r[2]) || '|' || pg_temp.sums(a),
-      '-|Beispiel-Streaming yes, Musik-Abo no|05.01.=20.01.-14.99|fehlt 05.01.|offen -397.81 einmalig -397.81 Rest -397.81 einzeln -397.81 Stand 587.20');
+      '-|Beispiel-Streaming yes, Musik-Abo no|fehlt 05.01.|fehlt 05.01.|offen -412.80 einmalig -412.80 Rest -412.80 einzeln -412.80 Stand 587.20');
   -- neun Zahlungen: sieben auf einmal, die zwei uebrigen gleich danach
   a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.jan(a, 412.80, (SELECT jsonb_agg(jsonb_build_array('Abo ' || i, 10, false)) FROM generate_series(1, 9) i)), pg_temp.queue(a);
   PERFORM pg_temp.soll('2 neun', pg_temp.tap('all'), 'Gemerkt. Mit der nächsten Kreditkartenabrechnung hake ich alle ab. | next');
   PERFORM pg_temp.soll('2 neun Rest', split_part(pg_temp.alive(), ' # ', 4), 'Zahlungen über die Kreditkarte: Abo 8 10,00 € / Abo 9 10,00 €');
   PERFORM pg_temp.soll('2 neun fertig', pg_temp.tap('both'), 'Gemerkt. Mit der nächsten Kreditkartenabrechnung hake ich beide ab. | none');
-  PERFORM pg_temp.soll('2 neun Stand', split_part(pg_temp.sums(a), ' ', 2), '-322.80');
+  PERFORM pg_temp.soll('2 neun Stand', split_part(pg_temp.sums(a), ' ', 2), '-412.80');
   RAISE NOTICE 'PASS [2 Ja zu Karte 2]';
 END $$;
 
@@ -313,7 +313,7 @@ BEGIN
       PERFORM pg_temp.queue(a) WHERE i = 1;
       PERFORM pg_temp.tap(x.keys[i]);
     END LOOP;
-    PERFORM pg_temp.soll('4 davor ' || x.was, pg_temp.state(r[1]), CASE WHEN x.keys IS NULL THEN '05.01.=05.01.-14.99' ELSE '05.01.=20.01.-14.99' END);
+    PERFORM pg_temp.soll('4 davor ' || x.was, pg_temp.state(r[1]), CASE x.was WHEN 'Einzelzeile' THEN '05.01.=05.01.-14.99' WHEN 'Ja zu 2' THEN 'fehlt 05.01.' ELSE '05.01.=20.01.-14.99' END);
     PERFORM pg_temp.soll('4 Storno ' || x.was, pg_temp.void(a), 'true');
     PERFORM pg_temp.soll('4 danach ' || x.was, finance.fn_get_balance(a) || '|' || pg_temp.state(r[1]) || pg_temp.state(r[2]) || '|' || pg_temp.marks(a), '1000.00||Beispiel-Streaming yes, Musik-Abo yes');
     -- derselbe Auszug noch einmal: die Marken gelten, keine zweite Karte 2
@@ -389,21 +389,21 @@ BEGIN
   DELETE FROM agent.chat_prompts;
   a := pg_temp.acct(); r := pg_temp.jan(a, 412.80, '[["Beispiel-Streaming",14.99,true],["Musik-Abo",10.99,false]]'); PERFORM pg_temp.queue(a);
   PERFORM pg_temp.soll('5 gemischt', pg_temp.tap('bill_yes'), 'Beispiel-Streaming habe ich abgehakt. | next');
-  PERFORM pg_temp.soll('5 gemischt Frage 2', pg_temp.tap('card_yes') || split_part(pg_temp.sums(a), ' ', 2), 'Gemerkt. Mit der nächsten Kreditkartenabrechnung hake ich Musik-Abo ab. | none-386.82');
+  PERFORM pg_temp.soll('5 gemischt Frage 2', pg_temp.tap('card_yes') || split_part(pg_temp.sums(a), ' ', 2), 'Gemerkt. Mit der nächsten Kreditkartenabrechnung hake ich Musik-Abo ab. | none-397.81');
   PERFORM pg_temp.void(a);
   PERFORM pg_temp.soll('5 Storno', finance.fn_get_balance(a) || pg_temp.state(r[1]) || pg_temp.state(r[2]), '1000.00');
   RAISE NOTICE 'PASS [5 neuer Absender]';
 END $$;
 
--- [6] Ja zu Karte 2: welche Termine in welche Abrechnung kommen
+-- [6] Ja zu Karte 2: welche Termine auf die naechste Abrechnung warten
 DO $$
 DECLARE a int; c int; r int[]; x record; q bigint; res jsonb; two jsonb := '[["Beispiel-Streaming",14.99,false],["Musik-Abo",10.99,false]]';
 BEGIN
-  -- Luecke vor dem ersten Auszug: hoechstens 70 Tage zurueck, 412,80 - 2 mal 14,99 = 382,82
+  -- Luecke vor dem ersten Auszug: alles vor der Abrechnung bleibt, wie es ist
   DELETE FROM agent.chat_prompts;
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 5))];
   PERFORM pg_temp.run(a, pg_temp.day(4, 1), pg_temp.day(4, 30), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(4, 20), 412.80))), pg_temp.queue(a), pg_temp.tap('card_yes');
-  PERFORM pg_temp.soll('6 Luecke', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), '05.03.=20.04.-14.99 05.04.=20.04.-14.99 | fehlt 05.01. 05.02.|yes 20.04. 412.80 -> 382.82 2/0');
+  PERFORM pg_temp.soll('6 Luecke', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), 'fehlt 05.01. 05.02. 05.03. 05.04.|yes 20.04. 412.80 -> 412.80 0/0');
 
   -- die Abrechnung vom 10.1. steht schon von Hand in den Buchungen und enthielt den Termin
   DELETE FROM agent.chat_prompts;
@@ -412,7 +412,7 @@ BEGIN
   r := pg_temp.jan(a, 200.00, '[["Beispiel-Streaming",14.99,false]]', jsonb_build_array(pg_temp.bill(pg_temp.day(1, 10), 300))); PERFORM pg_temp.queue(a), pg_temp.tap('card_yes');
   PERFORM pg_temp.soll('6 von Hand', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), 'fehlt 05.01.|booked 10.01. 300.00 -> 300.00 0/0, yes 20.01. 200.00 -> 200.00 0/0');
 
-  -- spaetes Ja: der naechste Auszug ist gebucht, seine Abrechnung enthielt den Termin (398,20 - 240,00); nach einem Chat-Stand bleibt er, wie er ist
+  -- spaetes Ja: der naechste Auszug ist gebucht, das Geld steckt im Rest seiner Abrechnung; nach einem Chat-Stand bleibt der Termin, wie er ist
   FOR i IN 1..2 LOOP
     DELETE FROM agent.chat_prompts;
     a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Jahresbeitrag', -240, pg_temp.day(1, 5), 'year')];
@@ -425,11 +425,11 @@ BEGIN
       PERFORM pg_temp.soll('6 SETUP Chat-Stand', res->>'ok', 'true');
     END IF;
     PERFORM pg_temp.tap('card_yes');
-    PERFORM pg_temp.soll('6 spaet ' || i, pg_temp.state(r[1]) || '|' || finance.fn_get_balance(a), CASE i WHEN 1 THEN '05.01.=03.02.-240.00' ELSE 'fehlt 05.01.' END || '|501.80');
+    PERFORM pg_temp.soll('6 spaet ' || i, pg_temp.state(r[1]) || '|' || finance.fn_get_balance(a), 'fehlt 05.01.|501.80');
     IF i = 1 THEN
-      PERFORM pg_temp.soll('6 spaet Summen', pg_temp.sums(a), 'offen -158.20 einmalig 0.00 Rest -158.20 einzeln -158.20 Stand 501.80');
+      PERFORM pg_temp.soll('6 spaet Summen', pg_temp.sums(a), 'offen -398.20 einmalig -398.20 Rest -398.20 einzeln -398.20 Stand 501.80');
       PERFORM pg_temp.void(a);
-      PERFORM pg_temp.soll('6 spaet Storno', finance.fn_get_balance(a) || pg_temp.state(r[1]), '900.00');
+      PERFORM pg_temp.soll('6 spaet Storno', finance.fn_get_balance(a) || pg_temp.state(r[1]), '900.00fehlt 05.01.');
     END IF;
   END LOOP;
 
@@ -444,35 +444,37 @@ BEGIN
   PERFORM pg_temp.soll('6 einzeln naechste', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), '05.01.=03.02.-14.99|yes 03.02. 100.00 -> 85.01 1/0');
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, 412.80, two); DELETE FROM agent.chat_prompts; PERFORM pg_temp.queue(a), pg_temp.tap('each');
   PERFORM pg_temp.tap('card_yes');
-  PERFORM pg_temp.soll('6 einzeln gleich gebucht', pg_temp.state(r[1]), '05.01.=20.01.-14.99');
-  -- passt die Auswahl zusammen nicht, bleibt alles wie bei „beide“: 25,98 in 20,00
+  PERFORM pg_temp.soll('6 einzeln schon abgebucht', pg_temp.state(r[1]), 'fehlt 05.01.');
+  -- auch beide
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, 20.00, two); DELETE FROM agent.chat_prompts; PERFORM pg_temp.queue(a), pg_temp.tap('each');
   PERFORM pg_temp.tap('card_yes'); PERFORM pg_temp.tap('card_yes');
   PERFORM pg_temp.soll('6 einzeln beide zu viel', pg_temp.state(r[1]) || '|' || pg_temp.state(r[2]) || '|' || pg_temp.bills(a), 'fehlt 05.01.|fehlt 05.01.|yes 20.01. 20.00 -> 20.00 0/0');
 
-  -- zwei Abrechnungen in einem Auszug: 60,00 passt nicht in 50,00, aber in 400,00
+  -- zwei Abrechnungen in einem Auszug, 50,00 und 400,00: keine aendert sich
   DELETE FROM agent.chat_prompts;
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, 400.00, '[["Sportkurs",60,false]]', jsonb_build_array(pg_temp.bill(pg_temp.day(1, 10), 50))); PERFORM pg_temp.queue(a), pg_temp.tap('card_yes');
-  PERFORM pg_temp.soll('6 zweite Abrechnung', pg_temp.state(r[1]) || '|' || pg_temp.sums(a), '05.01.=20.01.-60.00|offen -390.00 einmalig -340.00 Rest -390.00 einzeln -340.00 Stand 550.00');
+  PERFORM pg_temp.soll('6 zweite Abrechnung', pg_temp.state(r[1]) || '|' || pg_temp.sums(a), 'fehlt 05.01.|offen -450.00 einmalig -400.00 Rest -450.00 einzeln -400.00 Stand 550.00');
 
-  -- Termin am 25., Abrechnung danach, Auszug bis Monatsende: der juengste Termin ist noch offen und steckt trotzdem darin. Danach stimmt jeder Rest: 100,00 - 2 mal 14,99, dann - 14,99
+  -- Termin am 25., Abrechnung danach, Auszug bis Monatsende: der juengste Termin ist noch offen, sein Geld steckt aber schon in der Abrechnung. Die naechste haelt nur noch den Maerz: 100,00 - 14,99
   DELETE FROM agent.chat_prompts;
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 25))];
   PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, 28), 100)));
   PERFORM pg_temp.soll('6 Monatsende Januar', pg_temp.queue(a) || pg_temp.state(r[1]), '-');
   PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.feb(), 900, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 27), 100)));
   PERFORM pg_temp.soll('6 Monatsende Februar', pg_temp.queue(a) || ' ' || pg_temp.state(r[1]), 'payments 7641 jetzt fehlt 25.01.'), pg_temp.tap('card_yes');
-  PERFORM pg_temp.soll('6 Monatsende Ja', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), '25.01.=27.02.-14.99 25.02.=27.02.-14.99|yes 27.02. 100.00 -> 70.02 2/0');
+  PERFORM pg_temp.soll('6 Monatsende Ja', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), 'fehlt 25.01.|yes 27.02. 100.00 -> 100.00 0/0');
+  PERFORM pg_temp.soll('6 Monatsende wartet', (SELECT count(*)::text FROM finance.fn_card_payment_open(a, pg_temp.day(1, 1), pg_temp.feb())), '0');
   PERFORM pg_temp.run(a, pg_temp.day(3, 1), pg_temp.day(3, 31), 800, jsonb_build_array(pg_temp.bill(pg_temp.day(3, 28), 100)));
   PERFORM pg_temp.soll('6 Monatsende Maerz', pg_temp.bills(a), 'yes 28.03. 100.00 -> 85.01 1/0');
 
-  -- der Januar-Termin ging direkt ab und kam zurueck: er steckt in keiner Abrechnung, auch nicht nach dem Ja
+  -- der Maerz-Termin ging direkt ab und kam zurueck: die Bank holt ihn nach, er bleibt offen
   DELETE FROM agent.chat_prompts;
-  a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 5))];
-  PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.line(pg_temp.day(1, 5), -14.99, 'Beispiel-Streaming'), pg_temp.line(pg_temp.day(1, 10), 14.99, 'Beispiel-Streaming')));
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 24))];
+  PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.feb(), 1000), pg_temp.run(a, pg_temp.day(3, 1), pg_temp.day(3, 31), 1000, jsonb_build_array(
+    pg_temp.line(pg_temp.day(3, 24), -14.99, 'Beispiel-Streaming'), pg_temp.line(pg_temp.day(3, 26), 14.99, 'Beispiel-Streaming'), pg_temp.bill(pg_temp.day(3, 28), 100)));
   PERFORM pg_temp.soll('6 SETUP Rueckgabe', (SELECT jsonb_array_length(s.returned)::text FROM finance.bank_statements s WHERE s.id = pg_temp.stmt(a)), '1');
-  PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.day(3, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(3, 5), 100))), pg_temp.queue(a), pg_temp.tap('card_yes');
-  PERFORM pg_temp.soll('6 Rueckgabe', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), '05.02.=05.03.-14.99 05.03.=05.03.-14.99 | fehlt 05.01.|yes 05.03. 100.00 -> 70.02 2/0');
+  PERFORM pg_temp.queue(a), pg_temp.tap('card_yes');
+  PERFORM pg_temp.soll('6 Rueckgabe', pg_temp.state(r[1]) || '|' || EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(pg_temp.day(3, 24), pg_temp.day(3, 24)) o WHERE o.recurring_payment_id = r[1]), 'fehlt 24.01. 24.02.|true');
 
   -- die Zahlung ist auf ein anderes Konto umgezogen: dort eine andere Karte, also eine neue Frage und eine neue Antwort
   FOR x IN SELECT * FROM (VALUES ('asked'), ('yes'), ('no')) v(was) LOOP
@@ -483,7 +485,7 @@ BEGIN
     PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.feb(), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 20), 100)));
     PERFORM pg_temp.soll('6 Umzug fragt ' || x.was, pg_temp.queue(a), 'payments 7641 jetzt');
     PERFORM pg_temp.soll('6 Umzug Zaehler ' || x.was, (SELECT status || ' ' || ask_count FROM finance.card_payments WHERE account_id = a), 'asked 1'), pg_temp.tap('card_yes');
-    PERFORM pg_temp.soll('6 Umzug ' || x.was, finance.fn_card_payment_marked(r[1]) || ' ' || pg_temp.state(r[1]) || ' ' || pg_temp.bills(a), 'true 05.02.=20.02.-14.99 yes 20.02. 100.00 -> 85.01 1/0');
+    PERFORM pg_temp.soll('6 Umzug ' || x.was, finance.fn_card_payment_marked(r[1]) || ' ' || pg_temp.state(r[1]) || ' ' || pg_temp.bills(a), 'true fehlt 05.02. yes 20.02. 100.00 -> 100.00 0/0');
   END LOOP;
   RAISE NOTICE 'PASS [6 welche Abrechnung]';
 END $$;
@@ -511,9 +513,9 @@ END $$;
 DO $$
 DECLARE a int; r jsonb; x record; two jsonb := '[["Beispiel-Streaming",14.99,false],["Musik-Abo",10.99,false]]'; twoy jsonb := '[["Beispiel-Streaming",14.99,true],["Musik-Abo",10.99,true]]';
 BEGIN
-  FOR x IN SELECT * FROM (VALUES ('7642', 'yes', 412.80, two, 'both', ' hat geplante Zahlungen der Kreditkarte zugeordnet (🏦 Mietkonto): Beispiel-Streaming und Musik-Abo.'),
-                                 ('7642', 'yes', 12.00, twoy, 'low_yes', ' hat geplante Zahlungen der Kreditkarte zugeordnet (🏦 Mietkonto): Musik-Abo.'),
-                                 ('7642', NULL, 412.80, twoy, 'bill_yes', ' hat geplante Zahlungen der Kreditkarte zugeordnet (🏦 Mietkonto): Beispiel-Streaming und Musik-Abo.'),
+  FOR x IN SELECT * FROM (VALUES ('7642', 'yes', 412.80, two, 'both', ' hat bestätigt, was über die Kreditkarte läuft: Beispiel-Streaming und Musik-Abo (🏦 Mietkonto).'),
+                                 ('7642', 'yes', 12.00, twoy, 'low_yes', ' hat bestätigt, was über die Kreditkarte läuft: Musik-Abo (🏦 Mietkonto).'),
+                                 ('7642', NULL, 412.80, twoy, 'bill_yes', ' hat bestätigt, was über die Kreditkarte läuft: Beispiel-Streaming und Musik-Abo (🏦 Mietkonto).'),
                                  ('7642', NULL, 412.80, '[]', 'bill_yes', NULL), ('7642', 'yes', 412.80, two, 'none', NULL), ('7641', 'yes', 412.80, two, 'both', NULL)) v(chat, sender, bill, rps, key, want) LOOP
     DELETE FROM agent.chat_prompts;
     a := pg_temp.acct('Mietkonto', '__cb_p__'); IF x.sender IS NOT NULL THEN PERFORM pg_temp.sender(a); END IF;
@@ -536,5 +538,58 @@ BEGIN
   PERFORM pg_temp.tap('card_yes');
   PERFORM pg_temp.soll('9 naechster Morgen', split_part(pg_temp.alive(), ':', 1) || finance.fn_card_bill_morning('{"person_id": "__cb_o__", "chat_id": "7641", "role": "owner"}')::text, 'Zahlung 2 von 2[]');
   RAISE NOTICE 'PASS [9 Folgefrage]';
+END $$;
+-- [10] das Ja aendert an gebuchten Auszuegen nichts; danach rechnet jede Abrechnung so, als haette die Zahlung am Tag nach der letzten Abrechnung begonnen (Vergleichskonto). Das Storno fuehrt zurueck.
+--      Von Hand: 60,00 am 25., Abrechnungen je 100,00 -> Maerz 40,00. Am 28.: der 28.2. und der 28.3. warten beide, 120,00 passen nicht in 100,00
+DO $$
+DECLARE a int; c int; f int; r int; q int; x record; v0 text; v1 text; w0 text; w1 text; d date; n int := 0;
+BEGIN
+  FOR x IN SELECT d.due, m.amt, m.unit, b.jan, b.feb, b.bill FROM (VALUES (3), (10), (22), (25), (28)) d(due)
+             CROSS JOIN (VALUES (60.00, 'month'), (240.00, 'year')) m(amt, unit) CROSS JOIN (VALUES (28, 27, 100.00), (5, 5, 398.20), (20, 24, 130.00)) b(jan, feb, bill) LOOP BEGIN   -- je Runde zurueckgerollt, sonst waechst der Bestand mit
+    DELETE FROM agent.chat_prompts;
+    a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.rp(a, 'Beispiel-Streaming', -x.amt, pg_temp.day(1, x.due), x.unit);
+    c := pg_temp.acct(); PERFORM pg_temp.sender(c);
+    PERFORM pg_temp.run(k, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, x.jan), x.bill))) FROM unnest(ARRAY[a, c]) k;
+    w0 := pg_temp.state(r) || pg_temp.sums(a);
+    PERFORM pg_temp.run(k, pg_temp.day(2, 1), pg_temp.feb(), 1000 - x.bill, jsonb_build_array(pg_temp.bill(pg_temp.day(2, x.feb), x.bill))) FROM unnest(ARRAY[a, c]) k;
+    v0 := pg_temp.sums(a) || pg_temp.bills(a);
+    PERFORM pg_temp.mark(r, 'yes', now()), finance.fn_card_payment_begin(a, ARRAY[r]);
+    PERFORM pg_temp.soll(format('10 Auszug bleibt %s %s', x.due, x), pg_temp.sums(a) || pg_temp.bills(a), v0);
+    d := CASE x.unit WHEN 'year' THEN pg_temp.day(1, x.due) + interval '1 year' WHEN 'month' THEN CASE WHEN x.due > x.feb THEN pg_temp.day(2, x.due) ELSE pg_temp.day(3, x.due) END END;
+    q := pg_temp.rp(c, 'Beispiel-Streaming', -x.amt, d, x.unit); PERFORM pg_temp.mark(q);
+    PERFORM pg_temp.soll(format('10 wartet %s', x), (SELECT string_agg(o.due_date::text, ',' ORDER BY 1) FROM finance.fn_card_payment_open(a, pg_temp.day(1, 1), pg_temp.day(4, 30)) o),
+                                                 (SELECT string_agg(o.due_date::text, ',' ORDER BY 1) FROM finance.fn_card_payment_open(c, pg_temp.day(1, 1), pg_temp.day(4, 30)) o));
+    PERFORM pg_temp.run(k, pg_temp.day(3, 1), pg_temp.day(3, 31), 1000 - 2 * x.bill, jsonb_build_array(pg_temp.bill(pg_temp.day(3, 28), 100))) FROM unnest(ARRAY[a, c]) k;
+    v1 := pg_temp.sums(a) || ' ' || pg_temp.bills(a);
+    PERFORM pg_temp.soll(format('10 Maerz %s', x), v1, pg_temp.sums(c) || ' ' || pg_temp.bills(c));
+    IF x.unit = 'month' AND x.bill = 100 AND x.due IN (25, 28) THEN n := n + 1;
+      PERFORM pg_temp.soll('10 von Hand ' || x.due, pg_temp.bills(a), CASE x.due WHEN 25 THEN 'yes 28.03. 100.00 -> 40.00 1/0' ELSE 'yes 28.03. 100.00 -> 100.00 0/2' END); END IF;
+    PERFORM pg_temp.void(a), pg_temp.void(a);
+    w1 := pg_temp.state(r) || pg_temp.sums(a);
+    PERFORM pg_temp.soll(format('10 Storno %s', x), w1, w0);
+    -- Februar noch einmal eingelesen: was im Januar steckt, kommt nicht in den Februar. Was der Januar-Auszug selbst uebersprang (bis zum 21.),
+    -- bleibt es auch: Das Ja oeffnet nur Termine des juengsten Auszugs, sonst fuehrte dessen Storno nicht zurueck
+    f := pg_temp.acct(); PERFORM pg_temp.sender(f); PERFORM pg_temp.run(f, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, x.jan), x.bill)));
+    d := CASE WHEN x.due > x.jan AND x.due > 21 THEN pg_temp.day(1, x.due) WHEN x.unit = 'year' THEN pg_temp.day(1, x.due) + interval '1 year' ELSE pg_temp.day(2, x.due) END;
+    PERFORM pg_temp.mark(pg_temp.rp(f, 'Beispiel-Streaming', -x.amt, d, x.unit));
+    PERFORM pg_temp.run(k, pg_temp.day(2, 1), pg_temp.feb(), 1000 - x.bill, jsonb_build_array(pg_temp.bill(pg_temp.day(2, x.feb), x.bill))) FROM unnest(ARRAY[a, f]) k;
+    PERFORM pg_temp.soll(format('10 Februar neu %s', x), pg_temp.bills(a), pg_temp.bills(f));
+    IF x.unit = 'month' AND x.bill = 100 AND x.due = 25 THEN n := n + 1; PERFORM pg_temp.soll('10 Februar neu von Hand', pg_temp.bills(a), 'yes 27.02. 100.00 -> 40.00 1/0'); END IF;
+    RAISE EXCEPTION USING ERRCODE = 'RS001', MESSAGE = 'rollback';
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  END LOOP;
+  PERFORM pg_temp.soll('10 Faelle von Hand', n::text, '3');
+  -- Abrechnung 27.2., Termin 25.2.; der Kontostand aus dem Chat uebersprang ihn und wird nach dem Ja zurueckgenommen: im Maerz steckt nur der 25.3., 100,00 - 14,99
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(2, 25));
+  PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.feb(), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 27), 100)));
+  PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', a, 'confirmed_balance', 900, 'reconciliation_date', pg_temp.day(3, 10)::text));
+  PERFORM pg_temp.soll('10 Chat uebersprang', pg_temp.state(r), 'fehlt 25.02.');
+  PERFORM pg_temp.mark(r, 'yes', now()), finance.fn_card_payment_begin(a, ARRAY[r]);
+  PERFORM pg_temp.soll('10 Chat bleibt', pg_temp.state(r), 'fehlt 25.02.'), pg_temp.void(a);
+  PERFORM pg_temp.soll('10 Chat zurueck', pg_temp.state(r) || (SELECT count(*) FROM finance.fn_card_payment_open(a, pg_temp.day(1, 1), pg_temp.day(3, 10))), '0');
+  PERFORM pg_temp.run(a, pg_temp.day(3, 1), pg_temp.day(3, 31), 900, jsonb_build_array(pg_temp.bill(pg_temp.day(3, 28), 100)));
+  PERFORM pg_temp.soll('10 Chat Maerz', pg_temp.bills(a), 'yes 28.03. 100.00 -> 85.01 1/0');
+  RAISE NOTICE 'PASS [10 ab der naechsten Abrechnung]';
 END $$;
 ROLLBACK;

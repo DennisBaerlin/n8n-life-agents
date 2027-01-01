@@ -79,8 +79,9 @@ END;
 $$;
 
 -- fn_card_payment_open (READ, STABLE): offene Termine der Zahlungen, die ueber die Kreditkarte dieses Kontos laufen (fn_card_payment_marked),
---   nur Ausgaben, kein Uebertrag. Was eine von Hand gebuchte Abrechnung eines frueheren Auszugs schon enthaelt, wartet nicht mehr;
---   was ein frueherer Auszug als Rueckgabe zeigte, wartet auf die Bank (fn_recurring_kept_open), nicht auf die Karte. amount = Soll, positiv.
+--   nur Ausgaben, kein Uebertrag. Was in einer frueher gebuchten Abrechnung steckt, wartet nicht mehr: in einer von Hand gebuchten alles bis
+--   zu ihrem Tag, in einer bestaetigten, was sie nicht nennt (payments, low). Die Zahlung lief damals noch nicht erkennbar ueber die Karte,
+--   ihr Geld steckt im Rest: Ein Ja gilt ab der naechsten Abrechnung. Abgeleitet statt gespeichert, damit es jede Ruecknahme uebersteht. Was ein frueherer Auszug als Rueckgabe zeigte, wartet auf die Bank (fn_recurring_kept_open), nicht auf die Karte. amount = Soll, positiv.
 CREATE OR REPLACE FUNCTION finance.fn_card_payment_open(p_account_id int, p_from date, p_until date)
 RETURNS TABLE(recurring_payment_id int, due_date date, name text, amount numeric) LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -93,7 +94,10 @@ BEGIN
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
     WHERE r.account_id = p_account_id AND r.target_account_id IS NULL AND r.amount < 0 AND finance.fn_card_payment_marked(r.id)
       AND NOT EXISTS (SELECT 1 FROM finance.bank_statements s, jsonb_array_elements(s.card_bills) b
-                      WHERE s.account_id = p_account_id AND b->>'status' = 'booked' AND (b->>'booked_on')::date >= o.due_date)
+                      WHERE s.account_id = p_account_id AND (b->>'booked_on')::date >= o.due_date
+                        AND (b->>'status' = 'booked' OR b->>'status' = 'yes' AND NOT EXISTS (
+                                SELECT 1 FROM jsonb_array_elements((b->'payments') || (b->'low')) m
+                                WHERE (m->>'due_date')::date = o.due_date AND (m->>'recurring_payment_id')::int IN (SELECT finance.fn_recurring_lineage(r.id)))))
       AND NOT EXISTS (SELECT 1 FROM finance.bank_statements s
                       WHERE s.account_id = p_account_id AND s.returned @> jsonb_build_array(jsonb_build_object('recurring_payment_id', r.id, 'due_date', o.due_date)));
 END;

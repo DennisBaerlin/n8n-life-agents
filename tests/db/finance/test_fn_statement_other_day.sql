@@ -252,5 +252,18 @@ BEGIN
   IF (p->>'unmatched_out')::numeric <> -39.90 OR pg_temp.state(g) IS DISTINCT FROM 'fehlt 03.02.' OR pg_temp.state(h) <> '' THEN
     RAISE EXCEPTION 'FAIL [P7 uebersprungener Termin]: % / % / %', pg_temp.state(g), pg_temp.state(h), p; END IF;
   RAISE NOTICE 'PASS [P1-P7 Vorschau und Buchung]';
+  -- (P8) Umsatz-Datei reicht die Zeile vom 1.2. nach, der Auszug bis 5.2. ist schon gebucht: Zeile und Hinweis der Karte nennen beide den 1.2.
+  a := pg_temp.setup(pg_temp.day(1, 31));
+  g := pg_temp.rp(a, 'Beitrag Turnverein', pg_temp.day(2, 13));
+  p := pg_temp.run(a, pg_temp.day(2, 1), pg_temp.day(2, 5), 500, jsonb_build_array(pg_temp.tx(pg_temp.day(2, 3)::text, 'Kiosk', -10)));
+  UPDATE finance.bank_statements SET balance_source = 'owner' WHERE account_id = a;   -- der vorige Abgleich kam auch aus einer Datei
+  p := finance.fn_statement_prepare(jsonb_build_object('source', 'file', 'account_name', (SELECT name FROM finance.accounts WHERE id = a), 'closing_balance', '450,10',
+    'table', jsonb_build_object('rows', jsonb_build_array(
+      '["Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"]'::jsonb,
+      jsonb_build_array(pg_temp.day(2, 1)::text, pg_temp.day(2, 1)::text, 'Turnverein', '', 'Direct Debit', '', 'Hauptkonto', '-39.90', '', '', '')))));
+  IF (SELECT string_agg(COALESCE(l->'value'->'params'->'date'->>'value', l->'params'->'date'->>'value', l->'params'->'paid'->>'value'), ' ')
+      FROM jsonb_array_elements(p->'card_lines') l WHERE l::text LIKE '%statement_matched_row%' OR l->>'value' = 'finance.note.statement_other_day')
+     IS DISTINCT FROM pg_temp.day(2, 1) || ' ' || pg_temp.day(2, 1) THEN RAISE EXCEPTION 'FAIL [P8 nachgereichte Zeile]: %', jsonb_pretty(p->'card_lines'); END IF;
+  RAISE NOTICE 'PASS [P8 nachgereichte Zeile]';
 END $$;
 ROLLBACK;

@@ -73,7 +73,7 @@
 --   RUECKGABE: {matched:[{line_idx, stage, kind (recurring|interest|interest_income|booked|transfer), recurring_payment_id, due_date,
 --   interest_period_end, transaction_id, group_id ('g:'-Treffer), other_account_id (Stufe T), tx_date, line_date, amount,
 --   expected, name, side, learn_mandate, learn_iban, label (nur Stufe T: Anzeigename des Gegenkontos), interest_deviation
---   (nur kind interest: amount - expected, gebucht wird amount), combined/combined_with/guessed (fn_statement_combined)}],
+--   (nur kind interest: amount - expected, gebucht wird amount), combined/combined_with/guessed (fn_statement_combined), booked_on (nur Stufe D: Buchungstag der Bank)}],
 --   unmatched:[line_idx], unmatched_out, unmatched_in}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_match(p_account_id int, p_cut date, p_period_end date, p_lines jsonb)

@@ -209,6 +209,9 @@ BEGIN
     -- 600 + 400 + 1.550 + 50 = 2.600
     ('Quelle 2.800', 'SELECT 1', v_new, 'G 250.00 - true'),
     ('Quelle 2.600', 'UPDATE finance.recurring_payments SET amount = 2600 WHERE account_id = {G} AND amount > 0', v_new, 'G 50.00 - true'),
+    -- uebernommen: 2.600 = 600 + 400 + 1.550 + 50, auch die Quelle braucht keinen Auftrag
+    ('Quelle 2.600, nach dem Ja', 'SELECT pg_temp.ord({G},{H},1550,''2027-02-01''), pg_temp.stmt({G},''2026-12-01'',''2026-12-31''), pg_temp.pay(pg_temp.acc(''P''),''Rente'',9000);
+       UPDATE finance.recurring_payments SET amount = 2600 WHERE account_id = {G} AND amount > 0', NULL, NULL),
     ('Quelle 2.599', 'UPDATE finance.recurring_payments SET amount = 2599 WHERE account_id = {G} AND amount > 0', v_ask, 'G 49.00 - false'),
     -- 2.840 -> 2.850 > 2.800
     ('dort 640 Alltag', 'UPDATE finance.accounts SET everyday_monthly = 640 WHERE id = {G}', v_ask, 'G 10.00 - false'),

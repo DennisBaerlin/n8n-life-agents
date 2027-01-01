@@ -1,0 +1,14 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Regelmäßige Zahlungen",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "total": {"value": "1.465,98 €", "note": "insgesamt im Monat"},
+  "body": [
+    {"row": {"symbol": "💸", "name": "Miete", "value": "1.180,00 €", "note": "14.160,00 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Strom", "value": "96,00 €", "note": "1.152,00 € im Jahr"}},
+    {"row": {"symbol": "🛡️", "name": "Kfz-Versicherung", "value": "85,00 €", "note": "1.020,00 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Sportverein", "value": "39,90 €", "note": "478,80 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Internet", "value": "39,10 €", "note": "469,20 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Beispiel-Streaming", "value": "14,99 €", "note": "179,88 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Musik-Abo", "value": "10,99 €", "note": "131,88 € im Jahr"}}
+  ],
+  "stamp": "Stand 12.01.2027" }, "theme": "light" }

@@ -3,6 +3,7 @@
 --   Je Art zaehlt die Sache selbst, nicht nur die Frage dazu: wer den Preis inzwischen selbst angepasst hat, sieht sie nicht mehr.
 --     price_up:<meldung>     Frage „Preis gestiegen“: finance.fn_price_up_open (Schalter
 --                            remind_price_up);
+--     debit_day:<meldung>    Frage zum neuen Abbuchungstag: finance.fn_debit_day_open (Schalter remind_debit_day);
 --     interest:<konto>:<tag> Frage nach faelligen Zinsen, solange finance.fn_interest_to_ask sie stellt (nur Owner, Schalter remind_interest);
 --     recurring_group:<frage> neue regelmaessige Buchungen aus dem Auszug, solange mindestens eine Zeile staged ist;
 --     recurring_single       dieselben Vorschlaege, einzeln geschickt und unbeantwortet (hoechstens 7 Tage alt); der Tipp bringt
@@ -37,6 +38,17 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION finance.fn_open_item_recurring(text, int) FROM public;
 
+-- Eintrag zu einer Frage ueber eine feste Ausgabe (p_item = payload.item der Frage); die Texte nennt die Art
+CREATE OR REPLACE FUNCTION finance.fn_open_item_payment(p_key text, p_prompt_id bigint, p_item jsonb, p_icon text, p_text jsonb, p_banner jsonb, p_button jsonb)
+RETURNS jsonb
+LANGUAGE sql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT jsonb_build_object('key', p_key, 'state', 'warn', 'icon', p_icon, 'emoji', finance.fn_recurring_symbol((p_item->>'head_id')::int),
+        'name', p_item->>'name', 'text', p_text, 'banner', p_banner, 'button', p_button, 'prompt_id', p_prompt_id);
+$$;
+REVOKE ALL ON FUNCTION finance.fn_open_item_payment(text, bigint, jsonb, text, jsonb, jsonb, jsonb) FROM public;
+
 CREATE OR REPLACE FUNCTION finance.fn_open_items(p jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
@@ -69,13 +81,14 @@ BEGIN
                 'new', core.fn_ui_money((v_it->>'amount_new')::numeric, v_it->>'currency'),
                 'old', core.fn_ui_money((v_it->>'amount_old')::numeric, v_it->>'currency'),
                 'per', core.fn_ui_tpl(finance.fn_price_up_per_key(v_it->>'per')));
-            v_out := v_out || jsonb_build_array(jsonb_build_object(
-                'key', 'price_up:' || (r.pl->>'notice_id'), 'state', 'warn', 'icon', 'info',
-                'emoji', finance.fn_list_symbol('recurring', CASE WHEN EXISTS (SELECT 1 FROM finance.insurances i
-                             WHERE i.recurring_payment_id = (v_it->>'head_id')::int) THEN 'insurance' ELSE 'expense' END),
-                'name', v_it->>'name', 'text', core.fn_ui_tpl('finance.open.price_up', v_what),
-                'banner', core.fn_ui_tpl('finance.open.price_up_banner', v_what),
-                'button', core.fn_ui_tpl('finance.open.btn_price_up'), 'prompt_id', r.id));
+            v_out := v_out || jsonb_build_array(finance.fn_open_item_payment('price_up:' || (r.pl->>'notice_id'), r.id, v_it, 'info',
+                core.fn_ui_tpl('finance.open.price_up', v_what), core.fn_ui_tpl('finance.open.price_up_banner', v_what), core.fn_ui_tpl('finance.open.btn_price_up')));
+        ELSIF r.kind = 'debit_day' THEN
+            CONTINUE WHEN NOT core.fn_reminder_allowed('remind_debit_day', v_pid) OR NOT finance.fn_debit_day_open((r.pl->>'notice_id')::int);
+            v_it := r.pl->'item';
+            v_what := finance.fn_debit_day_days(v_it);
+            v_out := v_out || jsonb_build_array(finance.fn_open_item_payment('debit_day:' || (r.pl->>'notice_id'), r.id, v_it, 'calendar',
+                core.fn_ui_tpl('finance.open.debit_day', v_what), core.fn_ui_tpl('finance.open.debit_day_banner', v_what), core.fn_ui_tpl('finance.open.btn_debit_day')));
         ELSIF r.kind = 'recurring_group' THEN
             SELECT count(*) INTO v_n FROM jsonb_array_elements(COALESCE(r.pl->'items', '[]'::jsonb)) i
               JOIN finance.import_staging s ON s.id = (i->>'id')::int AND s.status = 'staged';

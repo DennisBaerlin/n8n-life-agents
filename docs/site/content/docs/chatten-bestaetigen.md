@@ -89,7 +89,7 @@ Was dein Assistent dir von sich aus sagen möchte und was nicht eilt, sammelt er
 - Gibt es nur eine Sache, kommt sie direkt. Gibt es nichts Neues, kommt nichts.
 - Bis zu drei Sachen stehen in der Nachricht, den Rest holst du mit einem Knopf.
 - Schreibst du gerade mit dem Assistenten, wartet er, bis eine halbe Stunde Ruhe ist. War dein Server um 10 Uhr aus, kommt die Nachricht später, spätestens bis 20 Uhr.
-- In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein Kredit, der bald endet, eine angefangene Einrichtung oder Beratung, Zinsen zum Eintragen, fehlende Kurse, Hinweise zu deinem Plan und sein nächster Schritt, fehlende Vorsorge-Dokumente, neue Stellen, Vorschläge, was sich der Assistent merken könnte, Neues zu Haushaltsmitgliedern und Fehler, die nicht eilen.
+- In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein neuer Abbuchungstag, ein Kredit, der bald endet, eine angefangene Einrichtung oder Beratung, Zinsen zum Eintragen, fehlende Kurse, Hinweise zu deinem Plan und sein nächster Schritt, fehlende Vorsorge-Dokumente, neue Stellen, Vorschläge, was sich der Assistent merken könnte, Neues zu Haushaltsmitgliedern und Fehler, die nicht eilen.
 - Dieselbe Sache kommt frühestens nach einer Woche wieder.
 - Dringendes wartet nicht darauf, zum Beispiel „Konto wird knapp“ oder eine Frist.
 

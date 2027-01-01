@@ -93,12 +93,13 @@ Zweiter Bestätigungsweg neben der Karte (`.claude/rules/agents.md` *Schreibzugr
 
 - Die Werte kommen aus der DB, nie vom Modell.
 - Die Anlege-fn bleibt das Gesetz (Dubletten, IBAN, Bekannt-Filter, Probelauf vor dem Senden).
-- Tippt ein Mitglied, bekommt der Owner einen Hinweis (`owner_notice`, Gleichstand zu `owner_info`).
+- Tippt ein Mitglied, bekommt der Owner einen Hinweis (`owner_notice`, Gleichstand zu `owner_info`). Er steht in der Morgen-Nachricht; Der Kern stellt „Zur Info“ davor (`core.note.member_one`, `_many`). „Du musst nichts tun“ steht nirgends, denn der Hinweis kann eine Warnung tragen (feste Ausgaben höher als die Einnahmen).
 
 **Grund:** Das Gate sperrt den Chat und erlaubte je Lauf nur wenige Vorschläge. Der Handler ist eine schnelle DB-fn, darum kommt der Toast aus ihrem Ergebnis statt als Quittung vorab.
 
 - **Vorschläge für Daueraufträge (`rsug`)** hängen an der Stufe `owner_info` von `tool_create_recurring_payment`/`_transfer`: Wird sie verschärft, muss der Handler mit (`contract_lint` 35).
 - **„Preis gestiegen“ (`price_up`):** Ein Mitglied übernimmt den neuen Betrag einer Konsum-Zahlung am **eigenen** Konto selbst, der Owner bekommt `owner_notice`, obwohl `tool_set_recurring_payment` auf `owner_approval` steht (Owner-Entscheid). Die answer_fn prüft den Konto-Inhaber, alles andere bleibt Owner-Sache; `contract_lint` 35 bindet die Art an die heutige Stufe.
+- **„Neuer Abbuchungstag“ (`debit_day`):** dieselbe Regel für den Tag. Ein Kind ändert auch am eigenen Konto nichts, dort entscheidet der Owner.
 - **Zeichen fürs Konto (`tool_send_account_emoji_picker`, Handler `acem`):** Der Tipp in der Auswahl speichert bewusst ohne Bestätigungs-Karte (Owner-Entscheid): Er ist selbst die Bestätigung des Owners, das Zeichen rechnet nichts und ist sofort wieder änderbar.
 - **Bargeld-Frage (`cash`):** Der Tipp ist die Antwort, keine Karte; er ändert kein Geld und ist bei der nächsten Bargeld-Frage umkehrbar.
 

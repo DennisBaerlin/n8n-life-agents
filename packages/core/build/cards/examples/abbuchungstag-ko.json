@@ -1,0 +1,8 @@
+{ "template": "notice", "lang": "ko", "data": {
+  "title": "출금일",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"row": {"symbol": "💸", "name": "Sportverein", "value": "€39.90"}},
+    {"change": {"before": {"label": "변경 전", "value": "13일"}, "after": {"label": "변경 후", "value": "1일"}}}
+  ],
+  "stamp": "2027. 03. 03. 기준" }, "theme": "light" }

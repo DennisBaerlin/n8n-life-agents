@@ -1180,7 +1180,7 @@ BEGIN
                                   'date', core.fn_ui_date((m->>'line_date')::date)))
                          ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', CASE WHEN m->>'kind' LIKE 'interest%' THEN core.fn_ui_tpl('finance.label.interest') ELSE to_jsonb(COALESCE(m->>'label', m->>'name')) END,
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
-                                  'date', core.fn_ui_date((m->>'line_date')::date))) END)
+                                  'date', core.fn_ui_date(COALESCE(m->>'booked_on', m->>'line_date')::date))) END)
                   ORDER BY (m->>'line_date')::date, m->>'name') FROM jsonb_array_elements(v_to_book) m)
             || finance.fn_statement_match_notes(v_to_book, v_acct.currency);
     END IF;

@@ -507,6 +507,18 @@ test('Zwillings-Probe: Text, Knöpfe, Bild und alte Nachrichten wie der gebaute 
   }
 });
 
+test('Nur an der Text-Fassung: ein so markierter Knopf fehlt am Bild, auch bei drei weiteren Knöpfen, und bleibt am Text', () => {
+  const picture = { template: 'notice', lang: 'de', data: { title: 'x' }, caption: 'Zeile', buttons_extra: [[btn('q:1:text')]] };
+  const of = (rows: JsonObject[][]) => buildPrompt({ send: true, prompt_id: 1, card: { lines: [] }, buttons: rows, picture }).card!;
+  const [yes, no, more, off] = ['q:1:yes', 'q:1:no', 'plan:x', 'cron_off:x'].map((d) => btn(d)) as [JsonObject, JsonObject, JsonObject, JsonObject];
+  const textOff = { ...off, text_only: true };
+  const marked = of([[yes], [no], [textOff]]);
+  assert.deepEqual(marked.picture!.rows, [[yes, no], [btn('q:1:text')]]);
+  assert.deepEqual(marked.buttons, [[yes], [no], [off]]);
+  assert.deepEqual(of([[yes], [no], [off]]).picture!.rows, [[yes, no], [btn('q:1:text')], [off]], 'ohne Marke wie bisher');
+  assert.deepEqual(of([[yes], [no], [textOff], [more]]).picture!.rows, [[yes, no], [more], [btn('q:1:text')]], 'er nimmt am Bild keinem anderen den Platz');
+});
+
 const ASK: DuePrompt = { replied: false, runStartedAt: '', sendNext: 'true', agent: '' };
 const RECALL: DuePrompt = { ...ASK, agent: 'agent.rat' };
 const picture = { template: 'progress', data: { title: 'Notgroschen' }, caption: { key: 'core.list.show_text', params: {} } };

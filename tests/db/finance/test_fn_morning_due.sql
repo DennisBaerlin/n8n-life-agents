@@ -7,7 +7,7 @@ UPDATE finance.accounts SET status = 'closed' WHERE status = 'active';
 UPDATE finance.pension SET status = 'paused' WHERE status = 'active';
 UPDATE finance.loans SET status = 'paid_off' WHERE status = 'active';
 UPDATE finance.recurring_payments SET status = 'paused' WHERE status = 'active';
-DELETE FROM finance.bank_todos; DELETE FROM finance.price_up_notices; DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks;
+DELETE FROM finance.bank_todos; DELETE FROM finance.price_up_notices; DELETE FROM finance.debit_day_notices; DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks;
 DELETE FROM agent.advisor_plans; DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; DELETE FROM agent.reminder_pause;
 DELETE FROM agent.thinking_lease; DELETE FROM agent.hitl_pending;
 UPDATE core.package_registry SET status = 'inactive' WHERE package NOT IN ('core', 'finance');
@@ -22,11 +22,11 @@ VALUES ('family', 'md', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'age
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
 INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled)
 SELECT k, 'finance', CASE WHEN k LIKE '%\_person' THEN 'person' ELSE 'household' END, TRUE
-FROM unnest(ARRAY['remind_price_up','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_bank_end','remind_bank_end_person','remind_loan_end','remind_pension_statement']) k
+FROM unnest(ARRAY['remind_price_up','remind_debit_day','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_bank_end','remind_bank_end_person','remind_loan_end','remind_pension_statement']) k
 ON CONFLICT (cron_key) DO UPDATE SET scope = excluded.scope, default_enabled = TRUE;
 INSERT INTO core.config (package, category, key, value)
 SELECT 'finance', 'cron_enable', k, 'true'
-FROM unnest(ARRAY['remind_price_up','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_bank_end','remind_bank_end_person','remind_loan_end','remind_pension_statement']) k
+FROM unnest(ARRAY['remind_price_up','remind_debit_day','reconcile_accounts','remind_bank_todo','remind_bank_todo_person','remind_bank_end','remind_bank_end_person','remind_loan_end','remind_pension_statement']) k
 ON CONFLICT (category, key) DO UPDATE SET value = 'true';
 INSERT INTO core.config (package, category, key, value) VALUES
   ('core', 'general', 'reminders_from', '0'), ('core', 'general', 'reminders_until', '24'), ('core', 'general', 'morning_quiet_minutes', '30'), ('core', 'runtime', 'update_keep_days', '2'),
@@ -34,7 +34,7 @@ INSERT INTO core.config (package, category, key, value) VALUES
   ('finance', 'finance', 'docs_ask_gap_days', '7'), ('finance', 'finance', 'bank_todo_nudge_days', '7,21'), ('finance', 'finance', 'loan_end_notice_months', '2')
 ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
 INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES
-  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
+  ('price_up', 'finance.fn_prompt_answer_price_up', 'finance', 'supersede'), ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede'), ('plan_point', 'finance.fn_prompt_answer_account_short', 'finance', 'supersede')
 ON CONFLICT (kind) DO NOTHING;
 
 -- due(Person, Tag): Schluessel in Reihenfolge; Merker liegen danach reserviert in pg_temp.l. done(sent) schliesst ab wie der Zeitplan.
@@ -65,7 +65,7 @@ $f$;
 DO $$
 DECLARE
   t date := core.fn_today(); m date := date_trunc('month', core.fn_today())::date + 62;  -- ein Tag im uebernaechsten Monat
-  v_a int; v_b int; v_rp int; v_1 int; v_2 int; v_l int; v_p int; v_n int; v_q bigint; v_stmt int; r jsonb;
+  v_a int; v_b int; v_rp int; v_rp2 int; v_1 int; v_2 int; v_l int; v_p int; v_n int; v_q bigint; v_stmt int; r jsonb;
 BEGIN
   m := date_trunc('month', m)::date;
   PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[0] nichts da');
@@ -297,6 +297,38 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[8] selbst angepasst');
   UPDATE finance.recurring_payments SET amount = -29.90 WHERE id = v_rp;
   RAISE NOTICE 'PASS [8] Preis';
+
+  -- [8b] neuer Abbuchungstag: derselbe Rahmen (aus; Senden gescheitert; Nachfrage einmal; selbst angepasst). Geplant am 13., zweimal am 1. abgebucht
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('Sportverein', v_a, -39.90, 'month', 13, (date_trunc('month', t) - interval '2 months')::date + 12, (date_trunc('month', t) - interval '2 months')::date + 12) RETURNING id INTO v_rp2;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, recurring_payment_id, recurring_due_date, bank_statement_id)
+    SELECT v_a, -39.90, (date_trunc('month', t) - make_interval(months => g))::date, 'other', v_rp2, (date_trunc('month', t) - make_interval(months => g))::date + 12, v_stmt FROM generate_series(1, 2) g;
+  UPDATE finance.recurring_payments SET amount = -34.90 WHERE id = v_rp;   -- der Preis aus [8] ruht solange
+  PERFORM pg_temp.sw('remind_debit_day', false);
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[8b] aus');
+  IF EXISTS (SELECT 1 FROM finance.debit_day_notices) THEN RAISE EXCEPTION 'FAIL [8b] aus, aber Meldung'; END IF;
+  PERFORM pg_temp.sw('remind_debit_day', true);
+  r := to_jsonb(pg_temp.due('__md_o__'));
+  SELECT id INTO v_n FROM finance.debit_day_notices WHERE person_id = '__md_o__' AND root_id = v_rp2 AND old_day = 13 AND new_day = 1;
+  PERFORM pg_temp.is(r #>> '{}', 'debit_day:' || v_n, '[8b] Tag');
+  IF NOT core.fn_open_items('__md_o__')->'items' @> jsonb_build_array(jsonb_build_object('key', 'debit_day:' || v_n)) THEN RAISE EXCEPTION 'FAIL [8b] Eintrag'; END IF;
+  PERFORM pg_temp.done(false);
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), 'debit_day:' || v_n, '[8b] Senden gescheitert');
+  PERFORM pg_temp.done();
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[8b] gemeldet');
+  UPDATE finance.debit_day_notices SET asked_at = now() - interval '8 days';
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), 'debit_day:' || v_n, '[8b] Nachfrage');
+  PERFORM pg_temp.done();
+  UPDATE finance.debit_day_notices SET asked_at = now() - interval '30 days';
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[8b] zweimal genuegt');
+  IF (SELECT ask_count FROM finance.debit_day_notices WHERE id = v_n) <> 2 OR (SELECT count(*) FROM agent.chat_prompts WHERE kind = 'debit_day' AND status IN ('open', 'queued')) <> 1 THEN
+    RAISE EXCEPTION 'FAIL [8b] Zaehler oder doppelte Frage'; END IF;
+  DELETE FROM core.notification_state WHERE source = 'finance:debit_day';
+  UPDATE finance.recurring_payments SET schedule_day_of_month = 1 WHERE id = v_rp2;
+  PERFORM pg_temp.is(pg_temp.due('__md_o__'), '', '[8b] selbst angepasst');
+  DELETE FROM agent.chat_prompts WHERE kind = 'debit_day';
+  UPDATE finance.recurring_payments SET amount = -29.90 WHERE id = v_rp;
+  RAISE NOTICE 'PASS [8b] Abbuchungstag';
 
   -- [9] durch den ganzen Weg: eine Sache, ihre Frage wird genau gesendet; danach ist fuer heute Schluss
   DELETE FROM core.notification_state; DELETE FROM core.proactive_budget; DELETE FROM agent.guide_onboarding_state;

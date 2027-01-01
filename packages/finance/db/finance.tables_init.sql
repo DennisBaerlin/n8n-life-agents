@@ -1789,6 +1789,31 @@ CREATE TABLE IF NOT EXISTS finance.price_up_notices (
 CREATE INDEX IF NOT EXISTS idx_price_up_notices_person ON finance.price_up_notices (person_id, asked_at);
 
 -- ============================================================
+-- DEBIT DAY NOTICES (Frage "Soll ich mir den neuen Abbuchungstag merken?", Cron remind_debit_day)
+-- Aufbau wie price_up_notices: eine Zeile je Wurzel der Kette und neuem Tag. Tage wie schedule_day_of_month (-1 = Monatsletzter, -2 = vorletzter).
+-- due_date = juengster Termin der Belege beim Fragen. Ein Ja (taken) fragt erst bei einem spaeteren Termin neu, sonst kaeme die Frage sofort wieder,
+-- wenn jemand den Tag danach selbst zurueckstellt.
+-- status: asked (gefragt, offen) | taken (neuer Tag uebernommen) | kept (Tag bleibt, zu diesem neuen Tag nie wieder fragen).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.debit_day_notices (
+    id               serial PRIMARY KEY,
+    root_id          int      NOT NULL REFERENCES finance.recurring_payments(id) ON DELETE CASCADE,
+    old_day          smallint NOT NULL CHECK (old_day BETWEEN -2 AND 31 AND old_day <> 0),
+    new_day          smallint NOT NULL CHECK (new_day = -1 OR new_day BETWEEN 1 AND 28),
+    due_date         date     NOT NULL,
+    person_id        text     NOT NULL CHECK (btrim(person_id) <> ''),
+    status           text     NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'taken', 'kept')),
+    asked_at         timestamptz NOT NULL DEFAULT now(),
+    ask_count        int      NOT NULL DEFAULT 1 CHECK (ask_count >= 1),
+    answered_at      timestamptz,
+    answered_by      text,
+    CONSTRAINT debit_day_notices_subject_key  UNIQUE (root_id, new_day),
+    CONSTRAINT debit_day_notices_moved_check  CHECK (new_day <> old_day),
+    CONSTRAINT debit_day_notices_answer_check CHECK ((status <> 'asked') = (answered_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_debit_day_notices_person ON finance.debit_day_notices (person_id, asked_at);
+
+-- ============================================================
 -- RECURRING SUGGESTION DISMISSALS (Grabstein: ein "Nein" zu einem erkannten Dauerauftrag gilt dauerhaft)
 -- Geschrieben nur bei einem Nein des Nutzers (fn_handle_recurring_suggestion_cb Verb no, auch die Gruppen-Antwort "Keine" ueber denselben Weg), nie bei
 -- einer Ablehnung des Systems. fn_import_stage_recurring legt einen passenden Kandidaten nicht mehr in den Stapel

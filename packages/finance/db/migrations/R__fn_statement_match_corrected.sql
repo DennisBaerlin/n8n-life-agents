@@ -53,8 +53,8 @@ BEGIN
                'cash', COALESCE(o.kind, 'cash') = 'cash')), '[]'::jsonb)
     INTO v_lines FROM finance.fn_statement_lines(p_cut, p_lines) o;
     SELECT COALESCE(jsonb_agg(jsonb_build_object('rp', o.rp, 'head', o.head, 'due', o.due, 'name', o.name, 'exp', o.expected,
-               'rare', o.rare, 'solo', o.solo, 'ibans', o.ibans)), '[]'::jsonb)
-    INTO v_occ FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o;
+               'rare', o.rare, 'solo', o.solo, 'ibans', o.ibans, 'any_day', o.expected < 0 AND r.schedule_unit IN ('month', 'year'))), '[]'::jsonb)
+    INTO v_occ FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o JOIN finance.recurring_payments r ON r.id = o.rp;
     SELECT COALESCE(jsonb_agg(DISTINCT x->'name'), '[]'::jsonb) INTO v_names FROM jsonb_array_elements(v_occ) x;
 
     FOR v_entry IN SELECT e FROM regexp_split_to_table(v_text, ';') e WHERE btrim(e) <> '' LOOP
@@ -81,6 +81,8 @@ BEGIN
     WHERE (l->>'cash')::boolean AND NOT (x->>'solo')::boolean
       AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_todo) t WHERE t->'heads' @> (x->'head'))
       AND (abs((l->>'real')::date - (x->>'due')::date) <= 10
+           -- verlegter Abbuchungstag, den Stufe D nicht eindeutig zuordnen konnte
+           OR ((x->>'any_day')::boolean AND date_trunc('month', (x->>'due')::date) = date_trunc('month', (l->>'real')::date))
            -- geplatzt und noch offen: die Nachholung kommt, wann die Bank will
            OR ((l->>'real')::date >= (x->>'due')::date AND (finance.fn_recurring_kept_open((x->>'rp')::int, (x->>'due')::date, p_period_end)
                 OR EXISTS (SELECT 1 FROM jsonb_array_elements(p_lines) z WHERE z->'returned'->'recurring_payment_id' = x->'rp' AND z->'returned'->'due_date' = x->'due')))

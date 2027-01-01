@@ -25,8 +25,10 @@ export interface DuePrompt {
 }
 
 interface Picture { template: string; lang: string; data: JsonObject; caption: string; rows: InlineButton[][] }
+// text_only = nur an der Text-Fassung, nie am Bild (core.fn_render_prompt, card.extra_buttons).
+type PromptButton = InlineButton & { text_only?: boolean };
 interface NextPrompt {
-  send?: boolean; prompt_id?: string | number; card?: Card; buttons?: InlineButton[][];
+  send?: boolean; prompt_id?: string | number; card?: Card; buttons?: PromptButton[][];
   picture?: { template?: string; lang?: string; data?: JsonObject; caption?: string; buttons_extra?: InlineButton[][] };
   stale?: { message_id?: string | number; card?: Card; photo?: boolean; caption?: string; own?: boolean }[];
 }
@@ -40,6 +42,12 @@ type Button = { text: string; data: string };
 const SHAPES = ['1', '2', '3', '1+1', '1+1+1'];
 const plain = (b: Partial<InlineButton>): Button => ({ text: String(b.text || '?'), data: String(b.data || '').slice(0, 64) });
 const filledRows = (rows: InlineButton[][] | undefined): Button[][] => (rows ?? []).filter((r) => r.length).map((r) => r.map(plain));
+
+// Mehr als drei Knöpfe hat keine Frage; Zusatz-Knöpfe stehen hinten und fallen zuerst weg.
+function fitting(all: InlineButton[][] | undefined): Button[][] {
+  const rows = filledRows(all);
+  return rows.length && !SHAPES.includes(rows.map((x) => x.length).join('+')) ? rows.flat().slice(0, 3).map((b) => [b]) : rows;
+}
 
 function pictureOf(p: NextPrompt['picture'], buttons: Button[]): Picture | null {
   if (!p?.template || !p.data) return null;
@@ -55,11 +63,9 @@ export function buildPrompt(r: JsonObject, choice?: DuePrompt['choice'] | JsonOb
   const text = own?.prompt_id ? own.text.trim() : '';
   const send = text ? { id: own!.prompt_id, html: escapeHtml(text), rows: own!.buttons }
     : next.send === true && next.prompt_id && next.card ? { id: next.prompt_id, html: cardHtml(next.card), rows: next.buttons } : null;
-  let rows = filledRows(send?.rows);
-  // Mehr als drei Knöpfe hat keine Frage; Zusatz-Knöpfe stehen hinten und fallen zuerst weg.
-  if (rows.length && !SHAPES.includes(rows.map((x) => x.length).join('+'))) rows = rows.flat().slice(0, 3).map((b) => [b]);
+  const onPicture = next.buttons?.map((row) => row.filter((b) => !b.text_only));
   return {
-    card: send && { id: String(send.id), html: send.html, buttons: rows, picture: choice ? null : pictureOf(next.picture, rows.flat()) },
+    card: send && { id: String(send.id), html: send.html, buttons: fitting(send.rows), picture: choice ? null : pictureOf(next.picture, fitting(onPicture).flat()) },
     stale: (next.stale ?? []).filter((x) => x.message_id && (x.photo ? x.caption : x.card))
       .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? escapeHtml(x.caption!) : cardHtml(x.card), ...(x.own ? { own: true as const } : {}) })),
   };

@@ -1,4 +1,14 @@
 {
+ "abbuchungstag-dark": "0e9db4f4f4efb2d6c18d7e35912abaf3477fed7754110cf23c3aab0696137767",
+ "abbuchungstag-en-dark": "bdb7084837a3400ed03a595e1643635b7bf5223880bbe9b65bf99ec5ae126d7d",
+ "abbuchungstag-en-light": "f5e61ab56b3891d9c982cdc3ac9003a5048cd815f0b1e3030103fa06747a6c75",
+ "abbuchungstag-ko-dark": "0d274f8425a2d423d071860d0ac9399025d314511f4de427d80a5ae5067b8551",
+ "abbuchungstag-ko-light": "634a33a0797a48a52e17438381c307c1bc24098de009c0f45f54b3e945b879d3",
+ "abbuchungstag-light": "967bc76e2b24b2779c2c003c0c56ce41d36da1ab6ef0d9873c4403f631cddffc",
+ "dauerauftrag-fehlt-dark": "f0017d07f428101cc5b8c6575484c7a1c5f0ea355c8853183ae82a658c5a4233",
+ "dauerauftrag-fehlt-light": "80ab06d38763b4b526ae3c2d9e364bba964f09ea594d4b6a3ec55fb097655fef",
+ "dauerauftrag-reicht-nicht-dark": "1e8917b5de49d71ecbc283c39f02be4e83e9bcc450390acfa076bd083815b418",
+ "dauerauftrag-reicht-nicht-light": "53cbb0d01a32a41e4b4e5c3d39b971753f993f46f13eef167abc0891ade0f274",
  "konten-dark": "91e0bf456d2f08b32519df2511778ddb578a93c14510642caac6bebe1ecf8250",
  "konten-ko-dark": "e99a445e3813cf312c40335bd28de61f6b9db74448b452cb91e7ca57a01b4ca4",
  "konten-ko-light": "d731a9f829b9189a782dc847e78bb72486e03f9c347cddf6d7aa0ac42d00cd41",
@@ -9,6 +19,8 @@
  "konto-knapp-ohne-auszug-light": "9dd3c6b02060cac529e96a865f48ae03bbad2a46c5cfa0ce14596f60093364de",
  "konto-knapp-puffer-dark": "2f84b1cc3030156f90ee4b0a409f27e1d5edef7e87ca153e497ac8c9c1f1aab1",
  "konto-knapp-puffer-light": "6f7307ac0ebd2cb986084655f1f87710160e8208338272164f6e909ba880eec0",
+ "konto-wechsel-dark": "bbce290b1847369e86d17ce03b8e493de06dea0d8e3b057ec7f145e35679103a",
+ "konto-wechsel-light": "f78517009e3aa3a42691bb9e9b028c5418c4f647df16589ad4079698a14b5ad3",
  "kredit-dark": "ff5a50d84917213356f355f28f69a6d98fa47a68030ac05a479962bb1a9a9321",
  "kredit-en-dark": "d2cf13d447f03b65a043c4bd29005889cb1fdf0a116623d7aa978c871ebab72b",
  "kredit-en-light": "a3b1d41ed01b0ec0ead887a36645d1a666d942457c7dd0a715d52e066ac3bfba",
@@ -23,6 +35,8 @@
  "kredit-ohne-monate-light": "5569248e1525638b337cade9974b810ab66ce45545d95bd844b2954c5208ebf3",
  "kredit-schlussrate-dark": "a0298cbb5558f20fdae81c9b97cdcf2cd4e090ae224d152ce107a57f41159336",
  "kredit-schlussrate-light": "71f177b0ad2819c6650058d9e7758e79960bd293ace813491e922b0d30657425",
+ "kreditkartenabrechnung-dark": "d5f077021d8f909a99a70d27c82fd63ca75ee1d452c4cd2c937cc1482eaa67fd",
+ "kreditkartenabrechnung-light": "755445b99db8db0076e7831f728f1ca9a1f373d2b3dda4314c09ffede5c111c1",
  "monats-check-dark": "8057f016581e68a35d814cd9ece75ccade154e40fd2f7a4a72a093a0e2c84b59",
  "monats-check-eins-dark": "0a6eefd968c56aea1f7653ef7362ab337c2247f2cf0c8c07248dac0755a3b50d",
  "monats-check-eins-light": "e50bfc9e05395654641d2d62590981556d9330cca359810bcb41a09ce7a939d6",
@@ -76,5 +90,7 @@
  "vorschlaege-dark": "6754bcd62b392d2f0056379fb82213fbc3f076552b5ee51c03836c6aeead4778",
  "vorschlaege-einnahme-dark": "8ec4303dbe4f2c2b72f9f2f4ab414828d33d9b6d1fe221aebbee4642bfe9ff6e",
  "vorschlaege-einnahme-light": "83a7d1ccedffc06c7be932e8bb0b9fd9bf1a942b3b7f70dfb1de54222dd422f4",
- "vorschlaege-light": "898d1d0af96ed4b86c1ea8a10445cc873aa30166f52f87085c84012f47038d41"
+ "vorschlaege-light": "898d1d0af96ed4b86c1ea8a10445cc873aa30166f52f87085c84012f47038d41",
+ "zahlungen-monat-dark": "a270b56f6487fde1cc691d8364bdb90a33c0e252cd5e11ded380a07aeab20cd5",
+ "zahlungen-monat-light": "130f136764ecb82cb755ec958e3f20b18ac139a893b6df39c372c6d1b3e700b5"
 }

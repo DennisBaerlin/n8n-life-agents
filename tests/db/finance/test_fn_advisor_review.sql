@@ -857,6 +857,25 @@ BEGIN
     RAISE EXCEPTION 'FAIL [C1 digest]: frei 500 / Konto -100 erwartet, got %', r->'digest'; END IF;
   RAISE NOTICE 'PASS [C1: 3000/2500/ETF 600 -> kein Fixkosten-Alarm, savings_squeeze 100]';
 
+  -- ---------- (C3) Uebertrag aus einer Geldanlage aufs Giro zaehlt mit: -100 + 400 = +300, mit 50 statt 400 = -50 ----------
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__p3_p2p__','p2p','EUR','active') RETURNING id INTO v_pot;
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from)
+    VALUES ('__p3_inflow__', v_pot, v_giro, -400, 'month', current_date, current_date);
+  r := finance.fn_advisor_review('finance');
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'kind' = 'savings_squeeze') THEN
+    RAISE EXCEPTION 'FAIL [C3]: Sparplan aus der Geldanlage bezahlt -> keine Warnung (alerts=%)', r->'alerts'; END IF;
+  IF (r->'digest'->>'free')::numeric IS DISTINCT FROM 500.00 OR (r->'digest'->>'account_change')::numeric IS DISTINCT FROM 300.00
+     OR NOT jsonb_path_exists(r->'digest'->'lines', '$.** ? (@.value == "finance.advisor.digest_cashflow_inflow" && @.params.inflow.value == 400)') THEN
+    RAISE EXCEPTION 'FAIL [C3 digest]: frei 500 / Konto +300 / Satz mit 400 erwartet, got %', r->'digest'; END IF;
+  UPDATE finance.recurring_payments SET amount = -50 WHERE name = '__p3_inflow__';
+  r := finance.fn_advisor_review('finance');
+  SELECT (a->>'drift')::numeric INTO v_val FROM jsonb_array_elements(r->'alerts') a WHERE a->>'kind' = 'savings_squeeze'
+     AND jsonb_path_exists(a->'msg', '$.** ? (@.value == "finance.advisor.savings_squeeze_inflow" && @.params.inflow.value == 50)');
+  IF v_val IS DISTINCT FROM 50.00 THEN
+    RAISE EXCEPTION 'FAIL [C3b]: savings_squeeze 50 mit Satz zum Uebertrag erwartet, got % (alerts=%)', v_val, r->'alerts'; END IF;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE name = '__p3_inflow__';
+  RAISE NOTICE 'PASS [C3: Uebertrag aus der Geldanlage zaehlt zur Kontoveraenderung, nicht zu frei]';
+
   -- ---------- (C2) Tilgung ist Pflicht, kein "Sparrate senken" ----------
   UPDATE finance.recurring_payments SET status = 'paused' WHERE name = '__p3_etf__';
   UPDATE finance.recurring_payments SET amount = -2200 WHERE name = '__p3_rent__';
@@ -931,6 +950,18 @@ BEGIN
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'alerts') a WHERE a->>'metric_key' = 'alloc:cash') THEN
     RAISE EXCEPTION 'FAIL [M3]: reserviertes Sparziel-Geld blaeht Cash auf (drift=%)', r->'rebalanceable_drift'; END IF;
   RAISE NOTICE 'PASS [M3: Sparziel-Ruecklage zaehlt nicht als Cash-Uebergewicht]';
+
+  -- ---------- (M4) Bericht: Zurueckgelegtes steht bei den Konten, ein leerer Plan-Block heisst nicht "weicht ab" ----------
+  IF NOT jsonb_path_exists(r->'digest'->'lines', '$.** ? (@.value == "finance.advisor.digest_cash_reserved" && @.params.value.value == 20000 && @.params.reserved.value == 10000)') THEN
+    RAISE EXCEPTION 'FAIL [M4]: Konten 20.000, davon 10.000 zurueckgelegt erwartet, got %', r->'digest'->'lines'; END IF;
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,target_allocation,blocks}',
+      metadata->'facts'->'target_allocation'->'blocks' || '[{"key":"anleihen","name":"Anleihen","target_pct":20}]'::jsonb) WHERE name = 'financial_planning';
+  r := finance.fn_advisor_review('finance');   -- Soll Anleihen 20 x 100/100 = 20 (handelbar 50+20+10+20)
+  IF NOT jsonb_path_exists(r->'digest'->'lines', '$.** ? (@.value == "finance.advisor.digest_alloc_line_empty" && @.params.name == "Anleihen" && @.params.target.value == 20)')
+     OR jsonb_path_exists(r->'digest'->'lines', '$.** ? (@.value == "finance.advisor.digest_alloc_line_out" && @.params.name == "Anleihen")') THEN
+    RAISE EXCEPTION 'FAIL [M4b]: leerer Block braucht den eigenen Text, got %', r->'digest'->'lines'; END IF;
+  UPDATE agent.core_contexts SET metadata = metadata #- '{facts,target_allocation,blocks,-1}' WHERE name = 'financial_planning';
+  RAISE NOTICE 'PASS [M4: Zurueckgelegtes genannt, leerer Block ohne Abweichungs-Text]';
 
   -- ---------- (N1) net_worth zaehlt die Immobilie: Haus 300.000 + Hypothek -200.000 ----------
   UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,goal}',

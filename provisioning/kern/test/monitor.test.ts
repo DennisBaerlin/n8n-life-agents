@@ -310,6 +310,39 @@ test('Zeitplan: eine Nachricht wie in n8n über alle Arten; ausgelöst wird einm
   assert.deepEqual([again.sent, again.prompts, again.ran, (await evaluated()).checked], [[], [], true, 1]);
 });
 
+// Was Wächter-Agent und Verteiler nach dem Senden über die Meldung wissen: je Gedächtnis die Einträge der neuesten Notiz.
+async function noted(): Promise<(JsonObject[] | undefined)[]> {
+  return Promise.all(['monitor', 'orchestrator'].map(async (name) => {
+    const rows = await b.admin.many<{ content: string }>(`SELECT message->>'content' AS content FROM agent.${name}_chat_memory WHERE session_id = $1 AND message->>'content' LIKE '%core.monitor.%' ORDER BY id DESC LIMIT 1`, [String(OWNER)]);
+    const raw = rows[0] && JSON.parse(rows[0].content) as JsonObject[];
+    return raw?.[0]?.output ? JSON.parse(String(raw[0].output)) as JsonObject[] : raw;
+  }));
+}
+const forgetNotes = async () => { for (const name of ['monitor', 'orchestrator']) {
+  await b.admin.fn('agent.fn_memory_append', { memory: name, session: '1', user: 'x' });
+  await b.admin.many(`DELETE FROM agent.${name}_chat_memory`);
+} };
+
+test('Zeitplan: Die Meldung steht danach im Gedächtnis von Wächter und Verteiler, damit „erinnere mich nochmal“ sie trifft; ein überlanger Name verhindert es nicht; nach gescheitertem Senden steht dort nichts', async () => {
+  await forgetNotes();
+  const long = await add({ label: `T Siehe https://example.com x${'📄'.repeat(60)}`, trigger_type: 'date', due_date: await day(0) });
+  const due = await add({ label: 'T Antrag abgeben', trigger_type: 'date', due_date: await day(0) });
+  const info = await add({ label: 'T Hinweis', trigger_type: 'recurring_info', action_note: 'Lesen' });
+  const problem = await add(sql('T Problem', 'SELECT NULL::numeric', { fail_streak: 2 }));
+  await m.tgSwitch('fail', { method: 'sendMessage', code: 500, times: 1 });
+  await c.run(CHECK);
+  assert.deepEqual(await noted(), [undefined, undefined]);
+  await b.admin.many('DELETE FROM core.proactive_budget');
+  await b.admin.many("UPDATE agent.monitor_triggers SET next_check_at = now() - interval '1 minute' WHERE label LIKE 'T %'");
+  assert.equal((await c.run(CHECK)).sent.length, 1);
+  for (const note of await noted()) {
+    const entry = (row: Row) => note!.find((n) => (n.params as JsonObject).id === row.id);
+    assert.deepEqual(entry(due), { kind: 'tpl', value: 'core.monitor.fired', params: { id: due.id, label: 'T Antrag abgeben', due_date: due.due_date } });
+    assert.deepEqual([entry(info)?.value, entry(problem)?.value, entry(long)?.value], ['core.monitor.info', 'core.monitor.problems', 'core.monitor.fired']);
+    assert.equal(note!.length, 4);
+  }
+});
+
 test('Zeitplan, Web-Abruf scheitert: ein Fehlversuch steht am Wächter, die anderen laufen; außerhalb des Fensters geht die Nachricht ohne Ton hinaus', async () => {
   const { hour } = (await b.admin.one<{ hour: number }>('SELECT extract(hour FROM now())::int AS hour'))!;
   const [from, until] = hour < 12 ? [22, 24] : [0, 1];

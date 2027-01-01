@@ -21,6 +21,8 @@ Soll der Monitor jeden Monat (oder alle paar Monate) prüfen oder erinnern, blei
 
 Der Monitor gibt dir bewusst **keine Einschätzung**, was du mit einer Meldung tun sollst — dafür ist der [Finanzberater](finanzberater.html) da. Ein ausgelöster Trigger (außer der „wiederkehrenden Info") bleibt danach inaktiv, bis du ihn bewusst wieder scharf stellst; du kannst ihn jederzeit pausieren, ändern lassen oder ganz löschen.
 
+Auf eine Meldung kannst du einfach antworten, ohne den Namen zu wiederholen: „Erinnere mich nächste Woche nochmal.“ Der Monitor weiß, welche Meldung gemeint ist, und schlägt dir den neuen Termin auf einer Karte vor.
+
 ```
 Du:     Sag mir Bescheid, wenn der Ölpreis unter 60 Euro pro Barrel fällt.
 Monitor: Verstanden — ich beobachte den Ölpreis in EUR/Barrel, geprüft

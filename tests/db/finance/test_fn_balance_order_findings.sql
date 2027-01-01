@@ -163,6 +163,21 @@ BEGIN
        pg_temp.pay({H},''Kurs'',-10,15,''2026-01-01'',''2027-03-16'')', 'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | -'),
     ('Ende erklaert es nicht', '2027-03-10', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2027-02-28''), pg_temp.pay({H},''Kurs'',-10,15,''2026-01-01'',''2027-03-16'')',
       'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | -'),
+    -- Geld zaehlt erst, wenn es vor der naechsten Ausfuehrung ankommt: im Maerz fehlt es noch. Ab 1.4.: 1.515,98 - 300 = 1.215,98
+    ('Eingang ab 1.4., 30.1.', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')', NULL),
+    ('Eingang ab 1.4., Auftrag 1.400', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')',
+      'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -'),
+    ('Eingang ab 1.4., 27.2.', '2027-02-27', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.est({H},60,''2027-01-31''), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')',
+      'down 1550.00 > 1250 ab 2027-04-01 | G | - | 384.02 | -'),
+    ('Eingang setzt im Maerz aus', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.change(pg_temp.pay({H},''Nebenjob'',300),''2027-04-01'',300,''2027-02-02'')',
+      'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -'),
+    -- 27.2., dann 30.3.: dazwischen liegen zwei Ausfuehrungen am 28., der Eingang laeuft trotzdem
+    ('Eingang am vorletzten Tag', '2027-02-12', 'SELECT pg_temp.ord({G},{H},1250,''2020-01-01'',NULL,28), pg_temp.pay({H},''Nebenjob'',300); UPDATE finance.recurring_payments SET schedule_day_of_month = -2 WHERE account_id = {H} AND amount > 0', NULL),
+    -- ab 1.4.: 1.515,98 - 200 = 1.315,98
+    ('zweiter Auftrag ab 1.4., 30.1.', '2027-01-30', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2026-12-31''), pg_temp.ord({G},{H},200,''2027-04-01'')', 'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -'),
+    ('zweiter Auftrag ab 1.4., 27.2.', '2027-02-27', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},60,''2027-01-31''), pg_temp.ord({G},{H},200,''2027-04-01'')', 'down 1400.00 > 1350 ab 2027-04-01 | G | - | 134.02 | -'),
+    ('zweiter endet, letzter Termin ausgelassen', '2027-01-12', 'SELECT pg_temp.ord({G},{H},1000); INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (pg_temp.ord({G},{H},400,''2020-01-01'',''2027-02-02''), ''2027-02-01'')',
+      'up 1000.00 > 1550 ab 2027-02-01 | G | - | -465.98 | -'),
     ('am Monatsende', '2027-03-10', 'SELECT pg_temp.ord({G},{H},1400,''2020-01-01'',NULL,1); UPDATE finance.recurring_payments SET schedule_day_of_month = -1 WHERE target_account_id = {H}',
       'up 1400.00 > 1550 ab 2027-03-31 | G | - | -65.98 | -'),
     ('Termin schon gebucht', '2027-01-12', 'SELECT pg_temp.got({H},''2027-02-01'',1400,pg_temp.ord({G},{H},1400))', 'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -'),
@@ -226,6 +241,10 @@ BEGIN
     ('Elterngeld bis Oktober', 'SELECT pg_temp.pay({H},''Elterngeld'',1800,14,''2026-11-01'',''2027-11-01'')', NULL, NULL),
     ('letztes Elterngeld am 14.1.', 'SELECT pg_temp.pay({H},''Elterngeld'',1800,14,''2026-11-01'',''2027-01-15'')', v_new, NULL),
     ('noch kein Auszug', 'DELETE FROM finance.bank_statements WHERE account_id = {H}', NULL, NULL),
+    -- der letzte Termin kommt nicht mehr: der alte Auftrag zaehlt weder hier noch als Abgang der Quelle
+    ('letzter Termin ausgelassen', 'INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (pg_temp.ord({G},{H},1400,''2020-01-01'',''2027-02-02''), ''2027-02-01'')', v_new, 'G 250.00 - true'),
+    ('letzter Termin schon gebucht', 'CREATE TEMP TABLE bof_o ON COMMIT DROP AS SELECT pg_temp.ord({G},{H},1400,''2020-01-01'',''2027-02-02'') AS id;
+       INSERT INTO finance.transactions (account_id, amount, transaction_date, category, group_id, recurring_payment_id, recurring_due_date) SELECT {G}, -1400, ''2027-01-11'', ''transfer'', gen_random_uuid(), id, ''2027-02-01'' FROM bof_o', v_new, 'G 250.00 - true'),
     -- Geld, das der Bot nicht kennt
     ('offener Vorschlag', 'SELECT pg_temp.sugg({G},{H},''staged'')', NULL, NULL),
     ('abgelaufener Vorschlag', 'SELECT pg_temp.sugg({G},{H},''staged'',''8 days'')', v_new, NULL),

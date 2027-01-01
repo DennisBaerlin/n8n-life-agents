@@ -3,9 +3,12 @@
 --   Die eine Rechen-Adresse: Meldung (fn_balance_order_findings) und „So gerechnet“ lesen dieselben Zeilen, ihre Summe ist der Kopf.
 --   Nicht fn_account_funding (per_day_net verteilt Einmaliges, eine Kartenrechnung erhoehte den Auftrag) und nicht fn_account_flows (kennt
 --   nur das heute gueltige Glied).
---   Glied: je Kette das aktive mit dem fruehesten Termin ab p_on (fn_recurring_link_dates), ob gebucht oder nicht. Es zaehlt nach
+--   Glied: je Kette das aktive mit dem fruehesten Termin ab p_on (fn_recurring_link_dates), ob gebucht oder nicht; ohne offenen Termin ab
+--   p_on (fn_recurring_next_open, wie fn_balance_order_orders) ist die Kette zu Ende, auch wenn ihr letzter Termin erst kommt. Es zaehlt nach
 --   fn_recurring_starts_within_cycle, der Regel der Monatsrechnung: hoechstens ein Rhythmus (mindestens ein Monat) und drei Tage nach p_on. Nie
 --   Einmaliges (fn_recurring_is_single).
+--   Geld, das ankommen soll (incomes, orders, die Rate eines Ziels), zaehlt erst, wenn es vor der naechsten Ausfuehrung kommt (p_on + ein Monat)
+--   oder ohne Luecke schon laeuft: Ein Abgang darf einen Monat zu frueh zaehlen, ein Eingang nicht, sonst fehlt er in diesem Monat.
 --     rows    alle Abgaenge, auch Karten-Zahlungen und Uebertraege von hier weg. Kreditrate bis zum absehbaren Ende (fn_loan_runoff), danach
 --             nur noch, wenn eine Anschlussfinanzierung folgen kann. Ein Sparplan, den Ziel-Geld auf diesem Konto bezahlt, zaehlt mit dem
 --             ungedeckten Anteil: gedeckt = GREATEST(Raten des Ziels hierher, sein Geld hier) / seine Plaene. Nicht die Summe beider, sonst
@@ -56,16 +59,24 @@ BEGIN
                r.schedule_interval, r.schedule_unit, r.schedule_day_of_month, r.schedule_days_of_month,
                finance.fn_annual_equivalent(r.amount, r.schedule_interval, r.schedule_unit, COALESCE(cardinality(r.schedule_days_of_month), 1)) AS yearly,
                -- ein Anker nach dem Stichtag laege sonst ausserhalb des Suchfensters
-               (SELECT min(d) FROM finance.fn_recurring_link_dates(r.id, GREATEST(p_on, r.first_payment_date)) d) AS due
+               (SELECT min(d) FROM finance.fn_recurring_link_dates(r.id, GREATEST(p_on, r.first_payment_date)) d) AS due,
+               (SELECT max(d) FROM finance.fn_recurring_link_dates(r.id,
+                       p_on - ceil(finance.fn_period_months(r.schedule_interval, r.schedule_unit) * 31)::int) d WHERE d < p_on) AS prev
           FROM h JOIN finance.recurring_payments r ON r.id IN (SELECT finance.fn_recurring_lineage(h.head))
          WHERE r.status = 'active' AND (r.valid_to IS NULL OR r.valid_to > r.valid_from) AND NOT finance.fn_recurring_is_single(r.id)
     ), nxt AS (
-        SELECT DISTINCT ON (l.head) l.* FROM l WHERE l.due IS NOT NULL ORDER BY l.head, l.due, l.valid_from DESC
+        SELECT DISTINCT ON (l.head) l.* FROM l
+         WHERE l.due IS NOT NULL AND finance.fn_recurring_next_open(l.head, p_on) IS NOT NULL
+         ORDER BY l.head, l.due, l.valid_from DESC
     ), cur AS MATERIALIZED (
         SELECT n.*, finance.fn_recurring_owner(n.head) AS owner, e.last_due,
                CASE WHEN n.account_id = p_account_id THEN n.monthly_equivalent
                     ELSE abs(n.monthly_equivalent) * fx.rate END AS monthly,
-               CASE WHEN n.account_id = p_account_id THEN 1 ELSE fx.rate END AS rate
+               CASE WHEN n.account_id = p_account_id THEN 1 ELSE fx.rate END AS rate,
+               -- der Termin davor, weil zwischen dem vorletzten Februar- und Maerztag mehr als ein Monat ab dem 28. liegt
+               n.due < p_on + interval '1 month'
+               OR COALESCE(finance.fn_recurring_starts_within_cycle(n.due, n.schedule_interval, n.schedule_unit,
+                               (SELECT max(x.prev) FROM l x WHERE x.head = n.head)), false) AS arrives
           FROM nxt n
           JOIN finance.accounts sa ON sa.id = n.account_id
          CROSS JOIN LATERAL (SELECT CASE WHEN sa.currency = v_cur THEN 1
@@ -84,7 +95,7 @@ BEGIN
          WHERE c.account_id = p_account_id AND c.amount < 0
     ), covered AS (
         SELECT gp.goal_id, LEAST(1, GREATEST(
-                   COALESCE((SELECT sum(c.monthly) FROM cur c WHERE c.head = min(gp.rate_head) AND c.target_account_id = p_account_id), 0),
+                   COALESCE((SELECT sum(c.monthly) FROM cur c WHERE c.head = min(gp.rate_head) AND c.target_account_id = p_account_id AND c.arrives), 0),
                    COALESCE((SELECT sum(s.share_native) FROM finance.savings_goal_account_share s
                               WHERE s.goal_id = gp.goal_id AND s.account_id = p_account_id), 0)) / NULLIF(sum(gp.monthly), 0)) AS share
           FROM goal_plans gp GROUP BY gp.goal_id
@@ -112,12 +123,12 @@ BEGIN
            (SELECT jsonb_agg(jsonb_build_object('rp_id', c.id, 'head_id', c.head, 'name', c.name, 'monthly', c.monthly, 'yearly', c.yearly)
                              ORDER BY c.monthly DESC, c.name, c.id)
               FROM cur c
-             WHERE c.account_id = p_account_id AND c.amount > 0 AND finance.fn_period_months(c.schedule_interval, c.schedule_unit) <= 1
+             WHERE c.account_id = p_account_id AND c.amount > 0 AND c.arrives AND finance.fn_period_months(c.schedule_interval, c.schedule_unit) <= 1
                AND finance.fn_recurring_last_valid_day(c.head) IS NULL AND NOT finance.fn_tax_refund_expected(c.id)),
            (SELECT jsonb_agg(jsonb_build_object('rp_id', c.id, 'head_id', c.head, 'name', c.name, 'monthly', round(c.monthly, 2),
                                                 'yearly', round(abs(c.yearly) * c.rate, 2), 'source_account_id', c.account_id)
                              ORDER BY c.monthly DESC NULLS LAST, c.name, c.id)
-              FROM cur c WHERE c.target_account_id = p_account_id AND c.owner IS NULL),
+              FROM cur c WHERE c.target_account_id = p_account_id AND c.owner IS NULL AND c.arrives),
            (SELECT jsonb_agg(jsonb_build_object('head_id', g.head, 'name', g.name, 'monthly', g.monthly, 'from', g.from_date) ORDER BY g.from_date, g.head)
               FROM gone g WHERE g.from_date > p_today),
            (SELECT COALESCE(bool_or(c.monthly IS NULL), false) FROM cur c)

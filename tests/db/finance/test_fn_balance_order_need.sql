@@ -105,6 +105,10 @@ BEGIN
   INSERT INTO finance.tax_assessments (kind, tax_year, assessment_date, assessed_total, paid_total, refunded_total) VALUES ('income_tax', 2026, '2027-01-04', 1000, 1150, 0) RETURNING id INTO v_tax;
   INSERT INTO finance.tax_assessment_payments (tax_assessment_id, recurring_payment_id) VALUES (v_tax, v_in);
   PERFORM pg_temp.eq('2 Erstattung', finance.fn_balance_order_need(v_a, '2027-02-01')->'incomes', '[]'::jsonb);
+  -- neuer Eingang: erst wenn er vor der naechsten Ausfuehrung kommt (1.3. bzw. 2.3.)
+  PERFORM pg_temp.pay(v_a, 'Nebenjob', 100, 1, '2027-03-01');
+  PERFORM pg_temp.eq('2 neuer Eingang, zu spaet', finance.fn_balance_order_need(v_a, '2027-02-01')->'incomes', '[]'::jsonb);
+  PERFORM pg_temp.eq('2 neuer Eingang', pg_temp.txt(finance.fn_balance_order_need(v_a, '2027-02-02')->'incomes'), 'Nebenjob 100.00/1200.00');
   RAISE NOTICE 'PASS [2] Rhythmus, Einmaliges, Pause, Eingaenge';
 END $$;
 
@@ -163,6 +167,10 @@ BEGIN
   UPDATE finance.savings_goals SET recurring_payment_id = NULL WHERE id = v_goal;
   UPDATE finance.savings_goals SET recurring_payment_id = v_rate WHERE id = v_other;
   PERFORM pg_temp.eq('4 fremdes Ziel', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'outflow')::numeric, 140::numeric);
+  -- eine Rate, die erst zur naechsten Ausfuehrung beginnt, deckt noch nichts
+  UPDATE finance.savings_goals SET recurring_payment_id = pg_temp.pay(v_g, 'Neue Rate', -50, 1, '2027-03-01', NULL, 1, 'month', v_a) WHERE id = v_goal;
+  PERFORM pg_temp.eq('4 Rate beginnt spaeter', (finance.fn_balance_order_need(v_a, '2027-02-01')->>'outflow')::numeric, 140::numeric);
+  PERFORM pg_temp.eq('4 Rate beginnt', (finance.fn_balance_order_need(v_a, '2027-02-02')->>'outflow')::numeric, 90::numeric);
   RAISE NOTICE 'PASS [4] Sparplan aus einem Sparziel';
 END $$;
 

@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sayBooked, statementCancel, statementCard, statementResult } from '../../../packages/finance/kern/lib/statement_gate.ts';
 import type { CardSummary, JsonObject, ReadContext } from '../src/types.ts';
+import { objectPicture } from '../src/card_picture.ts';
+import { makeRenderer } from '../src/card_text.ts';
+import { text } from './helpers.ts';
 import { renderCard } from './tool_bench.ts';
 
 // Angaben und Karten-Zusatz (extra) hat jedes Werkzeug eigen; hier zählt nur der Text.
@@ -191,6 +194,21 @@ test('Abbuchungstag der Versicherung und Kreditgeber stehen auf der Karte', asyn
   assert.doesNotMatch(await debit(), /Abbuchungstag/);
   assert.match(await card('set_loan', { lender: 'Ahornbank' }, {}, loan({ status: 'active' })), /Kreditgeber.*Ahornbank/);
   assert.doesNotMatch(await card('set_loan', {}, {}, loan({ status: 'active' })), /Kreditgeber/);
+});
+
+// Kürzer als die Grenze des Bild-Malers, sonst kommt die Karte als Text; abgehakt wird erst mit dem Buchen.
+test('Kontoauszug, Zahlung an einem anderen Tag: nennt beide Tage, verspricht das Abhaken erst fürs Buchen und passt mit langem Namen aufs Bild', () => {
+  const key = 'finance.note.statement_other_day';
+  const name = 'Turnverein Musterstadt Abteilung Turnen'.padEnd(40, '1');
+  for (const [lang, locale, later, done] of [['de', 'de-DE', /hake .* ab, sobald du buchst/, /abgehakt/], ['en', 'en-GB', /will tick off .* once you book/, /ticked off/], ['ko', 'ko-KR', /기록하면 .*표시할게요/, /표시했어요/]] as const) {
+    const r = makeRenderer({ lang, locale, t: { [key]: text(key, lang) } }, {});
+    const params = { name, paid: day('2027-02-01'), due: day('2027-02-13') };
+    const said = r.fill(key, params);
+    for (const part of [name, r.val(params.paid), r.val(params.due)]) assert.ok(said.includes(part), `${lang} ohne ${part}: ${said}`);
+    assert.match(said, later); assert.doesNotMatch(said, done);
+    const picture = objectPicture({ lines: [{ kind: 'text', label_fallback: 'Konto', value: 'Probe' }, { kind: 'note', value: key, params }] } as unknown as CardSummary, r, { theme: 'light', maxImages: 1 });
+    assert.ok('candidates' in picture, `${lang}: ${said.length} Zeichen, ${JSON.stringify(picture)}`);
+  }
 });
 
 // ---- Beträge als Text ---------------------------------------------------------------------------------------------

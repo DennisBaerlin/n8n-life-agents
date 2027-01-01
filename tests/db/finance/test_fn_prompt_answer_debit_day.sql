@@ -71,7 +71,7 @@ END $$;
 DO $$
 DECLARE
   late CONSTANT boolean := extract(day FROM CURRENT_DATE) > 13;   -- der 13. dieses Monats ist verstrichen
-  a int; g int; h int; n int; q bigint; r jsonb; c jsonb; x record;
+  a int; g int; h int; n int; q bigint; r jsonb; c jsonb; x record; v_case text;
 BEGIN
   INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__dda_o__', 'Olli Muster', 'owner'), ('__dda_p__', 'Petra Muster', 'partner'), ('__dda_k__', 'Kim Muster', 'child')
   ON CONFLICT (person_id) DO NOTHING;
@@ -137,6 +137,25 @@ BEGIN
   q := pg_temp.ask(g);
   IF (SELECT payload->'item'->>'new_day' FROM agent.chat_prompts WHERE id = q) <> '5' THEN RAISE EXCEPTION 'FAIL [4 dann am 5.]'; END IF;
   RAISE NOTICE 'PASS [3-4] hin und zurueck, Nein';
+
+  -- [4a] Nein auf eine alte Frage: Die Antwort nennt den Tag, der jetzt im Plan steht, nicht den der Frage; eine beendete Zahlung hat keinen mehr
+  FOR x IN SELECT * FROM (VALUES (13::smallint, 'append_keep', 13), (1::smallint, 'append_already', 1), (20::smallint, 'append_keep', 20)) v(now_day, line, want) LOOP
+    g := pg_temp.seed(a, -2, -1);
+    q := pg_temp.ask(g);
+    IF x.now_day <> 13 THEN PERFORM finance.fn_change_owned_recurring(finance.fn_recurring_lineage_head(g), pg_temp.d(1, 1), NULL, NULL, NULL, x.now_day); END IF;
+    r := pg_temp.tap(q, 'keep');
+    IF r->'edit'->>'append' IS DISTINCT FROM core.fn_ui_text('finance.debit_day.' || x.line, 'de', jsonb_build_object('name', 'Sportverein', 'before', 'am ' || x.want || '.', 'after', 'am 1.'))
+       OR pg_temp.status(q) <> 'kept/answered' THEN RAISE EXCEPTION 'FAIL [4a Nein, im Plan steht der %]: % %', x.now_day, r, pg_temp.status(q); END IF;
+  END LOOP;
+  -- beendet, pausiert oder ohne festen Monatstag: kein Tag in der Antwort, das Nein gilt trotzdem auf Dauer
+  FOREACH v_case IN ARRAY ARRAY['valid_to = CURRENT_DATE', 'status = ''paused''', 'schedule_unit = ''week'', schedule_day_of_month = NULL', 'schedule_days_of_month = ''{1,15}'', schedule_day_of_month = NULL'] LOOP
+    g := pg_temp.seed(a, -2, -1);
+    q := pg_temp.ask(g);
+    EXECUTE format('UPDATE finance.recurring_payments SET %s WHERE id = %s', v_case, g);
+    r := pg_temp.tap(q, 'keep');
+    IF r->>'reason' IS DISTINCT FROM 'gone' OR pg_temp.status(q) <> 'kept/superseded' THEN RAISE EXCEPTION 'FAIL [4a Nein bei %]: % %', v_case, r, pg_temp.status(q); END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [4a] Nein auf eine alte Frage';
 
   -- [4b] zwischen Frage und Ja kam der naechste Auszug: Das Ja gilt auch fuer ihn. Zurueckgestellt auf den 13. wird erst nach einer neuen Abbuchung gefragt
   g := pg_temp.seed(a, -2, -1);

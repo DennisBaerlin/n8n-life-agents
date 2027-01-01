@@ -402,7 +402,7 @@ function Get-ReminderSwitchKeys([string]$PkgDir) {
     $notes = @($sqls | Where-Object { $_.Text -match '\bfn_morning_note\(' -and $_.Fn -cne 'fn_morning_note' } | ForEach-Object { $_.Text }) -join "`n"
     $keys = foreach ($s in $sqls) {
         if ($s.Text -notmatch 'fn_reminder_allowed') { continue }
-        if ($s.Text -notmatch 'fn_morning_reserve|fn_nudge_stage|fn_advisor_hint_due' -and $notes -notmatch "\b$($s.Fn)\(") { continue }
+        if ($s.Text -notmatch 'fn_morning_reserve|fn_nudge_stage|fn_advisor_hint_due|fn_notice_due' -and $notes -notmatch "\b$($s.Fn)\(") { continue }
         foreach ($r in (Get-SqlReads $s.Text)) { if ($r.cat -eq 'cron_enable' -and $r.key) { $r.key } }
     }
     return @($keys | Sort-Object -Unique)
@@ -471,11 +471,11 @@ function Test-ConfigReadScanner {
         # Schalter der Morgen-Nachricht: Merker oder Notiz zaehlt, auch ueber die Empfaenger-Regel; eine blosse Liste nicht.
         $mig = Join-Path $dir 'moved' 'db' 'migrations'; New-Item -ItemType Directory -Force $mig | Out-Null
         foreach ($f in @{ fn_a = "core.fn_reminder_allowed('k_merker', p) AND core.fn_morning_reserve(p)"; fn_b = "FROM core.fn_who(d) LOOP PERFORM core.fn_morning_note(r)"
-                          fn_who = "core.fn_reminder_allowed('k_wer', p)"; fn_list = "core.fn_reminder_allowed('k_liste', p) FROM core.fn_who(d)" }.GetEnumerator()) {
+                          fn_who = "core.fn_reminder_allowed('k_wer', p)"; fn_list = "core.fn_reminder_allowed('k_liste', p) FROM core.fn_who(d)"; fn_c = "core.fn_reminder_allowed('k_frage', p) AND finance.fn_notice_due(p)" }.GetEnumerator()) {
             [System.IO.File]::WriteAllText((Join-Path $mig "R__$($f.Key).sql"), "CREATE FUNCTION core.$($f.Key)() AS `$`$ SELECT $($f.Value); `$`$; -- core.fn_list()")
         }
         $got = @(Get-ReminderSwitchKeys $dir) -join ' '
-        if ($got -cne 'k_merker k_wer') { $errs.Add("Selbst-Assert Get-ReminderSwitchKeys: erwartet 'k_merker k_wer', gefunden '$got' -- Erkennung defekt") }
+        if ($got -cne 'k_frage k_merker k_wer') { $errs.Add("Selbst-Assert Get-ReminderSwitchKeys: erwartet 'k_frage k_merker k_wer', gefunden '$got' -- Erkennung defekt") }
     } finally { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue }
     if ($code.Split("`n").Count -ne $ts.Split("`n").Count -or $code -match 'weg|k1|offen' -or -not $code.Contains('https://a.b/*c*/') -or -not $code.Contains('// bleibt`;')) { $errs.Add("Selbst-Assert Remove-TsComment: gefunden '$code' -- Erkennung defekt") }
     $got = (@(Get-TsReads $code 'x' | ForEach-Object { "$($_.pkg)/$($_.label)=$(if ($null -ne $_.fallback) { $_.fallback } else { '-' })$(if ($_.required) { '!' })" }) | Sort-Object) -join ';'

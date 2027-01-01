@@ -77,7 +77,7 @@ $$;
 --     Danach: Betrag auf den Cent, Rhythmus Monat oder Jahr ohne feste Monatstage, kein Uebertrag, Sparplan oder Kredit.
 --   Termin nach dem Auszugsende: nur, wenn der vorige der Kette gebucht ist, in diesem Lauf einen Treffer hat oder es keinen gibt.
 --     Sonst naehme die Nachholung einer ausgefallenen Zahlung den naechsten Termin weg.
---   Lernt keinen Absender. RUECKGABE: p_matched, neue Treffer mit stage D. Tests: tests/db/finance/test_fn_statement_other_day.sql
+--   Lernt keinen Absender. RUECKGABE: p_matched, neue Treffer mit stage D und booked_on (Buchungstag der Bank, fuer den Kartenhinweis). Tests: tests/db/finance/test_fn_statement_other_day.sql
 CREATE OR REPLACE FUNCTION finance.fn_statement_other_day(p_account_id int, p_cut date, p_period_end date, p_lines jsonb,
                                                           p_matched jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
@@ -112,7 +112,7 @@ BEGIN
           AND EXISTS (SELECT 1 FROM lines l WHERE date_trunc('month', l.real_d) = date_trunc('month', s.due))
     ),
     pairs AS (
-        SELECT l.idx, l.d, l.amt, o.*, count(*) OVER (PARTITION BY l.idx) AS per_line, count(*) OVER (PARTITION BY o.rp, o.due) AS per_occ
+        SELECT l.idx, l.d, l.real_d, l.amt, o.*, count(*) OVER (PARTITION BY l.idx) AS per_line, count(*) OVER (PARTITION BY o.rp, o.due) AS per_occ
         FROM lines l
         JOIN occ o ON date_trunc('month', l.real_d) = date_trunc('month', o.due)
              AND (finance.fn_statement_names_payee(o.name, l.line, v_skip)
@@ -125,7 +125,7 @@ BEGIN
     )
     SELECT jsonb_agg(jsonb_build_object('line_idx', h.idx, 'stage', 'D', 'kind', 'recurring', 'recurring_payment_id', h.rp,
                'due_date', h.due, 'interest_period_end', NULL, 'transaction_id', NULL, 'group_id', NULL, 'other_account_id', NULL,
-               'tx_date', NULL, 'line_date', h.d, 'amount', h.amt, 'expected', h.expected, 'name', h.name, 'side', 'source',
+               'tx_date', NULL, 'line_date', h.d, 'booked_on', h.real_d, 'amount', h.amt, 'expected', h.expected, 'name', h.name, 'side', 'source',
                'learn_mandate', NULL, 'learn_iban', NULL) ORDER BY h.idx)
     INTO v_new
     FROM hits h

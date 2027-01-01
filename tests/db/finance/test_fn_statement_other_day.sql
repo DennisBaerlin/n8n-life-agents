@@ -157,6 +157,26 @@ BEGIN
   RAISE NOTICE 'PASS [D13 erledigte Termine zaehlen mit]';
 END $$;
 
+-- (D14) Hinweis auf der Karte: nennt den wirklichen und den geplanten Tag; Wortlaut und Laenge prueft provisioning/kern/test/finance_cards.test.ts
+DO $$
+DECLARE
+  jan CONSTANT date := '2027-01-31'; feb CONSTANT date := '2027-02-28'; mar CONSTANT date := '2027-03-31';
+  a int; g int; m jsonb; l jsonb;
+BEGIN
+  a := pg_temp.acct();
+  g := pg_temp.rp(a, 'Turnverein Musterstadt', '2027-02-13');
+  m := finance.fn_statement_match(a, jan, feb, jsonb_build_array(pg_temp.tx('2027-02-01', 'Turnverein Musterstadt')));
+  l := finance.fn_statement_match_notes(m->'matched', 'EUR');
+  IF jsonb_array_length(l) IS DISTINCT FROM 1 OR l->0->'params'->'paid'->>'value' IS DISTINCT FROM '2027-02-01' OR l->0->'params'->'due'->>'value' IS DISTINCT FROM '2027-02-13' THEN
+    RAISE EXCEPTION 'FAIL [D14 beide Tage]: %', l; END IF;
+  UPDATE finance.recurring_payments SET valid_to = '2027-03-01' WHERE id = g;
+  -- (D14c) spaet nachgereichte Zeile einer Umsatz-Datei: es zaehlt der Buchungstag der Bank, nicht der verschobene Tag
+  m := finance.fn_statement_match(a, '2027-03-10', mar, jsonb_build_array(pg_temp.tx('2027-03-11', 'Turnverein Musterstadt') || '{"booking_date": "2027-02-02"}'));
+  IF pg_temp.hits(m, g) IS DISTINCT FROM '2027-02-13:D' OR finance.fn_statement_match_notes(m->'matched', 'EUR')->0->'params'->'paid'->>'value' IS DISTINCT FROM '2027-02-02' THEN
+    RAISE EXCEPTION 'FAIL [D14c Buchungstag der Bank]: %', m; END IF;
+  RAISE NOTICE 'PASS [D14 Hinweis nennt beide Tage]';
+END $$;
+
 -- Vorschau und Buchung. p_end/p_lines: Tage im Jahr y; der Auszug beginnt am Tag nach p_cut.
 CREATE FUNCTION pg_temp.y() RETURNS int LANGUAGE sql AS $$ SELECT extract(year FROM CURRENT_DATE - 152)::int $$;
 CREATE FUNCTION pg_temp.day(p_m int, p_d int) RETURNS date LANGUAGE sql AS $$ SELECT make_date(pg_temp.y(), p_m, p_d) $$;
@@ -232,5 +252,18 @@ BEGIN
   IF (p->>'unmatched_out')::numeric <> -39.90 OR pg_temp.state(g) IS DISTINCT FROM 'fehlt 03.02.' OR pg_temp.state(h) <> '' THEN
     RAISE EXCEPTION 'FAIL [P7 uebersprungener Termin]: % / % / %', pg_temp.state(g), pg_temp.state(h), p; END IF;
   RAISE NOTICE 'PASS [P1-P7 Vorschau und Buchung]';
+  -- (P8) Umsatz-Datei reicht die Zeile vom 1.2. nach, der Auszug bis 5.2. ist schon gebucht: Zeile und Hinweis der Karte nennen beide den 1.2.
+  a := pg_temp.setup(pg_temp.day(1, 31));
+  g := pg_temp.rp(a, 'Beitrag Turnverein', pg_temp.day(2, 13));
+  p := pg_temp.run(a, pg_temp.day(2, 1), pg_temp.day(2, 5), 500, jsonb_build_array(pg_temp.tx(pg_temp.day(2, 3)::text, 'Kiosk', -10)));
+  UPDATE finance.bank_statements SET balance_source = 'owner' WHERE account_id = a;   -- der vorige Abgleich kam auch aus einer Datei
+  p := finance.fn_statement_prepare(jsonb_build_object('source', 'file', 'account_name', (SELECT name FROM finance.accounts WHERE id = a), 'closing_balance', '450,10',
+    'table', jsonb_build_object('rows', jsonb_build_array(
+      '["Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"]'::jsonb,
+      jsonb_build_array(pg_temp.day(2, 1)::text, pg_temp.day(2, 1)::text, 'Turnverein', '', 'Direct Debit', '', 'Hauptkonto', '-39.90', '', '', '')))));
+  IF (SELECT string_agg(COALESCE(l->'value'->'params'->'date'->>'value', l->'params'->'date'->>'value', l->'params'->'paid'->>'value'), ' ')
+      FROM jsonb_array_elements(p->'card_lines') l WHERE l::text LIKE '%statement_matched_row%' OR l->>'value' = 'finance.note.statement_other_day')
+     IS DISTINCT FROM pg_temp.day(2, 1) || ' ' || pg_temp.day(2, 1) THEN RAISE EXCEPTION 'FAIL [P8 nachgereichte Zeile]: %', jsonb_pretty(p->'card_lines'); END IF;
+  RAISE NOTICE 'PASS [P8 nachgereichte Zeile]';
 END $$;
 ROLLBACK;

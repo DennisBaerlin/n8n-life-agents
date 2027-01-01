@@ -146,7 +146,7 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
     await d.tg.sendText(uid, text, { buttons: [...rows, [more]] });
   }
   if (r.owner_notice) {
-    // Mehrere Änderungen derselben Person werden eine Zeile.
+    // Mehrere Änderungen derselben Person werden eine Zeile. Sie sind nur zur Info (core.note.member_one); „nichts zu tun“ sagt keiner, denn ein Hinweis kann eine Warnung tragen.
     const values = { notice: r.owner_notice };
     try {
       if (await noteForOwner(d.db, { grp: 'member', key: `member:${t.personId}`, emoji: '👥', values, detail: values })) d.log('ingress_step', { update_id: c.updateId, step: 'owner_note' });

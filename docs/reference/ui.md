@@ -70,19 +70,21 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
 
 ## Karten-Regeln
 
-Vom Owner freigegeben, für jede Karte im Chat; die Übersicht-App folgt ihnen sinngemäß. Umgesetzt in der Vorlage `notice`. `list`, `progress` und `object` haben noch die alte Form und werden angeglichen; bis dahin gilt für sie *Bild-Karten*.
+Vom Owner freigegeben, für jede Karte im Chat; die Übersicht-App folgt ihnen sinngemäß. Umgesetzt in der Vorlage `notice`, bis auf die Regeln 12 und 13: Die kommen mit der ersten Karte, die sie braucht. `list`, `progress` und `object` haben noch die alte Form und werden angeglichen; bis dahin gilt für sie *Bild-Karten*.
 
 1. **Aufbau:** oben getönt Titel, Konto und bei Listen die Summe, darunter weiß die Angaben, unten der Stand. Der Farbwechsel trennt Konto und Beträge. Titel höchstens vier Wörter; bei einer Meldung nennt er das Problem („Dauerauftrag reicht nicht“).
 2. **Konto:** Symbol, Name, darunter klein die Bank. Dasselbe Konto hat überall dasselbe Symbol. Kennen wir die Bank nicht, fehlt die Zeile. Bei einer Überweisung „von …“ und „auf …“.
 3. **Eine Angabe, eine Zeile:** links was es ist, rechts der Wert („Gilt ab | 1. Februar“, „Wann | am 15. jedes Monats“). Was Titel, Text oder andere Zeilen schon sagen oder niemand zum Entscheiden braucht, fällt weg. Klein steht nur die Bank oder der Anbieter unter dem Namen und in Listen höchstens eine Angabe unter dem Betrag, in allen Zeilen dieselbe. Nie zwei Angaben mit Punkt in einer Zeile. Gilt etwas für mehrere Zeilen, steht es einmal als Zwischenüberschrift.
 4. **Große Zahl:** nur eine Summe oder ein Stand, daneben klein, was sie ist. Eine Summe heißt „insgesamt“, nie „zusammen“.
 5. **Änderung:** links „Vorher“, rechts „Nachher“, für Betrag, Tag, Konto und Bank gleich. Mehrere Änderungen: je ein Paar. Darunter „Gilt ab“, sobald es einen Tag gibt.
-6. **Warnung:** höchstens zwei Wörter, rechts unter dem Betrag, den sie meint. Gleiche Lage, gleiches Wort, gleiche Farbe, auch in der App. Unumkehrbares steht als ganzer Satz im Text.
+6. **Warnung am Betrag:** höchstens zwei Wörter („ins Minus“, „unter Puffer“, „weicht ab“), rechts unter dem Betrag, den sie meint. Gleiche Lage, gleiches Wort, gleiche Farbe, auch in der App: „ins Minus“ rot, „unter Puffer“ gelb.
 7. **Text unter dem Bild:** höchstens zwei Sätze, zuerst der Grund, dann die Frage.
 8. **Knöpfe:** zwei Antworten, die sagen, was passiert („Ja, merken“), darunter höchstens eine Reihe weitere, darin „Als Text zeigen“. Eine dritte Antwort („Einzeln wählen“) steht neben „Als Text zeigen“ (`beside_text`). „Solche Erinnerungen abschalten“ steht nur an der Text-Fassung. Nach einer Erklärung („So gerechnet“) bleiben die Antworten da.
 9. **Schreibweise:** Beträge mit Cent, Tage als „1. Februar“, das Jahr nur, wenn es nicht das laufende ist. Der Stand hat immer das volle Datum.
 10. **Kinder und Balken:** Geld der Kinder hat einen eigenen Abschnitt und zählt nicht zur Summe. Ein Balken zeigt nur, wie viel geschafft ist.
 11. **Ein Wort für erledigte Termine:** Ist eine geplante Zahlung erledigt, heißt sie überall „abgehakt“ („Wird abgehakt“, „habe ich abgehakt“), nie „gilt als bezahlt“ oder „erledigt“.
+12. **Streifen unten im Bild:** ein ganzer Satz mit farbigem Punkt, höchstens einer je Farbe. Rot (`alert`): lässt sich nicht rückgängig machen; dafür und für nichts anderes, unter dem Bild steht dann nur noch die Frage. Gelb (`warn`): eine Folge, die man vor der Antwort kennen sollte. Blau (`accent`): das muss der Nutzer bei der Bank selbst tun.
+13. **Selbst bei der Bank tun:** Nach dem Ja bleibt an derselben Karte ein einziger Knopf „Bei <Bank> erledigt“. Nur ohne Tipp kommt später eine Nachfrage („Dauerauftrag noch offen“), spätestens kurz vor „Gilt ab“. Die Aufgabe steht so lange unter „Was ist offen?“.
 
 ## Bild-Karten
 

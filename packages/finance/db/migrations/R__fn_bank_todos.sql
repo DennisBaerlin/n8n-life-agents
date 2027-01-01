@@ -4,7 +4,9 @@
 --   Rueckgabe: die Notiz. Leere Notiz -> kein Punkt. Offener Punkt je Kopf hoechstens einer (Partial-UNIQUE):
 --     setup+change bleibt setup; setup+stop bleibt setup, lief die eigene Kette schon -> stop; change+stop -> stop;
 --     stop+setup/change -> change, lief die eigene Kette nie -> setup; change ohne offenen Punkt und nie gelaufen -> setup.
---   Aendert sich die Art eines schon gesendeten Punkts, entsteht eine neue Zeile: Die Merker haengen an der id.
+--   Ein schon gesendeter Punkt wird ersetzt statt geaendert (erledigt + neue Zeile in derselben Transaktion): Merker und Knopf haengen an
+--   der id, und der alte Knopf darf keinen Betrag oder Tag abhaken, den seine Nachricht nicht nannte. Nur ein stop, der die Art
+--   nicht aendert, behaelt die Zeile: Bei der Bank ist dann nichts Neues zu tun.
 --   Im Eintragen einer Vormerkung (transaktionslokaler Wert finance.handoff_task_id, gesetzt nur von finance.fn_with_handoff)
 --   traegt der Punkt deren id (handoff_task_id), und ist er danach sichtbar (fn_bank_todo_visible), kommt statt des Absatzes
 --   die Kurz-Zeile finance.bank_note.on_list: die Bank-Liste kommt am Ende des Durchgehens (finance.fn_plan_rollout).
@@ -40,7 +42,7 @@ BEGIN
         WHEN v_new = 'stop' THEN 'stop'
         WHEN NOT v_ran THEN 'setup'
         ELSE 'change' END;
-    IF v_res <> v_row.event AND v_row.first_sent_at IS NOT NULL THEN
+    IF v_row.first_sent_at IS NOT NULL AND (v_res <> v_row.event OR v_new <> 'stop') THEN
         UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_row.id;
         INSERT INTO finance.bank_todos (head_id, event, source, handoff_task_id)
         VALUES (v_head, v_res, v_row.source, COALESCE(v_hid, v_row.handoff_task_id)) RETURNING id INTO v_id;
@@ -51,6 +53,22 @@ BEGIN
     END IF;
     RETURN finance.fn_bank_note_on_list(v_id, v_hid, v_note);
 END $$;
+
+-- ============================================================
+-- fn_bank_todo_since (READ) -- seit wann bei der Bank etwas zu aendern ist: Anlage des ersten Punkts, den das System seither nur ersetzt hat
+--   (fn_bank_note_recorded: closed_at = created_at des Nachfolgers). Bis davor reicht, was bei der Bank noch laeuft („Vorher“ in
+--   fn_bank_todo_reply). Ein ersetztes setup zaehlt nicht: Ersetzt wird es durch stop nur, wenn die Kette schon lief, also eingerichtet ist.
+--   Eingabe: p_id (bank_todos.id). Rueckgabe: timestamptz | NULL. Tests: tests/db/finance/test_fn_bank_todo_nudge.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_bank_todo_since(p_id int)
+RETURNS timestamptz LANGUAGE sql STABLE AS $$
+    WITH RECURSIVE c AS (
+        SELECT t.id, t.head_id, t.created_at FROM finance.bank_todos t WHERE t.id = p_id
+        UNION ALL
+        SELECT f.id, f.head_id, f.created_at
+          FROM c JOIN finance.bank_todos f ON f.head_id = c.head_id AND f.id < c.id AND f.closed_at = c.created_at AND f.event <> 'setup')
+    SELECT min(c.created_at) FROM c;
+$$;
 
 -- ============================================================
 -- fn_bank_note_on_list (READ HELPER) -- Karten-Notiz eines Bank-Punkts im Eintragen einer Vormerkung

@@ -1,7 +1,8 @@
 -- ============================================================
 -- fn_handle_bank_todo_cb (CALLBACK HANDLER) -- Registry-Handler des Callback-Prefix 'btodo' (member_permeable)
 --   Knopf btodo:<erste-id>:<max-id>: erledigt alle sichtbaren Punkte derselben Bank und desselben Inhabers von der ersten bis max-id
---   (aeltere haben ihren eigenen Knopf). An der Nachfrage (finance.fn_bank_todo_reply) zwei Endungen, beide schreiben nichts:
+--   (aeltere haben ihren eigenen Knopf; ein seither geaenderter Auftrag hat eine neue id, fn_bank_note_recorded).
+--   An der Nachfrage (finance.fn_bank_todo_reply) zwei Endungen, beide schreiben nichts:
 --     :later „Noch nicht“        edit.append nennt den Tag der naechsten Nachfrage (finance.fn_bank_todo_next_ask) oder, dass keine mehr kommt; ist die
 --                                Erinnerung aus, stimmte beides nicht, dann ohne append;
 --     :text  „Als Text zeigen“   reply {text, buttons} = Text-Fassung; die Frage am Bild weicht core.prompt.show_text_done (mode replace).

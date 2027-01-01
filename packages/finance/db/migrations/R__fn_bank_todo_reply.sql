@@ -3,8 +3,8 @@
 --   Noch nicht jeder Auftrag gemeldet (fn_bank_todo_told_on): Liste mit Einleitung. Sonst ist es eine Nachfrage: bei genau einem Auftrag, der ein
 --   eigener Uebertrag ist (kein Besitzer wie Sparziel, kein Ende, nicht stop), die Karte „Dauerauftrag noch offen“ mit Text-Fassung, sonst die Liste
 --   mit der Frage davor. Ein Ende steht nur in der Liste (letzte Ausfuehrung), ohne diese Angabe liefe der Auftrag bei der Bank endlos.
---   „Vorher“ ist das Glied, das beim Anlegen des Punkts zuletzt galt: Das laeuft bei der Bank noch, auch nach einer zweiten Aenderung. Ist es das
---   geltende selbst (nachtraeglich korrigiert), kennt niemand den Stand bei der Bank, dann steht nur der neue Betrag da.
+--   „Vorher“ ist das Glied, das vor der ersten noch offenen Aenderung galt (fn_bank_todo_since): Das laeuft bei der Bank noch, auch nach
+--   einer zweiten Aenderung. Ist es das geltende selbst (nachtraeglich korrigiert), kennt niemand den Stand bei der Bank, dann steht nur der neue Betrag da.
 --   Eingabe: p_group (Eintrag aus fn_bank_todo_groups), p_pid, p_owner (Empfaenger), p_lang.
 --   Rueckgabe: {text, buttons[, picture {template, lang, data, caption, buttons}]}; Abschalten nur am Text.
 --   Familie: fn_bank_todo_bank(p_group, p_pid, p_owner) = {bank, holder} fuer die Texte; holder „ (Name)“ nur beim Owner und fremdem Konto.
@@ -81,8 +81,8 @@ BEGIN
     v_sum := core.fn_fmt_money(abs(h.amount), v_cur, p_lang);
     v_when := finance.fn_bank_todo_when(h.id, p_lang);
     IF v_item->>'event' = 'change' THEN
-        SELECT r.* INTO b FROM finance.recurring_payments r, finance.bank_todos t
-         WHERE t.id = (v_item->>'id')::int AND r.id IN (SELECT finance.fn_recurring_lineage(h.id)) AND r.created_at < t.created_at
+        SELECT r.* INTO b FROM finance.recurring_payments r
+         WHERE r.id IN (SELECT finance.fn_recurring_lineage(h.id)) AND r.created_at < finance.fn_bank_todo_since((v_item->>'id')::int)
          ORDER BY r.valid_from DESC, r.id DESC LIMIT 1;
         v_old := NULLIF(core.fn_fmt_money(abs(b.amount), v_cur, p_lang), v_sum);
         v_was := CASE WHEN b.id IS NOT NULL THEN NULLIF(finance.fn_bank_todo_when(b.id, p_lang), v_when) END;

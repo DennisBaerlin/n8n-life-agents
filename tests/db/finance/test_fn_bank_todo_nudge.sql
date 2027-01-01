@@ -120,6 +120,17 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
   EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
   END;
+  -- „Gilt ab“ 23, 24 oder 27 Tage nach der Meldung: Die zweite Runde (Tag 21) beginnt vor dem spaetesten Tag (21, 22, 25). Kam 8 Tage vor „Gilt ab“ die
+  -- Liste, ist bis dahin noch nie nachgefragt worden, und der spaeteste Tag gilt trotzdem. Danach fragt nur noch der zweite Auftrag (Tag 53).
+  FOR c IN SELECT * FROM (VALUES (23, 15, '21,53'), (24, 16, '22,53'), (27, 19, '25,53')) x(gap, list, want) LOOP
+    BEGIN
+      v_id := pg_temp.told(pg_temp.mk(v_a, v_h, t + c.gap), 'change');
+      v_b := pg_temp.told(pg_temp.mk(v_a, v_h, t + 60), 'setup', c.list);
+      PERFORM pg_temp.is(pg_temp.days(ARRAY[v_id, v_b], c.list, 62), c.want, format('gilt ab in %s Tagen, Liste kam an Tag %s', c.gap, c.list));
+      RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+    EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+    END;
+  END LOOP;
   RAISE NOTICE 'PASS [1-2] Tage der Nachfrage';
 END $$;
 
@@ -245,5 +256,82 @@ BEGIN
   r := finance.fn_handle_bank_todo_cb(jsonb_build_object('data', r->'reply'->'picture'->'buttons'->0->0->>'data', 'chat_id', '7931', 'chat_type', 'private'));
   IF (r->>'ok')::boolean IS NOT TRUE OR jsonb_path_exists(core.fn_open_items('__bn_o__'), '$.items[*] ? (@.key starts with "bank_todo:")') THEN RAISE EXCEPTION 'FAIL [nach erledigt weg]: %', r; END IF;
   RAISE NOTICE 'PASS [4] Offen-Liste';
+END $$;
+
+-- [5] Zweimal Ja fuer denselben Stichtag, der erste Knopf blieb ungetippt: Jeder Knopf erledigt nur den Betrag, den seine Karte nannte.
+CREATE FUNCTION pg_temp.age(p_days int) RETURNS void LANGUAGE sql AS $f$
+  UPDATE finance.bank_todos SET created_at = created_at - make_interval(days => p_days), event_at = event_at - make_interval(days => p_days),
+         first_sent_at = first_sent_at - make_interval(days => p_days), closed_at = closed_at - make_interval(days => p_days);
+  UPDATE finance.recurring_payments SET created_at = created_at - make_interval(days => p_days);
+  UPDATE core.notification_state SET last_fired_at = last_fired_at - make_interval(days => p_days) WHERE source = 'finance:bank_todo';
+$f$;
+CREATE FUNCTION pg_temp.tap(p_data text) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT finance.fn_handle_bank_todo_cb(jsonb_build_object('data', p_data, 'chat_id', '7931', 'chat_type', 'private'));
+$f$;
+CREATE FUNCTION pg_temp.amount(p_rp int, p_amount numeric, p_from date) RETURNS void LANGUAGE plpgsql AS $f$
+DECLARE r jsonb := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', p_rp, 'amount', p_amount, 'valid_from', p_from));
+BEGIN IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [Aendern]: %', r; END IF; END $f$;
+DO $$
+DECLARE
+  f date := (date_trunc('month', core.fn_today()) + interval '2 months')::date; v_a int; v_h int; v_rp int; v_id int; v_one text; v_two text; r jsonb; v_body jsonb;
+BEGIN
+  DELETE FROM finance.bank_todos; DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';
+  SELECT id INTO v_a FROM finance.accounts WHERE name = 'Girokonto' AND bank = 'Lindenbank';
+  SELECT id INTO v_h FROM finance.accounts WHERE name = 'Haushaltskonto' AND bank = 'Musterbank';
+  v_rp := pg_temp.mk(v_a, v_h, (date_trunc('month', core.fn_today()) - interval '3 months')::date);
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, recurring_payment_id, recurring_due_date, group_id)
+  VALUES (v_a, -1400, date_trunc('month', core.fn_today())::date, 'transfer', v_rp, date_trunc('month', core.fn_today())::date, gen_random_uuid());
+  PERFORM pg_temp.amount(v_rp, 1550, f);
+  v_one := finance.fn_bank_todo_told(v_rp, 'de')->'buttons'->0->0->>'data';
+  PERFORM pg_temp.age(8);
+  PERFORM pg_temp.amount(finance.fn_recurring_lineage_head(v_rp), 1600, f);
+  r := finance.fn_bank_todo_told(v_rp, 'de'); v_id := (r->>'id')::int; v_two := r->'buttons'->0->0->>'data';
+  IF r->>'event' IS DISTINCT FROM 'change' OR (SELECT first_sent_at FROM finance.bank_todos WHERE id = v_id) IS DISTINCT FROM now() THEN RAISE EXCEPTION 'FAIL [zweites Ja]: %', r; END IF;
+
+  r := pg_temp.tap(v_one);
+  IF r->>'reason' IS DISTINCT FROM 'nothing_open' OR r->'edit' IS DISTINCT FROM '{"keep_text": true}'::jsonb THEN RAISE EXCEPTION 'FAIL [erster Knopf verliert nur den Knopf]: %', r; END IF;
+  IF (SELECT status FROM finance.bank_todos WHERE id = v_id) IS DISTINCT FROM 'open' THEN RAISE EXCEPTION 'FAIL [neuer Betrag bleibt offen]'; END IF;
+  -- Bei der Bank laeuft noch der Betrag von vor dem ersten Ja
+  v_body := jsonb_build_object('before', jsonb_build_object('label', 'Vorher', 'value', core.fn_fmt_money(1400, 'EUR', 'de')), 'after', jsonb_build_object('label', 'Nachher', 'value', core.fn_fmt_money(1600, 'EUR', 'de')));
+  PERFORM pg_temp.is((pg_temp.shown(v_id)->'picture'->'data'->'body'->0->'change')::text, v_body::text, 'Vorher nach zweitem Ja');
+
+  -- derselbe Auftrag ein drittes Mal geaendert, diesmal ohne Karte mit Knopf: die Liste meldet den neuen Betrag, der zweite Knopf erledigt ihn nicht
+  PERFORM pg_temp.age(8);
+  PERFORM pg_temp.amount(finance.fn_recurring_lineage_head(v_rp), 1650, f);
+  IF pg_temp.tap(v_two)->>'reason' IS DISTINCT FROM 'nothing_open' THEN RAISE EXCEPTION 'FAIL [zweiter Knopf]'; END IF;
+  SELECT id INTO v_id FROM finance.bank_todos WHERE status = 'open';
+  IF pg_temp.shown(v_id)->>'text' NOT LIKE 'Das stellst du bei Lindenbank ein:%' THEN RAISE EXCEPTION 'FAIL [neuer Betrag wird gemeldet]: %', pg_temp.shown(v_id); END IF;
+  PERFORM core.fn_should_notify('finance:bank_todo', v_id || ':r0:owner');
+  PERFORM pg_temp.is(pg_temp.shown(v_id)->'picture'->'data'->'body'->0->'change'->'before'->>'value', core.fn_fmt_money(1400, 'EUR', 'de'), 'Vorher nach drei Aenderungen');
+
+  -- Beenden ersetzt ihn; noch einmal beenden ist bei der Bank derselbe Auftrag
+  UPDATE finance.bank_todos SET first_sent_at = now() WHERE id = v_id;
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_stop');
+  SELECT id INTO v_id FROM finance.bank_todos WHERE status = 'open' AND event = 'stop';
+  UPDATE finance.bank_todos SET first_sent_at = now() WHERE id = v_id;
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_stop');
+  IF (SELECT id FROM finance.bank_todos WHERE status = 'open') IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL [zweimal beenden]'; END IF;
+  RAISE NOTICE 'PASS [5] jeder Knopf gilt nur fuer seinen Betrag';
+END $$;
+
+-- [6] Einrichten nie abgehakt, aber gelaufen, dann ausgesetzt und mit neuem Betrag fortgesetzt: „Vorher“ ist der Betrag, der lief.
+DO $$
+DECLARE v_a int; v_h int; v_rp int; v_id int; t date := core.fn_today(); f date := (date_trunc('month', core.fn_today()) + interval '2 months')::date;
+BEGIN
+  DELETE FROM finance.bank_todos; DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';
+  SELECT id INTO v_a FROM finance.accounts WHERE name = 'Girokonto' AND bank = 'Lindenbank';
+  SELECT id INTO v_h FROM finance.accounts WHERE name = 'Haushaltskonto' AND bank = 'Musterbank';
+  v_rp := pg_temp.mk(v_a, v_h, t - 60);
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup');
+  UPDATE finance.bank_todos SET created_at = (SELECT created_at FROM finance.recurring_payments WHERE id = v_rp), first_sent_at = now() - interval '59 days';
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, recurring_payment_id, recurring_due_date, group_id)
+  VALUES (v_a, -1400, t - 30, 'transfer', v_rp, t - 30, gen_random_uuid());
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_stop');
+  UPDATE finance.bank_todos SET first_sent_at = now() WHERE status = 'open';
+  PERFORM pg_temp.age(8);
+  PERFORM pg_temp.amount(v_rp, 1550, f);
+  v_id := (finance.fn_bank_todo_told(v_rp, 'de')->>'id')::int;
+  PERFORM pg_temp.is(pg_temp.shown(v_id)->'picture'->'data'->'body'->0->'change'->'before'->>'value', core.fn_fmt_money(1400, 'EUR', 'de'), 'Vorher nach Aussetzen');
+  RAISE NOTICE 'PASS [6] Vorher nach Aussetzen';
 END $$;
 ROLLBACK;

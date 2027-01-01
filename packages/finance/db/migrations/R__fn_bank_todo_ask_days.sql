@@ -6,7 +6,8 @@
 --   Eingabe: p_id (bank_todos.id). Rueckgabe: date[3] = {erste, zweite, spaetester Tag der ersten|NULL}; NULL bei stop, noch nie gemeldet, unbekannt.
 --   Familie: fn_bank_todo_told_on(p_id, p_who, p_round) = Tag der letzten gesendeten Nachricht dazu (Merker ohne Frist; p_round NULL = irgendeine) |
 --   NULL; p_who 'owner' oder person_id. fn_bank_todo_due(p_ids, p_who, p_on) = noch nicht gemeldete Runden des Tages (fn_bank_todo_round);
---   held = wartet, weil in der Gruppe vor weniger als dem ersten Abstand etwas kam. Nur der spaeteste Tag der ersten Nachfrage wartet nicht.
+--   held = wartet, weil in der Gruppe vor weniger als dem ersten Abstand etwas kam. Wurde noch nie nachgefragt, wartet der spaeteste Tag nicht, auch wenn bis
+--   dahin schon die zweite Runde laeuft.
 --   fn_bank_todo_next_ask(p_ids, p_who, p_on) = der naechste Tag nach p_on, an dem fn_bank_todo_morning zu dieser Gruppe etwas schickt, NULL = keiner.
 --   Tests: tests/db/finance/test_fn_bank_todo_nudge.sql
 -- ============================================================
@@ -52,7 +53,7 @@ DECLARE
     v_wait boolean := EXISTS (SELECT 1 FROM unnest(p_ids) i WHERE finance.fn_bank_todo_told_on(i, p_who) > p_on - v_gap);
 BEGIN
     RETURN QUERY
-    SELECT x.i, x.r, x.r > 0 AND v_wait AND NOT COALESCE(p_on >= x.d[3] AND (x.r = 1 OR x.d[1] = x.d[2]), false) AS h
+    SELECT x.i, x.r, x.r > 0 AND v_wait AND NOT COALESCE(p_on >= x.d[3] AND finance.fn_bank_todo_told_on(x.i, p_who, 1) IS NULL, false) AS h
       FROM (SELECT i, finance.fn_bank_todo_round(i, p_on) AS r, finance.fn_bank_todo_ask_days(i) AS d FROM unnest(p_ids) i) x
      WHERE x.r IS NOT NULL AND finance.fn_bank_todo_told_on(x.i, p_who, x.r) IS NULL
      ORDER BY h, x.r, x.i;

@@ -61,7 +61,8 @@ BEGIN
 
     v_next := (v_pl - ARRAY['view', 'not_source']) || jsonb_build_object('item', i);
     IF v_key = 'calc' THEN
-        v_next := v_next || '{"view": "calc"}'::jsonb;
+        -- die Rechnung zeigt nicht, was auf der Quelle fehlt: das Ja vergleicht weiter mit dem, was zuletzt zu sehen war
+        v_next := v_next || jsonb_build_object('view', 'calc', 'item', i || jsonb_build_object('source_short', v_pl->'item'->'source_short'));
     ELSIF v_key = 'other' AND n.direction = 'new' THEN
         v_next := v_next || jsonb_build_object('view', 'accounts', 'not_source', i->'source_account_id');
     ELSIF v_key LIKE 'src\_%' AND n.direction = 'new' AND EXISTS (SELECT 1 FROM jsonb_array_elements(i->'sources') s WHERE 'src_' || (s->>'account_id') = v_key) THEN

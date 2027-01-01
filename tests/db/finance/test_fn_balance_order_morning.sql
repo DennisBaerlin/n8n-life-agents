@@ -94,13 +94,24 @@ CREATE FUNCTION pg_temp.back() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE E
 DELETE FROM core.advisors WHERE domain = 'finance';
 INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, package, hints_fn)
 VALUES ('finance', 'financial_planning', 'finance.fn_advisor_review', 'agent.finance_advisor', 'finance', 'finance.fn_advisor_hints');
+-- Monatstag erst nach dieser Rechnung: kaeme der Auftrag vorher an (Monatsende), reichte das Geld bis zum naechsten Eingang
+CREATE FUNCTION pg_temp.late() RETURNS int LANGUAGE sql AS $$ SELECT LEAST(28, extract(day FROM CURRENT_DATE + 10)::int) $$;
 -- in zwei Tagen gehen einmal 3.000 ab: das Konto wird knapp; alle anderen haben genug
 CREATE FUNCTION pg_temp.bill(p_acc int) RETURNS void LANGUAGE sql AS $$
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category) SELECT a.id, 20000, CURRENT_DATE - 50, 'other' FROM finance.accounts a WHERE a.status = 'active' AND a.id <> p_acc;
   SELECT finance.fn_add_recurring_payment(p_acc, -3000, 'Rechnung', 1::smallint, 'month', NULL::smallint, CURRENT_DATE + 2, CURRENT_DATE + 2, CURRENT_DATE + 3, NULL, NULL) $$;
 
+-- meldet der Plan-Waechter den Punkt jetzt? Danach gesendet
+CREATE FUNCTION pg_temp.funding(p_key text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE a jsonb := (SELECT e FROM jsonb_array_elements(core.fn_advisor_review_evaluate('finance')->'alerts') e WHERE e->>'metric_key' = p_key);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_funding_alerts()) e WHERE e->>'metric_key' = p_key) THEN RETURN 'kein Punkt'; END IF;
+  PERFORM core.fn_morning_done(jsonb_build_object('sent', true, 'latches', a->'_latched')) WHERE a IS NOT NULL;
+  RETURN CASE WHEN a IS NULL THEN 'still' ELSE 'gemeldet' END;
+END $$;
+
 DO $$
-DECLARE h int; g int; x int; o int; c record; r jsonb; s int; v_root int;
+DECLARE h int; g int; x int; o int; c record; r jsonb; s int; v_root int; v_key text;
 BEGIN
   -- (1) Schalter aus: nichts; an: eine Frage, nur beim Owner; am selben und naechsten Tag nicht noch einmal
   BEGIN
@@ -120,18 +131,22 @@ BEGIN
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 
-  -- (2) ohne Antwort: zweite Frage nach 7 Tagen mit der ersten Karte, keine dritte; die Frage davor bleibt dieselbe
+  -- (2) ohne Antwort: zweite Frage nach 7 Tagen mit der ersten Karte, keine dritte. Die alte Nachricht zeigt noch das gewaehlte Konto: ihr Ja gilt nicht mehr,
+  --     sonst ginge das Geld vom vorgeschlagenen ab
   BEGIN
     h := pg_temp.haus(); g := pg_temp.giro(2500); x := pg_temp.giro(2800, 'Gehaltskonto');
     PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto new 1550 #1', '2 erste');
     PERFORM pg_temp.tap('other'); PERFORM pg_temp.tap('src_' || g); PERFORM pg_temp.tap('calc');
     PERFORM pg_temp.eq((SELECT format('%s %s', n.source_account_id = g, (SELECT q.payload->>'view' FROM pg_temp.q() q)) FROM finance.balance_order_notices n), 't calc', '2 gewaehlt');
+    s := (pg_temp.q()).id; UPDATE agent.chat_prompts SET message_id = id WHERE id = s;
     PERFORM pg_temp.later(6);
     PERFORM pg_temp.eq(pg_temp.morning(), NULL, '2 nach 6 Tagen');
     PERFORM pg_temp.later(2);
     PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto new 1550 #2', '2 zweite');
     PERFORM pg_temp.eq((SELECT format('%s %s %s', n.source_account_id = x, (SELECT q.payload ? 'view' FROM pg_temp.q() q), (SELECT count(*) FROM agent.chat_prompts WHERE kind = 'balance_order' AND status IN ('open', 'queued')))
                           FROM finance.balance_order_notices n), 't f 1', '2 erste Karte');
+    PERFORM pg_temp.eq(core.fn_answer_chat_prompt(jsonb_build_object('data', format('q:%s:yes', s), 'chat_id', '7711', 'chat_type', 'private'))->>'reason', 'outdated', '2 Ja auf der alten Karte');
+    PERFORM pg_temp.eq((SELECT count(*)::text FROM finance.recurring_payments WHERE target_account_id = h), '0', '2 nichts geschrieben');
     PERFORM pg_temp.later(30);
     PERFORM pg_temp.eq(pg_temp.morning(), NULL, '2 keine dritte');
     PERFORM pg_temp.back();
@@ -228,7 +243,7 @@ BEGIN
   -- (8) „Geld wird knapp“ kann noch hinausgehen: nur sie. Schalter aus oder „spaeter“ gesagt: die Frage kommt
   FOR c IN SELECT * FROM (VALUES ('an', NULL), ('aus', 'Haushaltskonto up 1550 #1'), ('spaeter', 'Haushaltskonto up 1550 #1')) v(what, want) LOOP
     BEGIN
-      h := pg_temp.haus(); o := pg_temp.ord(pg_temp.giro(), h, 1400); PERFORM pg_temp.bill(h);
+      h := pg_temp.haus(); o := pg_temp.ord(pg_temp.giro(), h, 1400, pg_temp.late()); PERFORM pg_temp.bill(h);
       PERFORM pg_temp.sw('remind_account_short', c.what <> 'aus');
       IF c.what = 'spaeter' THEN
         PERFORM core.fn_should_notify('advisor_hint', 'finance:' || (e->>'key'), interval '30 days') FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) e;
@@ -247,7 +262,7 @@ BEGIN
   -- (9) umgekehrt: nach der Frage kommt die Warnung erst morgen; ging die Frage nicht hinaus, sofort
   FOR c IN SELECT * FROM (VALUES (true), (false)) v(sent) LOOP
     BEGIN
-      h := pg_temp.haus(); o := pg_temp.ord(pg_temp.giro(), h, 1400);
+      h := pg_temp.haus(); o := pg_temp.ord(pg_temp.giro(), h, 1400, pg_temp.late());
       PERFORM pg_temp.eq(pg_temp.morning('__bo_o__', c.sent), 'Haushaltskonto up 1550 #1', '9 Frage');
       PERFORM pg_temp.bill(h); PERFORM pg_temp.sw('remind_account_short', true);
       DELETE FROM agent.chat_prompts WHERE NOT c.sent;
@@ -274,6 +289,10 @@ BEGIN
     UPDATE agent.chat_prompts SET message_id = NULL WHERE kind = 'balance_order';
     PERFORM pg_temp.morning();
     PERFORM pg_temp.eq((pg_temp.q()).payload->'item'->>'source_short', '50.00', '10 nie gesendet');
+    -- „So gerechnet“ zeigt den Fehlbetrag nicht, darum bleibt dort der zuletzt gezeigte stehen
+    UPDATE agent.chat_prompts SET payload = jsonb_set(payload, '{item,source_short}', 'null') || '{"view": "calc"}' WHERE kind = 'balance_order';
+    PERFORM pg_temp.morning();
+    PERFORM pg_temp.eq((pg_temp.q()).payload->'item'->>'source_short', NULL, '10 Rechnung');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 
@@ -292,6 +311,27 @@ BEGIN
       PERFORM pg_temp.back();
     EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   END LOOP;
-  RAISE NOTICE 'PASS fn_balance_order_morning [Schalter, Nachfrage, Senden, Betrag, Nein/Ja, Empfaenger, Warten, knapp in beide Richtungen, frische Karte, Offen-Liste]';
+  -- (12) Spar-Deckung desselben Kontos (1.200 da, am 1. gehen je 1.465,98 - 1.000 ab, leer am dritten Monatsersten): am Tag der Frage still, am Tag danach gemeldet;
+  --      war sie schon gemeldet, kommt sie nicht noch einmal
+  FOR c IN SELECT * FROM (VALUES (false), (true)) v(before) LOOP
+    BEGIN
+      h := pg_temp.acc('Haushaltskonto', 'Musterbank'); PERFORM pg_temp.pay(h, 'Miete', -1365.98); s := pg_temp.pay(h, 'Sparplan', -100); g := pg_temp.giro(); o := pg_temp.ord(g, h, 1000);
+      INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('Beispieldepot', 'stocks_depot', 'EUR', 'active', h) RETURNING id INTO x;
+      INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id) VALUES ('Sparplan', x, 'BSP', 'Welt ETF', s);
+      INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (h, 1200, CURRENT_DATE - 50, 'other');
+      UPDATE finance.accounts SET everyday_monthly = 0 WHERE id = h;  -- unbekannter Alltag meldet nicht
+      DELETE FROM core.notification_state WHERE source LIKE 'advisor%';
+      v_key := 'savings_funding:' || h;
+      IF c.before THEN
+        PERFORM pg_temp.eq(pg_temp.funding(v_key), 'gemeldet', '12 vor der Frage');
+      END IF;
+      PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto up 1550 #1', '12 Frage');
+      PERFORM pg_temp.eq(pg_temp.funding(v_key), 'still', format('12 am selben Tag, vorher %s', c.before));
+      PERFORM pg_temp.tap('no'); PERFORM pg_temp.later(1);
+      PERFORM pg_temp.eq(pg_temp.funding(v_key), CASE WHEN c.before THEN 'still' ELSE 'gemeldet' END, format('12 am Tag danach, vorher %s', c.before));
+      PERFORM pg_temp.back();
+    EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  END LOOP;
+  RAISE NOTICE 'PASS fn_balance_order_morning [Schalter, Nachfrage, Senden, Betrag, Nein/Ja, Empfaenger, Warten, knapp in beide Richtungen, frische Karte, Offen-Liste, Spar-Deckung]';
 END $$;
 ROLLBACK;

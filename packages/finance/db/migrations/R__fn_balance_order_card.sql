@@ -51,7 +51,8 @@ DECLARE
     v_left   numeric := (p_payload->'item'->>'buffer_now')::numeric;
     v_buffer jsonb   := core.fn_ui_money(core.fn_config_require('finance', 'finance', 'balance_order_buffer')::numeric, v_cur);
     v_start  jsonb   := core.fn_ui_day((p_payload->'item'->>'on_date')::date);
-    v_when   jsonb   := CASE WHEN (p_payload->'item'->>'day')::int > 0 THEN core.fn_ui_tpl('finance.balance_order.when_day', jsonb_build_object('n', p_payload->'item'->>'day'))
+    v_when   jsonb   := CASE WHEN (p_payload->'item'->>'day')::int > 0 AND core.fn_ui_month_day((p_payload->'item'->>'day')::int) <> core.fn_ui_month_day(-1)
+                             THEN core.fn_ui_tpl('finance.balance_order.when_day', jsonb_build_object('n', p_payload->'item'->>'day'))
                              ELSE core.fn_ui_month_day((p_payload->'item'->>'day')::int) END;
     v_need   jsonb;
     v_have   numeric;
@@ -79,9 +80,10 @@ BEGIN
                    FROM jsonb_array_elements((v_need->'incomes') || (v_need->'orders')) WITH ORDINALITY x(e, o) WHERE e->'head_id' IS DISTINCT FROM i->'order_head_id');
         v_have := (SELECT COALESCE(sum((e->>'monthly')::numeric), 0) FROM jsonb_array_elements(v_in) e);
         v_title := 'finance.balance_order.title_calc';
-        v_reason := CASE WHEN v_have > 0 THEN 'finance.balance_order.calc_rest' ELSE 'finance.balance_order.calc_all' END;
+        v_reason := CASE WHEN v_have >= (v_need->>'outflow')::numeric THEN 'finance.balance_order.calc_covered'
+                         WHEN v_have > 0 THEN 'finance.balance_order.calc_rest' ELSE 'finance.balance_order.calc_all' END;
         v_ask := CASE WHEN v_new THEN 'finance.balance_order.calc_ask_setup' ELSE 'finance.balance_order.calc_ask_change' END;
-        v_vals := v_vals || jsonb_build_object('have', core.fn_ui_money(v_have, v_cur),
+        v_vals := v_vals || jsonb_build_object('have', core.fn_ui_money(v_have, v_cur), 'left', core.fn_ui_money(v_have - (v_need->>'outflow')::numeric, v_cur),
             'step', core.fn_ui_money(core.fn_config_require('finance', 'finance', 'balance_order_step')::numeric, v_cur) || '{"trim": true}'::jsonb);
     ELSE
         v_title := CASE i->>'direction' WHEN 'new' THEN 'finance.balance_order.title_missing' WHEN 'down' THEN 'finance.balance_order.title_high'

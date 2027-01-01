@@ -107,6 +107,10 @@ BEGIN
     ('Zahlungen 1.450,01', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.flat({H},1450.01)', 'up 1400.00 > 1550 ab 2027-02-01 | G | - | -50.01 | -'),
     ('1.500 knapp', 'SELECT pg_temp.ord({G},{H},1500)', 'up 1500.00 > 1550 ab 2027-02-01 | G | - | 34.02 | -'),
     ('genau ohne Puffer', 'SELECT pg_temp.ord({G},{H},1465.98)', 'up 1465.98 > 1550 ab 2027-02-01 | G | - | 0.00 | -'),
+    -- der Bedarf von 1.515,98 ist gedeckt: nicht auf das naechste volle 50 draengen
+    ('1.515,97 knapp', 'SELECT pg_temp.ord({G},{H},1515.97)', 'up 1515.97 > 1550 ab 2027-02-01 | G | - | 49.99 | -'),
+    ('1.515,98 deckt den Bedarf', 'SELECT pg_temp.ord({G},{H},1515.98)', NULL),
+    ('1.520 deckt den Bedarf', 'SELECT pg_temp.ord({G},{H},1520)', NULL),
     ('1.550 passt', 'SELECT pg_temp.ord({G},{H},1550)', NULL),
     ('fester Alltag 200', 'SELECT pg_temp.ord({G},{H},1400); UPDATE finance.accounts SET everyday_monthly = 200 WHERE id = {H}', 'up 1400.00 > 1750 ab 2027-02-01 | G | - | -265.98 | -'),
     ('geschaetzter Alltag 300', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.est({H},300,''2026-12-31'')', 'up 1400.00 > 1550 ab 2027-02-01 | G | - | -65.98 | -'),

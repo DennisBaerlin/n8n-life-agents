@@ -10,7 +10,8 @@
 --   latch_keys = [runs_out_on]: dieselbe Lage meldet sich einmal, jede neue Lage (anderes Datum) wieder.
 --   own_message: bald leer meldet finance.fn_account_short_due mit eigenem Schalter; told_keys: hat sie gewarnt, schweigt der
 --   Waechter, bis ihr Merker auslaeuft (finance.account_short_quiet_days nach dem letzten dringenden Tag).
---   Ebenso, wenn heute schon die Frage zum Dauerauftrag dieses Kontos kam (finance.fn_balance_order_told): Sie behebt dieselbe Luecke.
+--   own_message auch, wenn heute schon die Frage zum Dauerauftrag dieses Kontos kam (finance.fn_balance_order_told): Sie behebt dieselbe Luecke. Nicht
+--   told_keys, das hielte die Warnung nach einem Nein fuer immer zurueck.
 --   picture_values {account_id, account_label, currency, min, min_date, runs_out_on} fuer das Bild
 --   (fn_advisor_alert_prompt -> fn_account_short_picture('savings_funding', ...)); min = tiefster freier Stand.
 --   Eingabe: keine. Rueckgabe: jsonb-Array der Punkte (metric_key, kind, label, value, latch_keys, own_message, told_keys, picture_values, msg).
@@ -28,7 +29,6 @@ DECLARE
     v_src    text;
     v_first  jsonb;
     v_id     int;
-    v_told   text;
 BEGIN
     FOR v_id IN SELECT DISTINCT fa.account_id FROM finance.fn_funding_accounts() fa ORDER BY 1 LOOP
         v_f := finance.fn_account_funding(v_id);
@@ -37,7 +37,6 @@ BEGIN
         v_date := (v_f->>'runs_out_on')::date;
         v_ends := (v_f->>'inflow_ends')::date;
         v_label := finance.fn_account_label_of(v_id, NULL);
-        v_told := finance.fn_balance_order_told(v_id);
         -- Name des endenden Eingangs: dieselbe Regel wie fn_account_funding (massgebliches Glied aus fn_account_flows,
         -- Uebertrag auf dieses Konto ohne Besitzer-Entitaet, letzter Termin = inflow_ends); ohne Treffer kein Ursachen-Satz
         v_src := NULL;
@@ -66,11 +65,10 @@ BEGIN
             'kind',       'savings_funding',
             'label',      'savings_funding',
             -- dieselbe Grenze wie in fn_advisor_hints: ab dann meldet die eigene Warnung
-            'own_message', finance.fn_warning_due_soon(LEAST(v_date, (v_f->>'min_date')::date)),
+            'own_message', finance.fn_warning_due_soon(LEAST(v_date, (v_f->>'min_date')::date)) OR finance.fn_balance_order_told(v_id) IS NOT NULL,
             'value',      v_gap,
             'latch_keys', jsonb_build_array(v_date::text),
-            'told_keys',  jsonb_build_array(jsonb_build_object('source', 'finance:account_short', 'key', 'savings_funding:' || v_id))
-                            || CASE WHEN v_told IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('source', 'finance:balance_order', 'key', v_told)) END,
+            'told_keys',  jsonb_build_array(jsonb_build_object('source', 'finance:account_short', 'key', 'savings_funding:' || v_id)),
             'picture_values', jsonb_build_object('account_id', v_id, 'account_label', v_label, 'currency', v_f->>'currency',
                 'min', COALESCE((v_f->>'min_free')::numeric, (v_f->>'min_projected')::numeric),
                 'min_date', COALESCE((v_f->>'min_free_date')::date, (v_f->>'min_date')::date), 'runs_out_on', v_date),

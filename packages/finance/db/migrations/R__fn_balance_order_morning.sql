@@ -2,7 +2,7 @@
 -- fn_balance_order_morning (WRITE, VOLATILE) -- Fragen zum Dauerauftrag zum Ausgleich, die heute in die Morgen-Nachricht einer Person gehoeren
 --   Ablauf wie finance.fn_debit_day_morning mit den Bausteinen fn_notice_*. Dazu hier:
 --     * Je Konto eine offene Zeile (finance.balance_order_notices): andere Richtung oder anderer Betrag -> die alte und ihre Fragen weg, neue Zeile. Dieselbe noch
---       einmal -> gezaehlt, mit der ersten Karte und der vorgeschlagenen Quelle.
+--       einmal -> gezaehlt, als neue Frage mit der ersten Karte und der vorgeschlagenen Quelle; die alte gilt nicht mehr, auf ihr kann ein anderes Konto stehen.
 --     * Nicht heute, wenn finance.fn_balance_order_wait es sagt oder „Geld wird knapp“ zum Konto noch hinausgehen kann (finance.fn_account_short_pending, teuer und
 --       darum nur bei einem Kandidaten gerechnet). told_on haelt die Warnung danach bis morgen zurueck.
 --     * Offene Karten bekommen jeden Morgen die heutigen Daten (Gilt ab). Fehlt auf der Quelle inzwischen etwas anderes als gezeigt, bleibt eine schon
@@ -77,24 +77,18 @@ BEGIN
             INSERT INTO finance.balance_order_notices (account_id, direction, new_amount, source_account_id, person_id)
             VALUES ((it->>'account_id')::int, it->>'direction', (it->>'new_amount')::numeric, (it->>'source_account_id')::int, v_pid) RETURNING id INTO v_id;
         END IF;
-        -- die Frage zur alten Zeile, und die zur selben, wenn jetzt eine andere Person gefragt wird
         UPDATE agent.chat_prompts c SET status = 'superseded', decided_at = clock_timestamp()
-         WHERE c.kind = 'balance_order' AND c.status IN ('open', 'queued') AND c.payload->>'subject' = v_old.id::text AND (v_id <> v_old.id OR c.chat_id <> v_chat);
+         WHERE c.kind = 'balance_order' AND c.status IN ('open', 'queued') AND c.payload->>'subject' = v_old.id::text;
         v_pl := jsonb_build_object('item', finance.fn_balance_order_item(v_id));
-        IF finance.fn_notice_prompt(v_chat, 'balance_order', v_id) IS NULL THEN
-            PERFORM finance.fn_notice_ask(v_chat, 'balance_order', v_id, v_pl->'item', finance.fn_balance_order_card(v_pl, v_foot), format('balance order question: account %s', it->>'account_id'));
-        ELSE
-            v_msg := finance.fn_balance_order_card(v_pl, v_foot);
-            UPDATE agent.chat_prompts c SET card = v_msg->'card', options = v_msg->'options', payload = (c.payload - ARRAY['view', 'not_source']) || v_pl
-             WHERE c.id = finance.fn_notice_prompt(v_chat, 'balance_order', v_id);
-        END IF;
+        PERFORM finance.fn_notice_ask(v_chat, 'balance_order', v_id, v_pl->'item', finance.fn_balance_order_card(v_pl, v_foot), format('balance order question: account %s', it->>'account_id'));
     END LOOP;
 
     FOR r IN SELECT n.id, n.account_id, n.ask_count, c.id AS prompt_id, c.payload, c.message_id, finance.fn_balance_order_item(n.id) AS item
                FROM finance.balance_order_notices n JOIN agent.chat_prompts c ON c.id = finance.fn_notice_prompt(v_chat, 'balance_order', n.id)
               WHERE n.person_id = v_pid AND n.status = 'asked' ORDER BY n.asked_at, n.id LOOP
         CONTINUE WHEN r.item IS NULL;
-        IF r.message_id IS NULL OR (r.item->>'source_short')::numeric IS NOT DISTINCT FROM (r.payload->'item'->>'source_short')::numeric THEN
+        -- „So gerechnet“ zeigt nicht, was auf der Quelle fehlt: auch ungesendet bleibt dort der zuletzt gezeigte Betrag stehen
+        IF (r.message_id IS NULL AND r.payload->>'view' IS DISTINCT FROM 'calc') OR (r.item->>'source_short')::numeric IS NOT DISTINCT FROM (r.payload->'item'->>'source_short')::numeric THEN
             v_pl := r.payload || jsonb_build_object('item', r.item);
             v_msg := finance.fn_balance_order_card(v_pl, v_foot);
             UPDATE agent.chat_prompts c SET card = v_msg->'card', options = v_msg->'options', payload = v_pl WHERE c.id = r.prompt_id;

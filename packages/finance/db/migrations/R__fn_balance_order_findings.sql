@@ -5,7 +5,7 @@
 --   am Stichtag, nichts davon haengt an current_date.
 --   Neuer Betrag = Bedarf - uebrige Auftraege, auf volle finance.balance_order_step aufgerundet. Jede Lage vergleicht ihn mit dem Auftrag, nicht das Soll des
 --   Kontos mit allen Eingaengen: so ist Vorher nie gleich Nachher.
---     up    er liegt ueber dem am Stichtag geplanten Betrag.
+--     up    der am Stichtag geplante Betrag deckt den Bedarf nicht. Fehlt ihm nur das Aufrunden, ist genug Puffer da.
 --     down  er liegt mindestens einen Schritt darunter, und alle Eingaenge danach decken auch den geschaetzten Alltag. Nie bei unbekanntem Alltag, am Kinderkonto
 --           oder wenn der juengste Auszug (period_end) aelter ist als finance.statement_stale_days. Nicht last_reconciled_at wie fn_account_low_state: ein
 --           Kontostand aus dem Chat macht die Schaetzung nicht frischer.
@@ -135,7 +135,7 @@ BEGIN
 
         SELECT s.id, s.period_start, s.period_end, s.unmatched_in INTO v_stmt
           FROM finance.bank_statements s WHERE s.account_id = v_a.id ORDER BY s.period_end DESC, s.id DESC LIMIT 1;
-        v_dir := CASE WHEN v_ord.head_id IS NULL THEN 'new' WHEN v_new > v_ord.amount THEN 'up' WHEN v_ord.amount - v_new >= v_step THEN 'down' END;
+        v_dir := CASE WHEN v_ord.head_id IS NULL THEN 'new' WHEN v_need > v_ord.amount THEN 'up' WHEN v_ord.amount - v_new >= v_step THEN 'down' END;
         v_cause := NULL; v_source := v_ord.source_account_id; v_src := NULL; v_sources := '[]'::jsonb;
 
         IF v_dir IS NULL THEN

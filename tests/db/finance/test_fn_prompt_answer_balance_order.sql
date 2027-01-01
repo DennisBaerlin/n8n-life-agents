@@ -319,7 +319,9 @@ BEGIN
     EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   END LOOP;
 
-  -- (8) zwei Konten, eine Quelle: 2.800 - 600 - 400 - 1.550 - 400 = -150. Beim zweiten Ja kommt erst die Karte mit dem Betrag, dann gilt es
+  -- (8) zwei Konten, eine Quelle: 2.800 - 600 - 400 - 1.550 - 400 = -150. Beim zweiten Ja kommt erst die Karte mit dem Betrag, dann gilt es; ebenso nach dem
+  --     Umweg ueber „So gerechnet“, das den Betrag nicht zeigt
+  FOR c IN SELECT * FROM (VALUES (false), (true)) v(calc) LOOP
   BEGIN
     h := pg_temp.haus(); g := pg_temp.giro(); k := pg_temp.acc('Kinderkasse', 'Musterbank'); PERFORM pg_temp.pay(k, 'Kita', -350);
     INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in, created_at)
@@ -327,12 +329,14 @@ BEGIN
     PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto new 1550 #1, Kinderkasse new 400 #1', '8 beide');
     PERFORM pg_temp.eq(pg_temp.tap('yes')->>'then', 'none', '8 erstes Ja (Kinderkasse)');
     PERFORM pg_temp.eq(pg_temp.plan(k), '400 ab ' || f, '8 Kinderkasse');
+    IF c.calc THEN PERFORM pg_temp.eq(pg_temp.tap('calc')->>'then', 'next', '8 Rechnung'); END IF;
     r := pg_temp.tap('yes');
     PERFORM pg_temp.eq(format('%s %s %s', r->>'then', pg_temp.plan(h), (pg_temp.q()).payload->'item'->>'source_short'), 'next  150.00', '8 erst die Karte');
     PERFORM pg_temp.eq(replace(core.fn_render_prompt((pg_temp.q()).id)->'picture'->'data'->>'warn', chr(160), ' '), 'Vom Girokonto gehen dann jeden Monat 150,00 € mehr ab, als regelmäßig ankommen.', '8 gelber Streifen');
     PERFORM pg_temp.eq(pg_temp.tap('yes')->>'then' || ' ' || pg_temp.plan(h), 'none 1550 ab ' || f, '8 zweites Ja');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  END LOOP;
 
   -- (9) Kontowahl: keine Quelle reicht; waehlen, anderes Konto, waehlen, Ja: genau ein Auftrag vom zuletzt gewaehlten, eine Merkzeile, „Nein, keinen“ bleibt
   BEGIN

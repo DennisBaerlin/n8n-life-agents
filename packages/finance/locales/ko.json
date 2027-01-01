@@ -1966,6 +1966,7 @@
   "finance.balance_order.ask_account": "어느 계좌에서 돈을 보낼까요?",
   "finance.balance_order.calc_all": "여기에 여유 금액 {buffer}을(를) 더해 {step} 단위로 올리면 {amount}예요.",
   "finance.balance_order.calc_rest": "이 중 {have}은(는) 이미 들어오고, 나머지와 여유 금액 {buffer}에는 올림해서 {amount}이면 충분해요.",
+  "finance.balance_order.calc_covered": "이미 {have}이(가) 들어와서 여유 금액이 {left} 남아요. 계획한 {buffer}에는 올림해서 {amount}이면 충분해요.",
   "finance.balance_order.calc_ask_change": "{where} 자동이체를 직접 변경하시겠어요?",
   "finance.balance_order.calc_ask_setup": "{where} 자동이체를 직접 등록하시겠어요?",
   "finance.balance_order.total": "월 합계",

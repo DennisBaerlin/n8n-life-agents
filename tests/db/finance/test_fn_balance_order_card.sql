@@ -59,6 +59,7 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.ask_account', 'de', 'Von welchem Konto soll das Geld kommen?', 'finance'),
   ('finance.balance_order.calc_all', 'de', 'Dazu kommen {buffer} Puffer, aufgerundet auf volle {step} sind das {amount}.', 'finance'),
   ('finance.balance_order.calc_rest', 'de', 'Davon kommen {have} schon an, für den Rest und {buffer} Puffer reichen aufgerundet {amount}.', 'finance'),
+  ('finance.balance_order.calc_covered', 'de', 'Es kommen schon {have} an, also bleiben {left} Puffer: Für die geplanten {buffer} reichen aufgerundet {amount}.', 'finance'),
   ('finance.balance_order.calc_ask_change', 'de', 'Änderst du den Dauerauftrag selbst {where}?', 'finance'),
   ('finance.balance_order.calc_ask_setup', 'de', 'Richtest du den Dauerauftrag selbst {where} ein?', 'finance'),
   ('finance.balance_order.total', 'de', 'insgesamt im Monat', 'finance'),
@@ -222,6 +223,16 @@ BEGIN
     PERFORM pg_temp.eq(r->'picture'->>'caption', 'Der Dauerauftrag zum Ausgleich ist zu hoch: Vom Haushaltskonto gehen jeden Monat 1.465,98 € ab, es kommen 1.700,00 € an. Änderst du ihn selbst bei Lindenbank?', '3 Satz');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  -- ohne festen Monatstag zaehlt der Anker: der 31. ist der Monatsletzte, der 15. bleibt der 15.
+  FOR c IN SELECT * FROM (VALUES ('2020-01-31', 'am Monatsende'), ('2020-01-15', 'am 15. jedes Monats')) v(anchor, want) LOOP
+    BEGIN
+      h := pg_temp.haus(); o := pg_temp.ord(pg_temp.giro(), h, 1400);
+      UPDATE finance.recurring_payments SET schedule_day_of_month = NULL, first_payment_date = c.anchor::date WHERE id = o;
+      r := pg_temp.render(jsonb_build_object('item', pg_temp.item(h)));
+      PERFORM pg_temp.eq(split_part(pg_temp.lines(r), E'\n', 6), 'row: Wann: ' || c.want, '3 Anker ' || c.anchor);
+      PERFORM pg_temp.back();
+    EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  END LOOP;
   BEGIN
     h := pg_temp.haus(); o := pg_temp.ord(pg_temp.giro(3500), h, 1700);
     UPDATE finance.accounts SET everyday_monthly = 0 WHERE id = h;
@@ -263,10 +274,12 @@ BEGIN
   -- (5) fehlt, nur der Puffer (1.480 - 1.465,98 = 14,02), Quelle ohne Bank, Name ohne „konto“
   BEGIN
     h := pg_temp.haus('Reisekasse'); PERFORM pg_temp.pay(h, 'Nebenjob', 1480, 27); g := pg_temp.giro(2800, 'Girokonto', NULL);
-    r := pg_temp.render(jsonb_build_object('item', pg_temp.item(h)));
+    i := pg_temp.item(h); r := pg_temp.render(jsonb_build_object('item', i));
     PERFORM pg_temp.eq(pg_temp.pic(r), 'Dauerauftrag fehlt | von Girokonto, auf Reisekasse / Musterbank |  | Betrag 50,00 €; Gilt ab ' || d || '; Wann am 1. jedes Monats | blau: Dauerauftrag bei der Bank selbst einrichten', '5 Bild');
     PERFORM pg_temp.eq(r->'picture'->>'caption', 'Zum Ausgleich fehlt ein Dauerauftrag: Auf dem Konto Reisekasse bleiben jeden Monat nur 14,02 € Puffer, geplant sind 50,00 €. Richtest du ihn selbst bei der Bank ein?', '5 Satz');
     PERFORM pg_temp.eq(split_part(pg_temp.lines(r), E'\n', 2), 'row: Von: Girokonto', '5 Text ohne Bank');
+    PERFORM pg_temp.eq(pg_temp.render(jsonb_build_object('item', i, 'view', 'calc'))->'picture'->>'caption',
+      'Es kommen schon 1.480,00 € an, also bleiben 14,02 € Puffer: Für die geplanten 50,00 € reichen aufgerundet 50,00 €. Richtest du den Dauerauftrag selbst bei der Bank ein?', '5 Rechnung, schon gedeckt');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   BEGIN

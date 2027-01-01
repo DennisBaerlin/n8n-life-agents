@@ -1966,6 +1966,7 @@
   "finance.balance_order.ask_account": "Which account should the money come from?",
   "finance.balance_order.calc_all": "Add a cushion of {buffer}; rounded up to a full {step}, that makes {amount}.",
   "finance.balance_order.calc_rest": "Of this, {have} already comes in; for the rest and a cushion of {buffer}, {amount} (rounded up) is enough.",
+  "finance.balance_order.calc_covered": "{have} already comes in, which leaves a cushion of {left}: for the planned {buffer}, {amount} (rounded up) is enough.",
   "finance.balance_order.calc_ask_change": "Will you change the standing order yourself {where}?",
   "finance.balance_order.calc_ask_setup": "Will you set up the standing order yourself {where}?",
   "finance.balance_order.total": "in total per month",

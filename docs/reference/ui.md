@@ -82,6 +82,7 @@ Vom Owner freigegeben, für jede Karte im Chat; die Übersicht-App folgt ihnen s
 8. **Knöpfe:** zwei Antworten, die sagen, was passiert („Ja, merken“), darunter höchstens eine Reihe weitere, darin „Als Text zeigen“. „Solche Erinnerungen abschalten“ steht nur an der Text-Fassung. Nach einer Erklärung („So gerechnet“) bleiben die Antworten da.
 9. **Schreibweise:** Beträge mit Cent, Tage als „1. Februar“, das Jahr nur, wenn es nicht das laufende ist. Der Stand hat immer das volle Datum.
 10. **Kinder und Balken:** Geld der Kinder hat einen eigenen Abschnitt und zählt nicht zur Summe. Ein Balken zeigt nur, wie viel geschafft ist.
+11. **Ein Wort für erledigte Termine:** Ist eine geplante Zahlung erledigt, heißt sie überall „abgehakt“ („Wird abgehakt“, „habe ich abgehakt“), nie „gilt als bezahlt“ oder „erledigt“.
 
 ## Bild-Karten
 

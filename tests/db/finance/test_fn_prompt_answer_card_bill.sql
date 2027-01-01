@@ -300,8 +300,12 @@ BEGIN
   -- der Preis aenderte sich rueckwirkend, waehrend die Einzelfrage offen war: Der Termin gehoert jetzt der Folge-Zahlung, die alte Frage bucht ihn nicht.
   -- Februar: 15,99 + 10,99 je Monat = 53,96, Rest 46,04
   DELETE FROM agent.chat_prompts;
-  a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, 20.00, twoy); PERFORM pg_temp.queue(a), pg_temp.tap('each');
-  PERFORM finance.fn_split_recurring_payment(r[1], pg_temp.day(1, 1), -15.99, NULL, NULL, NULL, NULL, NULL, NULL);
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a);
+  r := ARRAY[finance.fn_add_recurring_payment(a, -14.99, 'Beispiel-Streaming', 1::smallint, 'month', 5::smallint, pg_temp.day(1, 5), pg_temp.day(1, 1), NULL, NULL, NULL), pg_temp.rp(a, 'Musik-Abo', -10.99, pg_temp.day(1, 5))];
+  PERFORM pg_temp.mark(r[1]), pg_temp.mark(r[2]);
+  PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, 20), 20)));
+  PERFORM pg_temp.queue(a), pg_temp.tap('each');
+  PERFORM pg_temp.soll('3 Preis SETUP', ((finance.fn_split_recurring_payment(r[1], pg_temp.day(1, 3), -15.99, NULL, NULL, NULL, NULL, NULL, NULL)->>'recurring_payment_id')::int > r[2])::text, 'true');
   PERFORM pg_temp.soll('3 Preis geaendert', pg_temp.tap('low_yes') || '|' || COALESCE(pg_temp.state(r[1]), '') || '|' || split_part(pg_temp.sums(a), ' ', 2), 'nein: core.toast.prompt_outdated||-20.00');
   PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.feb(), 980, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 20), 100)));
   PERFORM pg_temp.soll('3 Preis geaendert Februar', pg_temp.bills(a), 'yes 20.02. 100.00 -> 46.04 4/0');

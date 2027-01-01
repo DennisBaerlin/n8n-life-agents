@@ -1753,7 +1753,7 @@
   "finance.open.price_up_banner": "{name} kostet jetzt {new} statt {old} {per}. Betrag ändern?",
   "finance.open.btn_price_up": "Preis prüfen",
   "finance.open.btn_price_up_done": "Die Frage zum Preis kommt gleich.",
-  "finance.open.debit_day": "Die Abbuchung kommt jetzt {after} statt {before}. Neuen Tag merken?",
+  "finance.open.debit_day": "Wird jetzt {after} statt {before} abgebucht. Neuen Tag merken?",
   "finance.open.debit_day_banner": "„{name}“ wird jetzt {after} statt {before} abgebucht. Neuen Tag merken?",
   "finance.open.btn_debit_day": "Abbuchungstag prüfen",
   "finance.open.btn_debit_day_done": "Die Frage zum Abbuchungstag kommt gleich.",

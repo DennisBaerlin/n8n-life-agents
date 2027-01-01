@@ -4,7 +4,8 @@
 --     take -> neuer Tag ab fn_debit_day_effective ueber fn_change_owned_recurring (jeder Monat behaelt genau einen Termin), debit_day_notices taken.
 --             Steht der Tag schon so im Plan: kein Write, nur die Zeile dazu, taken. Gelten die Belege nicht mehr (Storno): gone.
 --             Der Merker bekommt den juengsten Termin der Belege: Kam nach der Frage noch ein Auszug, gilt das Ja auch fuer ihn.
---     keep -> nichts aendern, zu diesem Tag nie wieder fragen (kept); die Zeile nennt den Tag, der jetzt im Plan steht. Zahlung beendet: gone.
+--     keep -> nichts aendern, zu diesem Tag nie wieder fragen (kept); die Zeile nennt den Tag, der jetzt im Plan steht.
+--             Zahlung beendet, pausiert oder ohne festen Monatstag: kept und gone.
 --   Keine Bank-Aufgabe: Den Tag hat der Anbieter geaendert, bei der Bank ist nichts zu tun.
 --   Rechte bei take: Owner, oder ein Mitglied am eigenen Konto (owner_notice an den Owner, ohne Vornamen der Schluessel _anon; contract_lint 35 koppelt
 --   das an die Stufe von tool_set_recurring_payment). Ein Kind aendert nichts, auch nicht am eigenen Konto: Die Frage dazu bekommt der Owner.
@@ -59,17 +60,19 @@ BEGIN
         RETURN finance.fn_prompt_refusal('unknown_option', 'core.toast.prompt_outdated', v_lang);
     END IF;
     SELECT * INTO v_rp FROM finance.recurring_payments WHERE id = COALESCE(finance.fn_recurring_lineage_head(v_n.root_id), v_n.root_id);
-    IF v_rp.id IS NULL OR v_rp.status <> 'active' OR v_rp.valid_to <= core.fn_today() THEN
+    v_day := CASE WHEN v_rp.schedule_unit = 'month' AND v_rp.schedule_days_of_month IS NULL THEN COALESCE(v_rp.schedule_day_of_month, extract(day FROM v_rp.first_payment_date)) END;
+    v_day := CASE v_day WHEN 31 THEN -1 ELSE v_day END;
+    IF v_key = 'keep' THEN   -- vor gone: Das Nein gilt auch, wenn die Zahlung gerade pausiert
+        UPDATE finance.debit_day_notices SET status = 'kept', answered_at = now(), answered_by = v_who->>'person_id' WHERE id = v_n.id;
+    END IF;
+    IF v_rp.id IS NULL OR v_rp.status <> 'active' OR v_rp.valid_to <= core.fn_today() OR (v_key = 'keep' AND v_day IS NULL) THEN
         PERFORM finance.fn_price_up_close_prompt(p);
         RETURN finance.fn_prompt_refusal('gone', 'finance.debit_day.toast_gone', v_lang);
     END IF;
-    v_day := CASE WHEN v_rp.schedule_unit = 'month' AND v_rp.schedule_days_of_month IS NULL THEN COALESCE(v_rp.schedule_day_of_month, extract(day FROM v_rp.first_payment_date)) END;
-    v_day := CASE v_day WHEN 31 THEN -1 ELSE v_day END;
     v_params := finance.fn_debit_day_days(jsonb_build_object('name', v_rp.name, 'new_day', v_n.new_day,
-        'old_day', CASE v_key WHEN 'keep' THEN COALESCE(v_day, v_n.old_day) ELSE v_n.old_day END));   -- bei Nein gilt der Tag von heute, nicht der der Frage
+        'old_day', CASE v_key WHEN 'keep' THEN v_day ELSE v_n.old_day END));   -- bei Nein gilt der Tag von heute, nicht der der Frage
     v_line := CASE WHEN v_day IS NOT DISTINCT FROM v_n.new_day THEN 'finance.debit_day.append_already' ELSE 'finance.debit_day.append_keep' END;
     IF v_key = 'keep' THEN
-        UPDATE finance.debit_day_notices SET status = 'kept', answered_at = now(), answered_by = v_who->>'person_id' WHERE id = v_n.id;
         RETURN jsonb_build_object('ok', true, 'then', 'none', 'append', core.fn_ui_text(v_line, v_lang, v_params));
     END IF;
     IF v_who->>'role' IS DISTINCT FROM 'owner'

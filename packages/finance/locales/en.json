@@ -1753,7 +1753,7 @@
   "finance.open.price_up_banner": "{name} now costs {new} instead of {old} {per}. Change the amount?",
   "finance.open.btn_price_up": "Check price",
   "finance.open.btn_price_up_done": "The question about the price is coming up.",
-  "finance.open.debit_day": "The debit now comes {after} instead of {before}. Remember the new day?",
+  "finance.open.debit_day": "Now debited {after} instead of {before}. Remember the new day?",
   "finance.open.debit_day_banner": "“{name}” is now debited {after} instead of {before}. Remember the new day?",
   "finance.open.btn_debit_day": "Check debit day",
   "finance.open.btn_debit_day_done": "The question about the debit day is coming up.",

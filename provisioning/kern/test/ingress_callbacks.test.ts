@@ -280,6 +280,13 @@ test('Änderungen eines Mitglieds stehen am Morgen beim Owner, mehrere in einer 
   assert.deepEqual((await tap(PARTNER, 'tst:1', { db: down })).seen, [['ack', ''], ['mark', CHOSEN], ['alert', 'kern.ingress', 'db_unreachable']]);
 });
 
+test('Abbuchungstag im fertigen Satz: „am 13.“ bringt seinen Punkt mit, am Satzende stünden zwei', async () => {
+  const said = await admin.many<{ key: string; lang: string; line: string }>(`SELECT key, lang, core.fn_ui_text(key, lang,
+      finance.fn_debit_day_days('{"name": "Sportverein", "old_day": 13, "new_day": 1}') || '{"member": "Petra"}') AS line
+    FROM core.ui_texts WHERE key LIKE 'finance.debit\\_day.%' OR key LIKE 'finance.open.debit\\_day%' ORDER BY key, lang`);
+  for (const { key, lang, line } of said) assert.ok(!line.includes('..'), `${key} ${lang}: ${line}`);
+  assert.equal(said.find((s) => s.key === 'finance.open.debit_day' && s.lang === 'de')?.line, 'Wird jetzt am 1. statt am 13. abgebucht. Neuen Tag merken?');
+});
 test('Hinweis an den Owner ist nur zur Info und sagt nie, dass nichts zu tun ist (er kann eine Warnung tragen): als Zeile neben anderen Sachen und allein, für jedes Paket und jede Sprache', async () => {
   const nothing: Record<string, RegExp> = { de: /nichts tun/i, en: /nothing (for you )?to do|do not (need|have) to do anything/i, ko: /하실 일/ };
   const info: Record<string, string> = { de: 'Zur Info: ', en: 'Just so you know: ', ko: '참고로 알려 드려요: ' };

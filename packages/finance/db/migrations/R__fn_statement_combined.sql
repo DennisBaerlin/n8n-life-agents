@@ -205,7 +205,7 @@ BEGIN
 END;
 $$;
 
--- fn_statement_match_notes (READ, STABLE): Kartenhinweise zu aufgeteilten, am Namen und an einem anderen Tag erkannten Zeilen (fn_statement_prepare, unter "Abgehakt").
+-- fn_statement_match_notes (READ, STABLE): Kartenhinweise zu aufgeteilten, am Namen und an einem anderen Tag erkannten Zeilen (fn_statement_prepare, unter "Wird abgehakt").
 --   Eingabe: zu buchende Treffer, Waehrung. RUECKGABE: [{kind:'note', value, params}] je weiterem Teil (statement_combined_extra =
 --   Mehrbetrag, _split = sonst), dann je geratenem Absender statement_combined_guess, dann je Stufe F statement_named und je Stufe D
 --   statement_other_day (paid = Buchungstag der Bank).

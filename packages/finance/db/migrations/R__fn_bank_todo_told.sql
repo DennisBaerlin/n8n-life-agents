@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_bank_todo_told (WRITE, Merker) -- der Nutzer hat gerade im Chat Ja gesagt: Der Bank-Auftrag dieser Kette gilt damit als gemeldet
 --   Gerufen von einer answer_fn nach dem Schreiben, im selben Ausnahmeblock. Die Nachfragen (fn_bank_todo_round) zaehlen ab jetzt neu, auch
---   bei einem schon laenger offenen Punkt: first_sent_at = now(), Merker <id>:r0 fuer Owner und Inhaber dauerhaft, r1 und r2 geloest.
+--   bei einem schon gemeldeten Punkt: first_sent_at = now(), Merker <id>:r0 fuer Owner und Inhaber dauerhaft, r1 und r2 geloest.
 --   Eingabe: p_rp_id (beliebiges Glied der Kette), p_lang (Sprache des Tippenden, NULL = Sprache des Owners; der Knopftext geht fertig an den Dienst).
 --   Rueckgabe: {id, event setup|change|stop, bank|null, buttons [[{text, data 'btodo:<id>:<id>'}]]}, buttons in der Form, die
 --   core.fn_answer_chat_prompt an dieselbe Nachricht haengt. NULL ohne offenen sichtbaren Punkt (fn_bank_todo_visible): Der Knopf faende nichts.

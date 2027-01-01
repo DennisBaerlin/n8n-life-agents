@@ -3,6 +3,7 @@
 --   Gerufen von core.fn_answer_chat_prompt (Prefix q, Vertrag der answer_fns); Aufbau wie finance.fn_prompt_answer_price_up. Zwei Knoepfe:
 --     take -> neuer Tag ab fn_debit_day_effective ueber fn_change_owned_recurring (jeder Monat behaelt genau einen Termin), debit_day_notices taken.
 --             Steht der Tag schon so im Plan: kein Write, nur die Zeile dazu, taken. Gelten die Belege nicht mehr (Storno): gone.
+--             Der Merker bekommt den juengsten Termin der Belege: Kam nach der Frage noch ein Auszug, gilt das Ja auch fuer ihn.
 --     keep -> nichts aendern, zu diesem Tag nie wieder fragen (kept).
 --   Keine Bank-Aufgabe: Den Tag hat der Anbieter geaendert, bei der Bank ist nichts zu tun.
 --   Rechte bei take: Owner, oder ein Mitglied am eigenen Konto (owner_notice an den Owner, ohne Vornamen der Schluessel _anon; contract_lint 35 koppelt
@@ -46,6 +47,7 @@ DECLARE
     v_member text;
     v_res    jsonb;
     v_line   text;
+    v_due    date;   -- juengster Termin der Belege, gelesen vor der Aenderung (danach passt der Plan nicht mehr zu ihnen)
     v_day    int;    -- Plantag des Kopfs, 31 ist der Monatsletzte (-1)
 BEGIN
     SELECT * INTO v_n FROM finance.debit_day_notices WHERE id = (p->'prompt'->'payload'->>'notice_id')::int FOR UPDATE;
@@ -76,7 +78,8 @@ BEGIN
     v_line := 'finance.debit_day.append_already';
     v_day := CASE WHEN v_rp.schedule_unit = 'month' AND v_rp.schedule_days_of_month IS NULL THEN COALESCE(v_rp.schedule_day_of_month, extract(day FROM v_rp.first_payment_date)) END;
     IF (CASE v_day WHEN 31 THEN -1 ELSE v_day END) IS DISTINCT FROM v_n.new_day THEN
-        IF NOT finance.fn_debit_day_open(v_n.id) THEN
+        v_due := (SELECT e.due_date FROM finance.fn_debit_day_evidence() e WHERE e.root_id = v_n.root_id AND e.new_day = v_n.new_day);
+        IF v_due IS NULL THEN
             PERFORM finance.fn_price_up_close_prompt(p);
             RETURN finance.fn_prompt_refusal('gone', 'finance.debit_day.toast_gone', v_lang);
         END IF;
@@ -90,7 +93,7 @@ BEGIN
         END IF;
         v_line := 'finance.debit_day.append_taken';
     END IF;
-    UPDATE finance.debit_day_notices SET status = 'taken', answered_at = now(), answered_by = v_who->>'person_id' WHERE id = v_n.id;
+    UPDATE finance.debit_day_notices SET status = 'taken', answered_at = now(), answered_by = v_who->>'person_id', due_date = COALESCE(v_due, due_date) WHERE id = v_n.id;
     v_member := COALESCE((SELECT split_part(pp.full_name, ' ', 1) FROM agent.persons pp WHERE pp.person_id = v_who->>'person_id'), '');
     RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'then', 'none', 'append', core.fn_ui_text(v_line, v_lang, v_params),
         'owner_notice', CASE WHEN v_res IS NOT NULL AND v_who->>'role' IS DISTINCT FROM 'owner' THEN

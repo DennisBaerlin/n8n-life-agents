@@ -1,6 +1,6 @@
 -- tests/db/finance/test_fn_debit_day_changes.sql
 -- finance.fn_debit_day_changes / fn_debit_day_evidence / fn_debit_day_open: zwei Abbuchungen am selben anderen Tag. Werte erfunden, Sollwerte von Hand.
---   Feste Tage liegen im Vorjahr, also immer in der Vergangenheit; der Weg ueber den Auszug im juengsten Jahr, dessen Mai vorbei ist.
+--   Feste Tage liegen im Vorjahr, also immer in der Vergangenheit; die Altersgrenze (spending_price_max_age_days) prueft [0], danach steht sie auf 800 Tagen; der Weg ueber den Auszug im juengsten Jahr, dessen Mai vorbei ist.
 BEGIN;
 INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
 VALUES ('family', 'dd', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
@@ -32,6 +32,7 @@ END $$;
 CREATE FUNCTION pg_temp.q(p_rp int) RETURNS text LANGUAGE sql AS $$
   SELECT string_agg(concat_ws(' ', (e->>'old_day') || '>' || (e->>'new_day'), to_char((e->>'first_on')::date, 'DD.MM.'), to_char((e->>'last_on')::date, 'DD.MM.')), ' | ')
     FROM jsonb_array_elements(finance.fn_debit_day_changes('{}'::jsonb)->'items') e WHERE (e->>'root_id')::int = p_rp $$;
+CREATE FUNCTION pg_temp.age(p_days int) RETURNS void LANGUAGE sql AS $$ UPDATE core.config SET value = p_days::text WHERE category = 'finance' AND key = 'spending_price_max_age_days' $$;
 CREATE FUNCTION pg_temp.is(p_got text, p_want text, p_case text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN IF p_got IS DISTINCT FROM p_want THEN RAISE EXCEPTION 'FAIL %: % statt %', p_case, p_got, p_want; END IF; END $$;
 
@@ -41,6 +42,21 @@ BEGIN
   INSERT INTO agent.persons (person_id, full_name, role) VALUES ('__ddc_o__', 'Olli Muster', 'owner'), ('__ddc_p__', 'Petra Muster', 'partner'), ('__ddc_k__', 'Kim Muster', 'child')
   ON CONFLICT (person_id) DO NOTHING;
   a := pg_temp.acct(p_bank => 'Musterbank');
+  -- [0] Alter: der juengste Beleg (Termin 13.3.) liegt genau an der Grenze, einen Tag darueber, bei der Vorgabe von 60 Tagen laengst darueber.
+  --     Eine schon gestellte Frage bleibt gueltig, kommt aber nicht noch einmal (wie price_up)
+  g := pg_temp.rp(a, 'Sportverein', pg_temp.d(2, 13));
+  PERFORM pg_temp.book(g, pg_temp.d(2, 13), pg_temp.d(2, 1)), pg_temp.book(g, pg_temp.d(3, 13), pg_temp.d(3, 1));
+  PERFORM pg_temp.is(pg_temp.q(g), NULL, '[0 Vorgabe]');
+  PERFORM pg_temp.age(CURRENT_DATE - pg_temp.d(3, 13));
+  PERFORM pg_temp.is(pg_temp.q(g), '13>1 01.02. 01.03.', '[0 genau an der Grenze]');
+  PERFORM pg_temp.age(CURRENT_DATE - pg_temp.d(3, 13) - 1);
+  PERFORM pg_temp.is(pg_temp.q(g), NULL, '[0 ein Tag zu alt]');
+  INSERT INTO finance.debit_day_notices (root_id, old_day, new_day, due_date, person_id, asked_at) VALUES (g, 13, 1, pg_temp.d(3, 13), '__ddc_o__', now() - interval '8 days') RETURNING id INTO n;
+  IF NOT finance.fn_debit_day_open(n) THEN RAISE EXCEPTION 'FAIL [0 gestellte Frage verfaellt]'; END IF;
+  PERFORM pg_temp.is(pg_temp.q(g), NULL, '[0 keine Nachfrage]');
+  PERFORM pg_temp.age(800);
+  PERFORM pg_temp.is(pg_temp.q(g), '13>1 01.02. 01.03.', '[0 Nachfrage]');
+  RAISE NOTICE 'PASS [0] Alter';
   -- [1] Tage: geplant 13.; (Buchung 1, Buchung 2, Soll)
   FOR r IN SELECT * FROM (VALUES
       (pg_temp.d(2, 1),  pg_temp.d(3, 1),  '13>1 01.02. 01.03.',  'zweimal am 1.'),

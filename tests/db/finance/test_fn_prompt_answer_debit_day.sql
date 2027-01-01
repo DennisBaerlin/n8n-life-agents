@@ -124,19 +124,33 @@ BEGIN
   IF (SELECT payload->'item'->>'old_day' || '>' || (payload->'item'->>'new_day') FROM agent.chat_prompts WHERE id = q) IS DISTINCT FROM '15>1'
      OR (SELECT count(*) FROM finance.debit_day_notices WHERE root_id = g) <> 2 THEN RAISE EXCEPTION 'FAIL [3 neue Frage]'; END IF;
   -- [4] Nein: nichts geschrieben, zu diesem Tag nie wieder, zu einem anderen schon
-  g := pg_temp.seed(a, -6, -5);
+  g := pg_temp.seed(a, -1, 0);
   c := pg_temp.chain(g);
   q := pg_temp.ask(g);
   r := pg_temp.tap(q, 'keep');
-  PERFORM pg_temp.book(g, pg_temp.d(-4, 13), pg_temp.d(-4, 1));
+  PERFORM pg_temp.book(g, pg_temp.d(1, 13), pg_temp.d(1, 1));
   IF (r->>'ok')::boolean IS NOT TRUE OR pg_temp.status(q) <> 'kept/answered' OR pg_temp.chain(g) IS DISTINCT FROM c
      OR EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_debit_day_changes('{}'::jsonb)->'items') e WHERE (e->>'root_id')::int = g) THEN RAISE EXCEPTION 'FAIL [4 Nein]: % %', r, pg_temp.status(q); END IF;
   r := pg_temp.tap(q, 'take');
   IF r->>'reason' IS DISTINCT FROM 'outdated' OR pg_temp.chain(g) IS DISTINCT FROM c THEN RAISE EXCEPTION 'FAIL [4 zweiter Tipp]: %', r; END IF;
-  PERFORM pg_temp.book(g, pg_temp.d(-3, 13), pg_temp.d(-3, 5)), pg_temp.book(g, pg_temp.d(-2, 13), pg_temp.d(-2, 5));
+  PERFORM pg_temp.book(g, pg_temp.d(2, 13), pg_temp.d(2, 5)), pg_temp.book(g, pg_temp.d(3, 13), pg_temp.d(3, 5));
   q := pg_temp.ask(g);
   IF (SELECT payload->'item'->>'new_day' FROM agent.chat_prompts WHERE id = q) <> '5' THEN RAISE EXCEPTION 'FAIL [4 dann am 5.]'; END IF;
   RAISE NOTICE 'PASS [3-4] hin und zurueck, Nein';
+
+  -- [4b] zwischen Frage und Ja kam der naechste Auszug: Das Ja gilt auch fuer ihn. Zurueckgestellt auf den 13. wird erst nach einer neuen Abbuchung gefragt
+  g := pg_temp.seed(a, -2, -1);
+  q := pg_temp.ask(g);
+  PERFORM pg_temp.book(g, pg_temp.d(0, 13), pg_temp.d(0, 1));
+  r := pg_temp.tap(q, 'take');
+  IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT due_date FROM finance.debit_day_notices WHERE root_id = g) <> pg_temp.d(0, 13) THEN
+    RAISE EXCEPTION 'FAIL [4b Merker]: % / %', r, (SELECT due_date FROM finance.debit_day_notices WHERE root_id = g); END IF;
+  r := finance.fn_change_owned_recurring(finance.fn_recurring_lineage_head(g), pg_temp.d(1, 1), NULL, NULL, NULL, 13::smallint);
+  IF pg_temp.terms(g) IS DISTINCT FROM ARRAY[pg_temp.d(1, 13), pg_temp.d(2, 13), pg_temp.d(3, 13)] THEN RAISE EXCEPTION 'FAIL [4b zurueck]: % / %', r, pg_temp.terms(g); END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_debit_day_changes('{}'::jsonb)->'items') e WHERE (e->>'root_id')::int = g) THEN RAISE EXCEPTION 'FAIL [4b derselbe Anlass]'; END IF;
+  PERFORM pg_temp.book(g, pg_temp.d(1, 13), pg_temp.d(1, 1));
+  q := pg_temp.ask(g);
+  RAISE NOTICE 'PASS [4b] Auszug zwischen Frage und Ja';
 
   -- [5] der Tag steht schon so drin: freundliche Zeile, kein zweiter Schnitt
   g := pg_temp.seed(a, -1, 0);
@@ -144,7 +158,8 @@ BEGIN
   PERFORM finance.fn_split_recurring_payment(g, pg_temp.d(1, 1), NULL, NULL, NULL, 1::smallint, NULL, NULL, NULL);
   c := pg_temp.chain(g);
   r := pg_temp.tap(q, 'take');
-  IF (r->>'ok')::boolean IS NOT TRUE OR position('finance.debit_day.append_already' IN r->'edit'->>'append') = 0 OR pg_temp.status(q) <> 'taken/answered' OR pg_temp.chain(g) IS DISTINCT FROM c THEN RAISE EXCEPTION 'FAIL [5]: %', r; END IF;
+  IF (r->>'ok')::boolean IS NOT TRUE OR position('finance.debit_day.append_already' IN r->'edit'->>'append') = 0 OR pg_temp.status(q) <> 'taken/answered' OR pg_temp.chain(g) IS DISTINCT FROM c
+     OR (SELECT due_date FROM finance.debit_day_notices WHERE root_id = g) <> pg_temp.d(0, 13) THEN RAISE EXCEPTION 'FAIL [5]: %', r; END IF;
   -- [6] schon beantwortet; beendet: nichts geschrieben, die Frage schliesst selbst
   g := pg_temp.seed(a, -1, 0);
   q := pg_temp.ask(g);

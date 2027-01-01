@@ -23,7 +23,8 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('core.fmt.month_2', 'de', 'Februar', 'core'), ('core.fmt.month_3', 'de', 'März', 'core')
 ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
 
--- Zahlung am 13., im Februar und Maerz des Vorjahrs am p_day abgebucht
+-- Zahlung am 13., im Februar und Maerz des Vorjahrs am p_day abgebucht; die Altersgrenze prueft test_fn_debit_day_changes.sql
+UPDATE core.config SET value = '800' WHERE category = 'finance' AND key = 'spending_price_max_age_days';
 CREATE FUNCTION pg_temp.y() RETURNS int LANGUAGE sql AS $$ SELECT extract(year FROM CURRENT_DATE)::int - 1 $$;
 CREATE FUNCTION pg_temp.seed(p_acct int, p_name text, p_day int DEFAULT 1) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE g int; s int;

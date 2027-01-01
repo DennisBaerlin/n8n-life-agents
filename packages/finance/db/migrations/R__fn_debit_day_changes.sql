@@ -6,6 +6,8 @@
 --     * beide Buchungen im Kalendermonat ihres Termins und mehr als debit_day_tolerance_days Tage daneben;
 --     * gleicher Monatstag 1 bis 28, sonst beide am Monatsletzten (-1). Der 29. und 30. fehlen im Februar, dazu wird nicht gefragt;
 --     * es kommt noch ein Termin.
+--   Juengster belegter Termin aelter als spending_price_max_age_days -> nicht fragen (nachgereichter alter Auszug), auch nicht noch einmal. Eine schon
+--   gestellte Frage verfaellt dadurch nicht, wie beim Preis.
 --   Merker finance.debit_day_notices (Wurzel der Kette + neuer Tag): kept sperrt diesen Tag fuer immer. taken sperrt nur dieselben Belege: Wer den Tag
 --   danach zurueckstellt, wird erst nach einer neuen Abbuchung wieder gefragt. asked kommt wie beim Preis nach spending_price_reask_days wieder,
 --   hoechstens spending_price_max_asks Mal.
@@ -85,6 +87,7 @@ AS $$
 DECLARE
     v_reask int  := core.fn_config_require('finance', 'finance', 'spending_price_reask_days')::int;
     v_asks  int  := core.fn_config_require('finance', 'finance', 'spending_price_max_asks')::int;
+    v_age   int  := core.fn_config_require('finance', 'finance', 'spending_price_max_age_days')::int;
     v_owner text := (SELECT hp.person_id FROM core.fn_household_persons() hp WHERE hp.role = 'owner' LIMIT 1);
 BEGIN
     RETURN jsonb_build_object('ok', true, 'items', COALESCE((
@@ -98,7 +101,8 @@ BEGIN
           FROM finance.fn_debit_day_evidence() e
           JOIN finance.recurring_payments r ON r.id = e.head_id
           JOIN finance.accounts a ON a.id = r.account_id
-         WHERE NOT EXISTS (SELECT 1 FROM finance.debit_day_notices n
+         WHERE e.due_date >= core.fn_today() - v_age
+           AND NOT EXISTS (SELECT 1 FROM finance.debit_day_notices n
                             WHERE n.root_id = e.root_id AND n.new_day = e.new_day
                               AND NOT (n.status = 'taken' AND n.due_date < e.due_date)
                               AND NOT (n.status = 'asked' AND n.ask_count < v_asks AND n.asked_at < now() - make_interval(days => v_reask)))), '[]'::jsonb));

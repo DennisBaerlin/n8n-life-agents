@@ -129,6 +129,34 @@ BEGIN
   RAISE NOTICE 'PASS [D9-D12 Nachholung, zwei gleiche, Rhythmus]';
 END $$;
 
+-- (D13) erledigte Termine desselben Monats zaehlen mit: Lina am 3., Ben am 28., gleicher Betrag, die Zeile vom 20.2. nennt nur den Verein
+DO $$
+DECLARE
+  cut CONSTANT date := '2027-02-15'; fin CONSTANT date := '2027-02-25';
+  a int; lina int; ben int; m jsonb; l jsonb := jsonb_build_array(pg_temp.tx('2027-02-20', 'Turnverein Muster eV'));
+BEGIN
+  a := pg_temp.acct();
+  lina := pg_temp.rp(a, 'Turnverein Lina', '2027-01-03');
+  ben  := pg_temp.rp(a, 'Turnverein Ben', '2027-01-28');
+  PERFORM pg_temp.booked(lina, '2027-01-03'), pg_temp.booked(ben, '2027-01-28');
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (lina, '2027-02-03');
+  m := finance.fn_statement_match(a, cut, fin, l);
+  IF jsonb_array_length(m->'matched') <> 0 OR (m->>'unmatched_out')::numeric <> -39.90 THEN RAISE EXCEPTION 'FAIL [D13 uebersprungen]: %', m; END IF;
+  DELETE FROM finance.recurring_payment_skips WHERE recurring_payment_id = lina;
+  PERFORM pg_temp.booked(lina, '2027-02-03');
+  m := finance.fn_statement_match(a, cut, fin, l);
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [D13b gebucht]: %', m; END IF;
+  -- traegt die Zeile Bens Mandat, ist sie eindeutig; ein erledigter Termin im Vormonat zaehlt nicht
+  PERFORM pg_temp.key(ben, 'sepa_mandate', 'DE98ZZZ09999999999|BEN-2');
+  m := finance.fn_statement_match(a, cut, fin, jsonb_build_array(pg_temp.tx('2027-02-17', 'Turnverein Muster eV', p_mandate => 'BEN-2')));
+  IF pg_temp.hits(m, ben) IS DISTINCT FROM '2027-02-28:D' OR pg_temp.hits(m, lina) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [D13c Bens Mandat]: %', m; END IF;
+  DELETE FROM finance.transactions WHERE recurring_payment_id = lina AND recurring_due_date = '2027-02-03';
+  UPDATE finance.recurring_payments SET valid_to = '2027-02-01' WHERE id = lina;
+  m := finance.fn_statement_match(a, cut, fin, l);
+  IF pg_temp.hits(m, ben) IS DISTINCT FROM '2027-02-28:D' THEN RAISE EXCEPTION 'FAIL [D13d nur der Vormonat erledigt]: %', m; END IF;
+  RAISE NOTICE 'PASS [D13 erledigte Termine zaehlen mit]';
+END $$;
+
 -- Vorschau und Buchung. p_end/p_lines: Tage im Jahr y; der Auszug beginnt am Tag nach p_cut.
 CREATE FUNCTION pg_temp.y() RETURNS int LANGUAGE sql AS $$ SELECT extract(year FROM CURRENT_DATE - 152)::int $$;
 CREATE FUNCTION pg_temp.day(p_m int, p_d int) RETURNS date LANGUAGE sql AS $$ SELECT make_date(pg_temp.y(), p_m, p_d) $$;
@@ -195,6 +223,14 @@ BEGIN
   p := pg_temp.run(a, pg_temp.day(2, 1), pg_temp.day(3, 5), 500, jsonb_build_array(pg_temp.tx(pg_temp.day(2, 1)::text, 'Turnverein Ben')), 'Turnverein Ben | ' || pg_temp.day(2, 1) || ' = 39,90');
   IF (p->>'unmatched_out')::numeric <> 0 OR pg_temp.state(h) IS DISTINCT FROM '20.02.=01.02.-39.90' OR pg_temp.state(g) IS DISTINCT FROM 'fehlt 13.02.' THEN
     RAISE EXCEPTION 'FAIL [P6 Korrektur]: % / % / %', pg_temp.state(g), pg_temp.state(h), p; END IF;
-  RAISE NOTICE 'PASS [P1-P6 Vorschau und Buchung]';
+  -- (P7) Lina am 3., Ben am 28.: der 3.2. fehlt im ersten Auszug und wird uebersprungen, die Zeile vom 20.2. hakt darum nicht Bens 28.2. ab
+  a := pg_temp.setup(pg_temp.day(1, 31));
+  g := pg_temp.rp(a, 'Turnverein Lina', pg_temp.day(2, 3));
+  h := pg_temp.rp(a, 'Turnverein Ben', pg_temp.day(2, 28));
+  p := pg_temp.run(a, pg_temp.day(2, 1), pg_temp.day(2, 15), 500, '[]'::jsonb);
+  p := pg_temp.run(a, pg_temp.day(2, 16), pg_temp.day(2, 25), 500, jsonb_build_array(pg_temp.tx(pg_temp.day(2, 20)::text, 'Turnverein')));
+  IF (p->>'unmatched_out')::numeric <> -39.90 OR pg_temp.state(g) IS DISTINCT FROM 'fehlt 03.02.' OR pg_temp.state(h) <> '' THEN
+    RAISE EXCEPTION 'FAIL [P7 uebersprungener Termin]: % / % / %', pg_temp.state(g), pg_temp.state(h), p; END IF;
+  RAISE NOTICE 'PASS [P1-P7 Vorschau und Buchung]';
 END $$;
 ROLLBACK;

@@ -72,7 +72,8 @@ $$;
 --   Paar = Ausgabe, Termin im Kalendermonat des echten Buchungstags, eigenes Mandat oder Name nach der Wortregel von Stufe F und kein
 --     ausgeschlossener Absender. Eine bekannte IBAN allein reicht nicht: ein Zahlungsdienst zieht darunter auch Einkaeufe ein.
 --   Treffer nur, wenn die Zeile genau ein Vorkommen und das Vorkommen genau eine Zeile hat. Gezaehlt ohne Blick auf den Betrag und samt
---     der Vorkommen, die schon eine Zeile haben: Zwei gleich hohe Beitraege desselben Vereins liessen sich sonst verwechseln.
+--     der Vorkommen, die schon eine Zeile haben, und der Termine desselben Monats, die schon gebucht oder uebersprungen sind: Zwei gleich
+--     hohe Beitraege desselben Vereins liessen sich sonst verwechseln.
 --     Danach: Betrag auf den Cent, Rhythmus Monat oder Jahr ohne feste Monatstage, kein Uebertrag, Sparplan oder Kredit.
 --   Termin nach dem Auszugsende: nur, wenn der vorige der Kette gebucht ist, in diesem Lauf einen Treffer hat oder es keinen gibt.
 --     Sonst naehme die Nachholung einer ausgefallenen Zahlung den naechsten Termin weg.
@@ -101,6 +102,14 @@ BEGIN
         FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o
         JOIN finance.recurring_payments r ON r.id = o.rp
         WHERE o.is_source AND o.expected < 0
+        UNION ALL
+        -- erledigte Termine: zaehlen mit, sind aber nicht zu haben. Offen ist ein Termin nur, wenn beides fehlt, also steht keiner doppelt da
+        SELECT r.id, s.due, r.name, r.amount, false
+        FROM finance.recurring_payments r
+        JOIN (SELECT t.recurring_payment_id AS rp, t.recurring_due_date AS due FROM finance.transactions t
+              UNION SELECT k.recurring_payment_id, k.due_date FROM finance.recurring_payment_skips k) s ON s.rp = r.id
+        WHERE r.account_id = p_account_id AND r.amount < 0
+          AND EXISTS (SELECT 1 FROM lines l WHERE date_trunc('month', l.real_d) = date_trunc('month', s.due))
     ),
     pairs AS (
         SELECT l.idx, l.d, l.amt, o.*, count(*) OVER (PARTITION BY l.idx) AS per_line, count(*) OVER (PARTITION BY o.rp, o.due) AS per_occ

@@ -16,6 +16,8 @@ INSERT INTO core.config (package, category, key, value) VALUES ('finance', 'cron
 ON CONFLICT (category, key) DO UPDATE SET value = 'true';
 INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede')
 ON CONFLICT (kind) DO NOTHING;
+-- die Belege liegen im Vorjahr; die Altersgrenze prueft test_fn_debit_day_changes.sql
+UPDATE core.config SET value = '800' WHERE category = 'finance' AND key = 'spending_price_max_age_days';
 
 DO $$
 DECLARE

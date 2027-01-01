@@ -12,6 +12,8 @@ VALUES ('family', 'dd', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'age
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
 INSERT INTO core.prompt_kinds (kind, answer_fn, package, on_reply) VALUES ('debit_day', 'finance.fn_prompt_answer_debit_day', 'finance', 'supersede')
 ON CONFLICT (kind) DO NOTHING;
+-- am 31. ist ein Termin am 1. des Vormonats 61 Tage alt; die Altersgrenze prueft test_fn_debit_day_changes.sql
+UPDATE core.config SET value = '100' WHERE category = 'finance' AND key = 'spending_price_max_age_days';
 
 CREATE FUNCTION pg_temp.chain(p_rp int) RETURNS jsonb LANGUAGE sql AS $f$
   SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp));

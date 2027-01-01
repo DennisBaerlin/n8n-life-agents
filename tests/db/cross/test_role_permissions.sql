@@ -1287,10 +1287,15 @@ BEGIN
   -- beide Summen (Familie monthly_cashflow_summary, Eltern parent_cashflow_summary; Konsum/Tilgung/Sparen getrennt).
   -- Gedeckt vom schema-weiten finance-GRANT (kein per-View-GRANT) -> Backstop, dass der Advisor sie via
   -- postgres_select referenzieren kann. parent_* liest core.fn_household_persons() (DEFINER-Fenster).
+  -- fn_account_is_payment laeuft nur mit einem Uebertrag aus der Geldanlage, darum hier einer.
   BEGIN
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__rp_inv_p2p__', 'p2p', 'EUR', 'active'), ('__rp_inv_giro__', 'cash', 'EUR', 'active');
+    INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from)
+      SELECT '__rp_inv__', p.id, g.id, -10, 'month', CURRENT_DATE, CURRENT_DATE
+      FROM finance.accounts p, finance.accounts g WHERE p.name = '__rp_inv_p2p__' AND g.name = '__rp_inv_giro__';
     SET LOCAL ROLE finance_ro;
     PERFORM 1 FROM finance.recurring_cashflow_classified LIMIT 1;
-    PERFORM monthly_free, monthly_account_change FROM finance.monthly_cashflow_summary LIMIT 1;
+    PERFORM monthly_free, monthly_account_change, monthly_from_investments FROM finance.monthly_cashflow_summary LIMIT 1;
     PERFORM monthly_obligations FROM finance.parent_cashflow_summary LIMIT 1;
     RESET ROLE;
   EXCEPTION WHEN OTHERS THEN

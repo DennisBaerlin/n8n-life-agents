@@ -3,7 +3,8 @@
 --   Der eine savings_squeeze-Sofort-Hinweis der Sparraten-Write-fns fn_create_savings_goal, fn_set_savings_goal,
 --   fn_create_savings_plan und fn_set_savings_plan (Muster fn_cashflow_coverage_fold). Liest den Post-State nach dem Write aus
 --   finance.monthly_cashflow_summary: bei monthly_income > 0 und monthly_account_change < 0 uebersteigen die
---   Sparraten (Sparplan + Sparziel-Raten + Vorsorge) das frei Verfuegbare -> das Girokonto schrumpft. Bei schon
+--   Sparraten (Sparplan + Sparziel-Raten + Vorsorge) das frei Verfuegbare samt laufender Uebertraege aus Geldanlagen
+--   (monthly_from_investments, der Text nennt sie) -> das Girokonto schrumpft. Bei schon
 --   negativem monthly_free eigener Text (die Raten vertiefen ein bestehendes Pflicht-Defizit).
 --   Ueber core.fn_should_notify gelatcht (Singleton-Key, TTL 24h); Erholung (monthly_income > 0 und
 --   monthly_account_change >= 0) -> core.fn_notify_resolve (expliziter Re-Arm, Paritaet cashflow_coverage).
@@ -22,10 +23,12 @@ DECLARE
     v_income NUMERIC;
     v_change NUMERIC;
     v_free   NUMERIC;
+    v_inv    NUMERIC;
+    v_gap    BOOLEAN;
     v_ev     RECORD;
 BEGIN
-    SELECT monthly_income, monthly_account_change, monthly_free
-      INTO v_income, v_change, v_free
+    SELECT monthly_income, monthly_account_change, monthly_free, monthly_from_investments, has_fx_gap OR investments_fx_gap
+      INTO v_income, v_change, v_free, v_inv, v_gap
     FROM finance.monthly_cashflow_summary;
     SELECT * INTO v_ev FROM finance.fn_household_everyday_month();
     v_free   := v_free + v_ev.monthly_everyday;
@@ -45,7 +48,10 @@ BEGIN
                              ELSE 'Warning: the savings rates exceed what remains free after spending, loan instalments and '
                                   || 'everyday spending - '
                                   || 'the current account shrinks by about ' || round(abs(v_change), 2)
-                                  || ' EUR/month. Levers: lower a savings rate or cut expenses.' END));
+                                  || ' EUR/month. Levers: lower a savings rate or cut expenses.' END
+                        || CASE WHEN v_inv > 0 THEN ' This already counts ' || round(v_inv, 2)
+                                  || ' EUR/month from investments.' ELSE '' END
+                        || CASE WHEN v_gap THEN ' An exchange rate is missing for a recurring payment, so the figure is incomplete.' ELSE '' END));
         END IF;
     ELSIF v_income > 0 THEN
         PERFORM core.fn_notify_resolve('finance', 'savings_squeeze');

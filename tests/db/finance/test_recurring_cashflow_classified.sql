@@ -293,4 +293,89 @@ BEGIN
   RAISE NOTICE 'PASS [Eltern-Scope: gleiche Klassifikation, Kind-Zeilen raus, kein Doppel-Sparen in der Familie]';
 END $$;
 
+-- ---------- Uebertraege zwischen Geldanlage und Konto: zaehlen zur Kontoveraenderung, nie zu frei oder Einnahmen ----------
+DO $$
+DECLARE
+  v_giro INT; v_other INT; v_p2p INT; v_fd INT; v_kid INT; v_kid_p2p INT; v_chf INT; v_sav INT; v_rp INT; v_daily INT; v_pass INT;
+  b record; s record; pb record; p record;
+BEGIN
+  SELECT id INTO v_giro FROM finance.accounts WHERE name = '__cfc_giro__';
+  SELECT id INTO v_other FROM finance.accounts WHERE name = '__cfc_other__';
+  SELECT id INTO v_kid FROM finance.accounts WHERE name = '__cfc_kid__';
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE name LIKE '\_\_cfc\_%chf%';   -- Kurs-Luecken von oben
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__cfc_p2p__','p2p','EUR','active') RETURNING id INTO v_p2p;
+  INSERT INTO finance.accounts (name, account_type, currency, status, fixed_deposit_maturity_date) VALUES ('__cfc_fd__','fixed_deposit','EUR','active','2035-12-31') RETURNING id INTO v_fd;
+  INSERT INTO finance.accounts (name, account_type, currency, status, owner_person_id) VALUES ('__cfc_kid_p2p__','p2p','EUR','active','cfc_kid') RETURNING id INTO v_kid_p2p;
+  SELECT * INTO b FROM finance.monthly_cashflow_summary;
+  SELECT * INTO pb FROM finance.parent_cashflow_summary;
+  IF b.monthly_from_investments IS DISTINCT FROM 0 OR b.has_fx_gap THEN RAISE EXCEPTION 'FAIL [I0]: %', row_to_json(b); END IF;
+
+  -- P2P -> Giro 400 und Festgeld -> Giro 100; Giro -> Giro 70 zaehlt nicht; Giro -> P2P 150 ohne Ziel geht ab: 400 + 100 - 150 = 350
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit, first_payment_date, valid_from, status) VALUES
+    ('__cfc_i_p2p__', v_p2p, v_giro, -400, 1, 'month', current_date, current_date, 'active'),
+    ('__cfc_i_fd__', v_fd, v_giro, -100, 1, 'month', current_date, current_date, 'active'),
+    ('__cfc_i_own__', v_giro, v_other, -70, 1, 'month', current_date, current_date, 'active'),
+    ('__cfc_i_back__', v_giro, v_p2p, -150, 1, 'month', current_date, current_date, 'active');
+  SELECT * INTO s FROM finance.monthly_cashflow_summary;
+  IF s.monthly_from_investments IS DISTINCT FROM 350 OR s.monthly_account_change - b.monthly_account_change IS DISTINCT FROM 350
+     OR s.monthly_free IS DISTINCT FROM b.monthly_free OR s.monthly_income IS DISTINCT FROM b.monthly_income OR s.monthly_saving IS DISTINCT FROM b.monthly_saving THEN
+    RAISE EXCEPTION 'FAIL [I1]: aus Geldanlagen 350, frei/Einnahmen/Sparen unveraendert erwartet, got %', row_to_json(s); END IF;
+
+  -- mehr hin als zurueck (600): 500 - 600 -> 0, nie negativ
+  UPDATE finance.recurring_payments SET amount = -600 WHERE name = '__cfc_i_back__';
+  IF (SELECT monthly_from_investments FROM finance.monthly_cashflow_summary) IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL [I2]: nie negativ'; END IF;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE name = '__cfc_i_back__';
+
+  -- Kind: P2P des Kinds -> Kindkonto 30 und P2P der Eltern -> Kindkonto 20: Familie +50, Eltern-Blick nichts davon
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit, first_payment_date, valid_from, status) VALUES
+    ('__cfc_i_kid__', v_kid_p2p, v_kid, -30, 1, 'month', current_date, current_date, 'active'),
+    ('__cfc_i_gift__', v_p2p, v_kid, -20, 1, 'month', current_date, current_date, 'active');
+  SELECT * INTO s FROM finance.monthly_cashflow_summary;
+  SELECT * INTO p FROM finance.parent_cashflow_summary;
+  IF s.monthly_from_investments IS DISTINCT FROM 550 OR p.monthly_from_investments IS DISTINCT FROM 500 THEN
+    RAISE EXCEPTION 'FAIL [I3]: Familie 550, Eltern 500 erwartet, got % / %', s.monthly_from_investments, p.monthly_from_investments; END IF;
+
+  -- fehlender Kurs wird gemeldet, der Rest bleibt stehen
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__cfc_p2p_chf__','p2p','CHF','active') RETURNING id INTO v_chf;
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit, first_payment_date, valid_from, status)
+    VALUES ('__cfc_i_chf__', v_chf, v_giro, -40, 1, 'month', current_date, current_date, 'active');
+  SELECT * INTO s FROM finance.monthly_cashflow_summary;
+  IF s.monthly_from_investments IS DISTINCT FROM 550 OR s.investments_fx_gap IS DISTINCT FROM true OR s.has_fx_gap THEN
+    RAISE EXCEPTION 'FAIL [I4]: 550 mit investments_fx_gap erwartet, frei bleibt vollstaendig, got %', row_to_json(s); END IF;
+
+  -- P2P -> reines Sparkonto (nichts geht ab) fuellt kein Zahlkonto: weiter 550
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__cfc_i_sav__','cash','EUR','active') RETURNING id INTO v_sav;
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit, first_payment_date, valid_from, status)
+    VALUES ('__cfc_i_sav_in__', v_p2p, v_sav, -400, 1, 'month', current_date, current_date, 'active') RETURNING id INTO v_rp;
+  IF (SELECT monthly_from_investments FROM finance.monthly_cashflow_summary) IS DISTINCT FROM 550 THEN
+    RAISE EXCEPTION 'FAIL [I5]: Uebertrag auf ein reines Sparkonto zaehlt nicht'; END IF;
+
+  -- derselbe Uebertrag als Rate eines Sparziels: Sparen +400, das Zahlkonto verliert dadurch nichts
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, status, recurring_payment_id)
+    VALUES ('__cfc_i_goal__', 4800, current_date + 365, 'active', v_rp);
+  SELECT * INTO p FROM finance.monthly_cashflow_summary;
+  IF p.monthly_saving - s.monthly_saving IS DISTINCT FROM -400 OR p.monthly_account_change IS DISTINCT FROM s.monthly_account_change THEN
+    RAISE EXCEPTION 'FAIL [I6]: Sparziel-Rate aus der Geldanlage darf das Zahlkonto nicht belasten, got %', row_to_json(p); END IF;
+
+  -- reines Sparkonto -> Festgeld 90 beruehrt das Zahlkonto nicht
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit, first_payment_date, valid_from, status)
+    VALUES ('__cfc_i_sav_out__', v_sav, v_fd, -90, 1, 'month', current_date, current_date, 'active');
+  SELECT * INTO s FROM finance.monthly_cashflow_summary;
+  IF s.monthly_from_investments IS DISTINCT FROM p.monthly_from_investments THEN
+    RAISE EXCEPTION 'FAIL [I7]: Sparkonto -> Festgeld zaehlt nicht als Abgang, got %', row_to_json(s); END IF;
+
+  -- Haushaltskonto, von dem nur der Alltag abgeht, ist ein Zahlkonto (+25); ein Sparkonto, das einen Teil ans Giro weitergibt, nicht
+  INSERT INTO finance.accounts (name, account_type, currency, status, everyday_monthly) VALUES ('__cfc_i_daily__','cash','EUR','active', 500) RETURNING id INTO v_daily;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__cfc_i_pass__','cash','EUR','active') RETURNING id INTO v_pass;
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_interval, schedule_unit, first_payment_date, valid_from, status) VALUES
+    ('__cfc_i_daily_in__', v_p2p, v_daily, -25, 1, 'month', current_date, current_date, 'active'),
+    ('__cfc_i_pass_in__', v_p2p, v_pass, -40, 1, 'month', current_date, current_date, 'active'),
+    ('__cfc_i_pass_on__', v_pass, v_giro, -10, 1, 'month', current_date, current_date, 'active');
+  SELECT * INTO p FROM finance.monthly_cashflow_summary;
+  IF p.monthly_from_investments - s.monthly_from_investments IS DISTINCT FROM 25 THEN
+    RAISE EXCEPTION 'FAIL [I8]: +25 erwartet (nur das Alltagskonto), got % -> %', s.monthly_from_investments, p.monthly_from_investments; END IF;
+  RAISE NOTICE 'PASS [Uebertraege aus Geldanlagen: Kontoveraenderung ja, frei nein; Gegenrichtung, Kind, Kurs-Luecke]';
+END $$;
+
 ROLLBACK;

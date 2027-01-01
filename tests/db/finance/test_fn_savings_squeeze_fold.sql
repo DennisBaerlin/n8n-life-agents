@@ -58,6 +58,34 @@ BEGIN
     RAISE EXCEPTION 'FAIL [4b]: nach Erholung muss ein neuer Engpass innerhalb 24h wieder melden (Re-Arm)'; END IF;
   RAISE NOTICE 'PASS [4] Re-Arm bei Erholung';
 
+  -- (4c) Uebertrag 200 aus einer Geldanlage aufs Giro: -300 + 200 = -100, der Hinweis nennt ihn; mit 300 genau 0 -> still
+  PERFORM core.fn_notify_resolve('finance', 'savings_squeeze');
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__ssf_p2p__','p2p','EUR','active');
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from)
+    SELECT '__ssf_inflow__', id, v_acct, -200, 'month', current_date, current_date FROM finance.accounts WHERE name = '__ssf_p2p__';
+  r := finance.fn_savings_squeeze_fold();
+  IF (r->'savings_squeeze'->>'account_change')::numeric IS DISTINCT FROM -100.00
+     OR COALESCE(r->'savings_squeeze'->>'note', '') NOT LIKE '%200.00 EUR/month from investments%' THEN
+    RAISE EXCEPTION 'FAIL [4c]: account_change -100 und der Uebertrag im Text erwartet, got %', r; END IF;
+  -- ein Uebertrag ohne Wechselkurs: die Zahl bleibt, der Hinweis sagt, dass sie unvollstaendig ist
+  PERFORM core.fn_notify_resolve('finance', 'savings_squeeze');
+  PERFORM finance.fn_ensure_currency('CHF');
+  DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF';
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__ssf_p2p_chf__','p2p','CHF','active');
+  INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from)
+    SELECT '__ssf_chf__', id, v_acct, -20, 'month', current_date, current_date FROM finance.accounts WHERE name = '__ssf_p2p_chf__';
+  r := finance.fn_savings_squeeze_fold();
+  IF (r->'savings_squeeze'->>'account_change')::numeric IS DISTINCT FROM -100.00 OR r->'savings_squeeze'->>'note' NOT LIKE '%exchange rate is missing%' THEN
+    RAISE EXCEPTION 'FAIL [4c]: Hinweis auf den fehlenden Kurs erwartet, got %', r; END IF;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE name = '__ssf_chf__';
+
+  PERFORM core.fn_notify_resolve('finance', 'savings_squeeze');
+  UPDATE finance.recurring_payments SET amount = -300 WHERE name = '__ssf_inflow__';
+  IF finance.fn_savings_squeeze_fold() <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [4d]: Uebertrag deckt den Sparplan genau -> kein Hinweis'; END IF;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE name = '__ssf_inflow__';
+  RAISE NOTICE 'PASS [4c] Uebertrag aus der Geldanlage zaehlt mit';
+
   -- (5) frei schon negativ (Miete 2500) -> eigener Text "already exceed"
   PERFORM core.fn_notify_resolve('finance', 'savings_squeeze');
   UPDATE finance.recurring_payments SET amount = -2500 WHERE name = '__ssf_rent__';

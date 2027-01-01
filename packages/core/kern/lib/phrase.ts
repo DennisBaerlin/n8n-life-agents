@@ -6,7 +6,7 @@ import { answerText } from './model_answer.ts';
 const TIMEOUT_MS = 120_000;
 
 // Anweisung für Rückblick und Abweichungen der Berater.
-export const CHECK_IN_LEAD = (language: string): string => `Rewrite the following periodic advisor check-in as a short, friendly Telegram message, written in the language ${language}. PLAIN TEXT only (no markdown, no asterisks). Keep EVERY number, amount and date EXACTLY as written (do not reformat them) and keep every warning or hint sentence. Maximum 16 lines. Text:\n\n`;
+export const CHECK_IN_LEAD = (language: string): string => `Rewrite the following periodic advisor check-in as a friendly Telegram message, written in the language ${language}. PLAIN TEXT only (no markdown, no asterisks). Keep EVERY number, amount and date EXACTLY as written (do not reformat them) and keep every line, every warning and every hint sentence, in the same order and with the same line breaks. Never shorten, merge, explain or conclude anything. Text:\n\n`;
 
 // prompt = Anweisung, darin schon die Sprache des Empfängers; der fertige Text (fallback) hängt direkt dahinter. model kommt aus modelId, bevor
 // der Zeitplan seinen Merker setzt: Sonst gälte bei fehlender Einstellung etwas als gemeldet, das niemand bekam. Aus demselben Grund wirft hier

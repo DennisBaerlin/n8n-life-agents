@@ -74,6 +74,8 @@ test('review: Bericht wie in n8n, ohne Ton, je Person mit Namen; setzt nie Merke
     const { sent, prompts, rows } = await c.run('core.review');
     assert.deepEqual(sent, [{ ...want.sent, silent: true }], lang);
     assert.deepEqual(prompts.map((p) => [p.task, p.model]), [[want.task, adviceModel]]);
+    // Eine Längengrenze widerspräche „jede Zahl behalten“: Der Bericht ist länger.
+    assert.doesNotMatch(want.task, /Maximum|short,/);
     assert.equal(rows.find((r) => /^model_(call|error)$/.test(r.event))!.fields.wf, flow);
     assert.deepEqual(await admin.many('SELECT 1 FROM core.notification_state UNION ALL SELECT 1 FROM core.proactive_budget'), []);
   }

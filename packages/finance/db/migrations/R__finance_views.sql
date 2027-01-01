@@ -852,13 +852,34 @@ WHERE srcp.role IS DISTINCT FROM 'child'                       -- Kind-eigene Be
 --   monthly_obligations    = Konsum + Tilgung (Pflichtausgaben; Basis Notreserve/Runway)
 --   monthly_free           = Einnahmen + Pflichtausgaben (frei verfuegbar; < 0 = cashflow_coverage)
 --   monthly_saving         = Sparplaene + Sparziel-Raten + Vorsorge-Beitraege (ohne gegenfinanzierten Anteil)
---   monthly_account_change = frei + Sparen = echte Kontoveraenderung (< 0 bei frei >= 0 = savings_squeeze)
+--   monthly_from_investments = was P2P/Festgeld im Monat beitraegt: laufende Uebertraege auf ein Zahlkonto (fn_account_is_payment)
+--                            minus Gegenrichtung ohne Ziel, dazu eine Sparziel-Rate, die direkt aus der Geldanlage kommt
+--                            (saving_eur: verlaesst das Konto nicht, steht aber in monthly_saving). Nie < 0. Umschichtung,
+--                            kein Einkommen: zaehlt nie zu frei. Texte sagen „aus Geldanlagen“, nie „auf dein Konto“.
+--   monthly_account_change = frei + Sparen + aus Geldanlagen = echte Kontoveraenderung (< 0 bei frei >= 0 = savings_squeeze)
 --   has_fx_gap             = eine Zeile ohne EUR-Kurs (Summen dann unvollstaendig, nie still 0)
+--   investments_fx_gap     = dasselbe nur fuer monthly_from_investments (eigenes Feld: frei und Runway bleiben vollstaendig)
 -- COALESCE je Summe: eine Klasse ohne Zeilen (oder nur mit FX-Luecken) ist 0, nie NULL -> die abgeleiteten
 -- Spalten kippen nie still auf NULL; leere Quelle = alles 0 + Zaehler 0 (Konsumenten guarden darauf).
 -- Bewusst neue Namen (nicht monthly_expenses/monthly_net/liquidity_net weiterverwenden):
 -- gespeicherte Alt-Abfragen schlagen laut fehl statt still umzudeuten. Insurances laufen ueber ihre rp.
 -- ============================================================
+-- fn_account_is_payment: Zahlkonto = Geldkonto, von dem Ausgaben, Raten oder Alltag abgehen. Ein reines Sparkonto ist keins, auch
+-- wenn es Geld ans Giro weitergibt: Wie viel dort ankommt, sagt der Zufluss nicht, im Zweifel warnt savings_squeeze zu frueh.
+-- Steht hier, weil die View sie beim Anlegen braucht; plpgsql, weil sie Funktionen aus spaeteren Dateien liest (late-bound).
+CREATE OR REPLACE FUNCTION finance.fn_account_is_payment(p_account_id int)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN EXISTS (
+        SELECT 1
+        FROM finance.accounts a
+        WHERE a.id = p_account_id AND a.account_type IN ('cash', 'wallet')
+          AND (EXISTS (SELECT 1 FROM finance.recurring_cashflow_classified o
+                       WHERE o.account_id = a.id AND o.cashflow_class NOT IN ('income', 'transfer'))
+               OR EXISTS (SELECT 1 FROM finance.fn_account_everyday_per_day(a.id) e WHERE e.spends)));
+END;
+$$;
+
 CREATE VIEW finance.cashflow_summary_by_scope AS
 SELECT sc.scope,
        t.inc                        AS monthly_income,
@@ -867,8 +888,10 @@ SELECT sc.scope,
        t.cons + t.princ             AS monthly_obligations,
        t.inc + t.cons + t.princ     AS monthly_free,
        t.sav                        AS monthly_saving,
-       t.inc + t.cons + t.princ + t.sav AS monthly_account_change,
-       t.has_fx_gap, t.income_count, t.consumption_count, t.loan_count, t.saving_count
+       t.inc + t.cons + t.princ + t.sav + i.inflow AS monthly_account_change,
+       t.has_fx_gap, t.income_count, t.consumption_count, t.loan_count, t.saving_count,
+       i.inflow                     AS monthly_from_investments,
+       i.fx_gap                     AS investments_fx_gap
 FROM (VALUES ('family'), ('parent')) sc(scope)
 CROSS JOIN LATERAL (
     SELECT COALESCE(sum(r.income_eur), 0)      AS inc,
@@ -885,7 +908,26 @@ CROSS JOIN LATERAL (
           UNION ALL
           SELECT cashflow_class, income_eur, consumption_eur, principal_eur, saving_eur, fx_gap
           FROM finance.parent_cashflow_overview WHERE sc.scope = 'parent') r
-) t;
+) t
+CROSS JOIN LATERAL (
+    SELECT GREATEST(COALESCE(sum(CASE WHEN c.cashflow_class <> 'transfer' THEN -c.saving_eur
+                                      WHEN a.account_type IN ('p2p', 'fixed_deposit') THEN -c.monthly_equivalent_eur
+                                      ELSE c.monthly_equivalent_eur END), 0), 0) AS inflow,
+           COALESCE(bool_or(c.fx_gap), false)                                    AS fx_gap
+    FROM finance.recurring_cashflow_classified c
+    JOIN finance.accounts a  ON a.id = c.account_id
+    JOIN finance.accounts ta ON ta.id = c.target_account_id
+    LEFT JOIN core.fn_household_persons() ap ON ap.person_id = a.owner_person_id
+    LEFT JOIN core.fn_household_persons() tp ON tp.person_id = ta.owner_person_id
+    WHERE (sc.scope = 'family' OR (ap.role IS DISTINCT FROM 'child' AND tp.role IS DISTINCT FROM 'child'))
+      AND CASE WHEN c.cashflow_class = 'saving' THEN a.account_type IN ('p2p', 'fixed_deposit')
+               WHEN c.cashflow_class <> 'transfer' THEN false
+               WHEN a.account_type IN ('p2p', 'fixed_deposit')
+               THEN ta.account_type IN ('cash', 'wallet') AND finance.fn_account_is_payment(ta.id)
+               WHEN a.account_type IN ('cash', 'wallet') AND ta.account_type IN ('p2p', 'fixed_deposit')
+               THEN finance.fn_account_is_payment(a.id)
+               ELSE false END
+) i;
 
 -- ============================================================
 -- VIEW: Monthly cashflow summary (Single-Row, Familie) = cashflow_summary_by_scope 'family'.
@@ -893,7 +935,7 @@ CROSS JOIN LATERAL (
 -- ============================================================
 CREATE VIEW finance.monthly_cashflow_summary AS
 SELECT monthly_income, monthly_consumption, monthly_principal, monthly_obligations, monthly_free, monthly_saving,
-       monthly_account_change, has_fx_gap, income_count, consumption_count, loan_count, saving_count
+       monthly_account_change, has_fx_gap, income_count, consumption_count, loan_count, saving_count, monthly_from_investments, investments_fx_gap
 FROM finance.cashflow_summary_by_scope WHERE scope = 'family';
 
 -- ============================================================
@@ -903,7 +945,7 @@ FROM finance.cashflow_summary_by_scope WHERE scope = 'family';
 -- ============================================================
 CREATE VIEW finance.parent_cashflow_summary AS
 SELECT monthly_income, monthly_consumption, monthly_principal, monthly_obligations, monthly_free, monthly_saving,
-       monthly_account_change, has_fx_gap, income_count, consumption_count, loan_count, saving_count
+       monthly_account_change, has_fx_gap, income_count, consumption_count, loan_count, saving_count, monthly_from_investments, investments_fx_gap
 FROM finance.cashflow_summary_by_scope WHERE scope = 'parent';
 
 -- ============================================================

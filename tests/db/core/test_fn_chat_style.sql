@@ -52,6 +52,11 @@ BEGIN
   IF agent.fn_chat_style(900403) IS DISTINCT FROM 'neutral' THEN
     RAISE EXCEPTION 'FAIL chat_style [Befehl/Marker zaehlen mit: %]', agent.fn_chat_style(900403); END IF;
 
+  -- eigene Meldungen des Systems sind keine Nachrichten des Nutzers
+  INSERT INTO agent.orchestrator_chat_memory (session_id, message) SELECT '900403', '{"type":"human","content":"[Proactive message]"}' FROM generate_series(1, 3);
+  IF agent.fn_chat_style(900403) IS DISTINCT FROM 'neutral' THEN
+    RAISE EXCEPTION 'FAIL chat_style [eigene Meldungen zaehlen mit: %]', agent.fn_chat_style(900403); END IF;
+
   -- lange Saetze ohne Emoji -> neutral
   FOR i IN 1..6 LOOP
     INSERT INTO agent.orchestrator_chat_memory (session_id, message)

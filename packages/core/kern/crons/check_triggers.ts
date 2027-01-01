@@ -5,6 +5,7 @@ import type { CronResult, Json, JsonObject, Renderer } from '../../../../provisi
 import { packageKnowledge } from '../lib/manifests.ts';
 import { modelId } from '../lib/model_id.ts';
 import { webValue } from '../lib/monitor_value.ts';
+import { noteProactiveTurn } from '../lib/proactive_note.ts';
 
 const { advisorDomains, advisorPackage } = packageKnowledge();
 const KEYS = ['core.monitor.title', 'core.monitor.fired', 'core.monitor.date_reached', 'core.monitor.drawdown', 'core.monitor.threshold', 'core.monitor.threshold_previous', 'core.enum.comparator.gte', 'core.enum.comparator.lte', 'core.monitor.source',
@@ -52,6 +53,11 @@ function message(r: Renderer, { fired, info, problems }: Evaluated): string {
   return lines.join('\n');
 }
 
+// Was Wächter-Agent und Verteiler sich merken, damit „erinnere mich nochmal“ diese Meldung trifft. Ein langer Name oder eine Adresse darin verwürfe
+// die ganze Notiz, darum gekürzt; den Rest liest der Agent über die id.
+const noteOf = ({ fired, info, problems }: Evaluated): Json => ([['core.monitor.fired', fired], ['core.monitor.info', info], ['core.monitor.problems', problems]] as const)
+  .flatMap(([value, entries]) => entries.map((e) => ({ kind: 'tpl', value, params: { id: e.id, label: [...e.label.replaceAll('://', ' ')].slice(0, 80).join(''), ...(e.due_date ? { due_date: e.due_date } : {}) } })));
+
 export default defineCron({
   scheduleKey: 'monitor_triggers',
   // Eigener Schalter statt cron_enable: feature.monitor_triggers, unten gelesen.
@@ -82,6 +88,7 @@ export default defineCron({
       await ctx.write({ fn: 'agent.fn_monitor_reset_unsent', role: 'host' }, { trigger_ids: r.fired.map((f) => f.id), problem_ids: r.problems.map((p) => p.id), info_ids: r.info.map((i) => i.id) });
       throw new KernError('telegram', 'monitor_alert_unsent', { cause });
     }
+    await noteProactiveTurn(ctx, { chatId: ctx.ownerChatId, agent: 'agent.monitor', msg: noteOf(r) });
     return { ...counts, sent: true };
   },
 });

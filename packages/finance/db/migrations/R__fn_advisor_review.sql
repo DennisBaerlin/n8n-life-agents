@@ -25,8 +25,8 @@
 --   Cashflow-/Liquiditaets-Fluss-Checks (kein Plan-Fakt noetig), beide aus finance.monthly_cashflow_summary
 --     (Konsum/Tilgung/Sparen getrennt): cashflow_coverage = hart monthly_free<0 (Pflichtausgaben =
 --     Konsum + Kreditrate uebersteigen die Einnahmen) + sanfter Puffer advisor.cashflow_buffer_pct/_nudge;
---     savings_squeeze = monthly_free>=0 aber Sparen>0 und monthly_account_change<0 (Sparraten leeren das Girokonto;
---     advisor.savings_squeeze_nudge). Guard monthly_income>0. has_fx_gap -> Zusatzsatz "unvollstaendig".
+--     savings_squeeze = monthly_free>=0 aber Sparen>0 und monthly_account_change<0 (Sparraten leeren das Girokonto trotz Uebertraegen
+--     aus Geldanlagen, v_inflow; advisor.savings_squeeze_nudge). Guard monthly_income>0. has_fx_gap -> Zusatzsatz "unvollstaendig".
 --     „frei“ und Kontoveraenderung rechnen den Alltag ein (fn_household_everyday_month), Basis-Satz je Meldung.
 --   Notreserve-Alert emergency_reserve aus finance.fn_emergency_reserve_status; finance.fn_liquidity_snapshot liefert nur
 --     earmarked_eur (Sparziel-Ruecklagen, von der Cash-Klasse abgezogen). Zielmix-Drift normiert die Soll-Anteile der
@@ -141,9 +141,9 @@ DECLARE
     v_cf           record;    -- finance.monthly_cashflow_summary (Konsum/Tilgung/Sparen getrennt)
     v_ev           record;    -- finance.fn_household_everyday_month(): Alltag je Monat
     v_free         numeric;   -- frei nach Alltag = monthly_free + Alltag
-    v_chg          numeric;   -- Kontoveraenderung nach Alltag = monthly_account_change + Alltag
+    v_reserved     numeric;   v_chg numeric;   -- Kontoveraenderung nach Alltag = monthly_account_change + Alltag
     v_basis_tpl    jsonb;     -- Satz, womit gerechnet wurde (fest + Alltag), NULL ohne Alltag
-    v_basis_more   jsonb;     -- Satz, dass der Alltag ganz oder fuer einen Teil der Konten fehlt
+    v_inflow text; v_basis_more jsonb;     -- Satz, dass der Alltag ganz oder fuer einen Teil der Konten fehlt
     v_months       int := core.fn_config_require('finance', 'finance', 'everyday_window_months')::int;  -- volles Fenster der Schaetzung in Monaten
     v_cls          jsonb := '{}'::jsonb;   -- handelbare Klasse -> Wert (ohne Kind; cash = freies Cash)
     v_gap_cls      text[]; v_cls_gap boolean;   -- Klassen mit Wert ohne Wechselkurs; eine davon im Plan
@@ -169,12 +169,14 @@ BEGIN
     v_drift_tol := COALESCE(NULLIF(v_alloc->>'rebalance_drift_pp','')::numeric, 5);
     -- eine Lese-Adresse fuer freies Cash/Pflicht-Basis und fuer den Monats-Cashflow
     v_snap := finance.fn_liquidity_snapshot();
+    v_reserved := (v_snap->>'earmarked_eur')::numeric + (v_snap->>'emergency_eur')::numeric;   -- Sparziele + gedeckte Notreserve
     SELECT * INTO v_cf FROM finance.monthly_cashflow_summary;
     -- „frei“ und Kontoveraenderung rechnen den Alltag ein (die
     -- regelmaessigen Zahlungen kennen Einkauf/Karte nicht); der Basis-Satz nennt, womit gerechnet wurde.
     SELECT * INTO v_ev FROM finance.fn_household_everyday_month();
     v_free := v_cf.monthly_free + v_ev.monthly_everyday;
     v_chg  := v_cf.monthly_account_change + v_ev.monthly_everyday;
+    v_inflow := CASE WHEN v_cf.monthly_from_investments > 0 THEN '_inflow' ELSE '' END;   -- Text-Variante, die den Zufluss in der Rechnung nennt
     v_basis_tpl := CASE WHEN v_ev.accounts > 0
         THEN core.fn_ui_tpl(CASE WHEN v_ev.fixed_accounts = v_ev.accounts THEN 'finance.advisor.cashflow_basis_everyday_fixed'
                                  WHEN v_ev.fixed_accounts > 0 THEN 'finance.advisor.cashflow_basis_everyday_mixed'
@@ -763,12 +765,11 @@ BEGIN
                 'value', round(v_chg, 2), 'target', 0,
                 'drift', round(abs(v_chg), 2),
                 'told_keys', '[{"source":"finance:told_owner","key":"savings_squeeze"}]'::jsonb,
-                'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.savings_squeeze', jsonb_build_object(
+                'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.savings_squeeze' || v_inflow, jsonb_build_object(
                            'gap', core.fn_ui_money(abs(v_chg)),
                            'saving', core.fn_ui_money(abs(v_cf.monthly_saving)),
-                           'free', core.fn_ui_money(v_free))),
-                       v_basis_tpl, v_basis_more,
-                       CASE WHEN v_cf.has_fx_gap THEN core.fn_ui_tpl('finance.advisor.cashflow_fx_gap') END));
+                           'free', core.fn_ui_money(v_free), 'inflow', core.fn_ui_money(v_cf.monthly_from_investments))), v_basis_tpl, v_basis_more,
+                       CASE WHEN v_cf.has_fx_gap OR v_cf.investments_fx_gap THEN core.fn_ui_tpl('finance.advisor.cashflow_fx_gap') END));
         END IF;
     END;
 
@@ -1066,15 +1067,14 @@ BEGIN
                              'version', v_digest->>'plan_version',
                              'date', core.fn_ui_date((v_digest->>'plan_published')::date))))
                END
-        || jsonb_build_array(NULL,
-               core.fn_ui_tpl('finance.advisor.digest_cashflow', jsonb_build_object(
+        || jsonb_build_array(NULL, core.fn_ui_tpl('finance.advisor.digest_cashflow' || v_inflow, jsonb_build_object(
                    'income', core.fn_ui_money((v_digest->>'income')::numeric),
                    'consumption', core.fn_ui_money((v_digest->>'consumption')::numeric),
                    'principal', core.fn_ui_money((v_digest->>'principal')::numeric), 'everyday', core.fn_ui_money((v_digest->>'everyday')::numeric),
                    'free', core.fn_ui_money((v_digest->>'free')::numeric), 'saving', core.fn_ui_money((v_digest->>'saving')::numeric),
-                   'account_change', core.fn_ui_money((v_digest->>'account_change')::numeric))))
+                   'account_change', core.fn_ui_money(v_chg, 'EUR', true), 'inflow', core.fn_ui_money(v_cf.monthly_from_investments))))
         || CASE WHEN v_basis_more IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_basis_more) END || jsonb_build_array(
-               core.fn_ui_tpl('finance.advisor.digest_cash', jsonb_build_object('value', core.fn_ui_money((v_digest->>'cash_total')::numeric))),
+               core.fn_ui_tpl('finance.advisor.digest_cash' || CASE WHEN v_reserved > 0 THEN '_reserved' ELSE '' END, jsonb_build_object('value', core.fn_ui_money((v_digest->>'cash_total')::numeric), 'reserved', core.fn_ui_money(v_reserved))),
                core.fn_ui_tpl('finance.advisor.digest_depot', jsonb_build_object('value', core.fn_ui_money((v_digest->>'depot_book_value')::numeric))),
                core.fn_ui_tpl('finance.advisor.digest_debt', jsonb_build_object('value', core.fn_ui_money((v_digest->>'debt_total')::numeric))),
                NULL,
@@ -1130,8 +1130,8 @@ BEGIN
     IF jsonb_array_length(v_reb) > 0 THEN
         v_lines := v_lines || jsonb_build_array(NULL, core.fn_ui_tpl('finance.advisor.digest_alloc_heading'))
             || (SELECT jsonb_agg(core.fn_ui_tpl(
-                       CASE WHEN (b->>'breach')::boolean THEN 'finance.advisor.digest_alloc_line_out'
-                            ELSE 'finance.advisor.digest_alloc_line' END,
+                       'finance.advisor.digest_alloc_line' || CASE WHEN NOT (b->>'breach')::boolean THEN ''   -- breach ist bei Kurs-Luecke nie wahr
+                            WHEN (b->>'actual_pct')::numeric = 0 AND b->>'key' <> 'cash' THEN '_empty' ELSE '_out' END,
                        jsonb_build_object('name', COALESCE(b->>'name', b->>'key'),
                                           'actual', core.fn_ui_num((b->>'actual_pct')::numeric, 1),
                                           'target', core.fn_ui_num((b->>'target_pct')::numeric, 1))))
@@ -1157,7 +1157,7 @@ BEGIN
         v_lines := v_lines || jsonb_build_array(NULL,
             COALESCE(v_dq_msg, jsonb_build_array(core.fn_ui_tpl('finance.advisor.dq_intro'))) || COALESCE(v_dq_price, '[]'::jsonb));
     END IF;
-    v_lines := v_lines || jsonb_build_array(NULL, core.fn_ui_tpl('finance.advisor.digest_triggers', jsonb_build_object(
+    v_lines := v_lines || jsonb_build_array(NULL, core.fn_ui_tpl('finance.advisor.digest_triggers' || CASE WHEN (v_digest->>'triggers_fired')::int > 0 THEN '_fired' ELSE '' END, jsonb_build_object(
                    'armed', core.fn_ui_num((v_digest->>'triggers_armed')::numeric),
                    'fired', core.fn_ui_num((v_digest->>'triggers_fired')::numeric))));
 

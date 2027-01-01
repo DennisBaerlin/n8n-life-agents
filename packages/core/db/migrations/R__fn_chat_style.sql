@@ -1,7 +1,7 @@
 -- ============================================================
 -- agent.fn_chat_style (grober Schreibstil eines Chats, read-only)
 --   Stufe aus den letzten 20 Nutzer-Nachrichten an den Router (agent.orchestrator_chat_memory, type 'human'), vorher
---   ohne [attachment ...]-Marker und /befehle; leere Reste zaehlen nicht. Konsumenten: Router-Flag user_style
+--   ohne [attachment ...]-Marker, /befehle und die Kennung eigener Meldungen ([Proactive message]); leere Reste zaehlen nicht. Konsumenten: Router-Flag user_style
 --   (Emoji-Spiegeln).
 --   Regeln (Konstanten unten): < 5 Nachrichten -> neutral; >= 30 % mit Emoji -> expressive; kein Emoji und
 --   Durchschnitt <= 25 Zeichen -> terse; sonst neutral. Emoji = Codepoints U+1F300-1FAFF und U+2600-27BF.
@@ -37,7 +37,7 @@ BEGIN
             SELECT x.message->>'content' AS c
               FROM agent.orchestrator_chat_memory x
              WHERE x.session_id = $1 AND x.message->>'type' = 'human'
-               AND jsonb_typeof(x.message->'content') = 'string'
+               AND jsonb_typeof(x.message->'content') = 'string' AND x.message->>'content' <> '[Proactive message]'
              ORDER BY x.id DESC
              LIMIT $2),
         t AS (

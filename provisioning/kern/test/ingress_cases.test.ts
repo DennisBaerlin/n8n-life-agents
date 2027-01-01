@@ -39,7 +39,7 @@ const REPLACED = ['ri52'];
 const reasonOf = (id: string): string | undefined => Object.entries(UNCHECKED).find(([, ids]) => ids.includes(id))?.[0];
 
 test('jeder Fall ist geladen, jede Ausnahme nennt einen Fall genau einmal', () => {
-  assert.equal(CASES.length, 264);
+  assert.equal(CASES.length, 267);
   const listed = [...Object.values(UNCHECKED).flat(), ...REPLACED];
   assert.deepEqual(listed.filter((id, i) => listed.indexOf(id) !== i || !CASES.some((c) => c.id === id)), []);
 });

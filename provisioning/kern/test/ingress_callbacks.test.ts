@@ -280,6 +280,23 @@ test('Änderungen eines Mitglieds stehen am Morgen beim Owner, mehrere in einer 
   assert.deepEqual((await tap(PARTNER, 'tst:1', { db: down })).seen, [['ack', ''], ['mark', CHOSEN], ['alert', 'kern.ingress', 'db_unreachable']]);
 });
 
+test('Hinweis an den Owner sagt genau einmal, dass nichts zu tun ist: als Zeile neben anderen Sachen und allein, für jedes Paket und jede Sprache', async () => {
+  const nothing: Record<string, RegExp> = { de: /nichts tun/gi, en: /nothing (for you )?to do|do not (need|have) to do anything/gi, ko: /하실 일/g };
+  const notices = await admin.many<{ key: string; lang: string; text: string }>("SELECT key, lang, text FROM core.ui_texts WHERE key LIKE '%.owner\\_notice%' ORDER BY key, lang");
+  assert.ok(new Set(notices.map((n) => n.key)).size >= 6, 'Hinweise der Pakete im Katalog');
+  for (const { key, lang, text: owner_notice } of notices) {
+    await admin.many('DELETE FROM agent.morning_notes');
+    await admin.many("DELETE FROM core.notification_state WHERE source = 'morning_note'");
+    await admin.many("UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,language}', to_jsonb($1::text)) WHERE name = 'family'", [lang]);
+    await handler({ ok: true, owner_notice });
+    await tap(PARTNER, 'tst:1');
+    await admin.many("SELECT core.fn_morning_notes_due('kern_erika')");
+    const [said] = await admin.many<{ row: string; alone: string }>(`SELECT core.fn_ui_render_values(i->'text', $1) #>> '{}' AS row, i->'reply'->>'text' AS alone
+      FROM core.fn_morning_note_item('kern_erika', 'note:member:' || to_char(core.fn_today(), 'YYYYMMDD'), true) i`, [lang]);
+    for (const [where, t] of Object.entries(said!)) assert.equal(t?.match(nothing[lang]!)?.length, 1, `${key} ${lang} ${where}: ${t}`);
+  }
+  await admin.many("UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,language}', '\"de\"') WHERE name = 'family'");
+});
 test('Knopf mit Dienst: erst die Ansage, dann ist der Chat frei, dann läuft er; nach einer Absage nie', async () => {
   const run = { service: 'finance:search_price', args: { holding_id: '7' }, tap: 'price_gap:7' };
   await handler({ ok: true, edit: { mode: 'keep' }, reply: { text: 'Ich suche.' }, run });

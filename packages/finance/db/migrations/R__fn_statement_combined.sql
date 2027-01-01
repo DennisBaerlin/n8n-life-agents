@@ -208,7 +208,7 @@ $$;
 -- fn_statement_match_notes (READ, STABLE): Kartenhinweise zu aufgeteilten, am Namen und an einem anderen Tag erkannten Zeilen (fn_statement_prepare, unter "Abgehakt").
 --   Eingabe: zu buchende Treffer, Waehrung. RUECKGABE: [{kind:'note', value, params}] je weiterem Teil (statement_combined_extra =
 --   Mehrbetrag, _split = sonst), dann je geratenem Absender statement_combined_guess, dann je Stufe F statement_named und je Stufe D
---   statement_other_day.
+--   statement_other_day (paid = Buchungstag der Bank).
 CREATE OR REPLACE FUNCTION finance.fn_statement_match_notes(p_matched jsonb, p_currency text)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -231,7 +231,7 @@ BEGIN
               FROM jsonb_array_elements(p_matched) m WHERE m->>'stage' = 'F'
               UNION ALL
               SELECT 4, (m->>'line_idx')::int, m->>'name', jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_other_day',
-                         'params', jsonb_build_object('name', m->>'name', 'due', core.fn_ui_date((m->>'due_date')::date)))
+                         'params', jsonb_build_object('name', m->>'name', 'paid', core.fn_ui_date((m->>'booked_on')::date), 'due', core.fn_ui_date((m->>'due_date')::date)))
               FROM jsonb_array_elements(p_matched) m WHERE m->>'stage' = 'D') q), '[]'::jsonb);
 END;
 $$;

@@ -1701,6 +1701,7 @@
   "core.note.btn_member_done": "변경 내용 확인함",
   "core.note.member_head": "👥 우리 가구의 새 소식:",
   "core.note.member_detail": "• {notice}",
+  "core.note.member_foot": "따로 하실 일은 없어요.",
   "core.note.ready_one": "설정이 모두 끝났어요. 이제 시작할 수 있어요.",
   "core.note.btn_ready": "시작 방법 보기",
   "core.note.btn_ready_done": "시작 방법 표시함",

@@ -146,10 +146,10 @@ async function registryTap(t: Tap, chatType: string): Promise<string | undefined
     await d.tg.sendText(uid, text, { buttons: [...rows, [more]] });
   }
   if (r.owner_notice) {
-    // Mehrere Änderungen derselben Person werden eine Zeile.
+    // Mehrere Änderungen derselben Person werden eine Zeile. Dass nichts zu tun ist, sagen nur core.note.member_one und _foot, nie der Hinweis selbst.
     const values = { notice: r.owner_notice };
     try {
-      if (await noteForOwner(d.db, { grp: 'member', key: `member:${t.personId}`, emoji: '👥', values, detail: values })) d.log('ingress_step', { update_id: c.updateId, step: 'owner_note' });
+      if (await noteForOwner(d.db, { grp: 'member', key: `member:${t.personId}`, emoji: '👥', values, detail: values, footKey: 'core.note.member_foot' })) d.log('ingress_step', { update_id: c.updateId, step: 'owner_note' });
     } catch (err) { await d.alert('kern.ingress', err); }
   }
   if (!route && r.route) d.log('ingress_error', { update_id: c.updateId, where: 'route', code: 'route_unknown' });

@@ -1701,6 +1701,7 @@
   "core.note.btn_member_done": "Change viewed",
   "core.note.member_head": "👥 New from your household:",
   "core.note.member_detail": "• {notice}",
+  "core.note.member_foot": "You do not need to do anything.",
   "core.note.ready_one": "Everything is set up, you can get started.",
   "core.note.btn_ready": "Show me how to start",
   "core.note.btn_ready_done": "First steps shown",

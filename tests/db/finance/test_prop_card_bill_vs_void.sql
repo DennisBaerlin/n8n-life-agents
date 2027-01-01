@@ -30,7 +30,7 @@ CREATE FUNCTION pg_temp.bild(p_acct int) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_build_object('stand', finance.fn_get_balance(p_acct), 'bis', (SELECT last_reconciled_at FROM finance.accounts WHERE id = p_acct),
     'tx', (SELECT jsonb_agg(jsonb_build_array(t.recurring_payment_id, t.recurring_due_date, t.transaction_date, t.amount) ORDER BY t.recurring_payment_id, t.recurring_due_date, t.amount)
            FROM finance.transactions t WHERE t.account_id = p_acct),
-    'fehlt', (SELECT jsonb_agg(jsonb_build_array(k.recurring_payment_id, k.due_date) ORDER BY 1) FROM finance.recurring_payment_skips k JOIN finance.recurring_payments r ON r.id = k.recurring_payment_id WHERE r.account_id = p_acct),
+    'fehlt', (SELECT jsonb_agg(jsonb_build_array(k.recurring_payment_id, k.due_date) ORDER BY k.recurring_payment_id, k.due_date) FROM finance.recurring_payment_skips k JOIN finance.recurring_payments r ON r.id = k.recurring_payment_id WHERE r.account_id = p_acct),
     'offen', (SELECT jsonb_agg(jsonb_build_array(o.name, o.due_date, o.amount) ORDER BY o.due_date, o.name) FROM finance.fn_card_payment_open(p_acct, '2026-01-01', '2026-05-31') o),
     'vorschau', (SELECT jsonb_agg(jsonb_build_array(f.due_date, f.recurring_payment_id, f.amount) ORDER BY f.due_date, f.recurring_payment_id, f.amount)
                  FROM finance.fn_account_planned_flows(p_acct, core.fn_today(), core.fn_today() + 40) f),

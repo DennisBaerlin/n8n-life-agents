@@ -86,9 +86,9 @@ BEGIN
     RAISE EXCEPTION 'FAIL stated_date [TT.MM. im Satz mit Betrag]';
   END IF;
   IF finance.fn_stated_date(v_today - 11, 'Stand am ' || to_char(v_today - 10, 'DD.MM.YYYY')) THEN RAISE EXCEPTION 'FAIL stated_date [anderer Tag genannt]'; END IF;
-  -- 1.250 zaehlt nicht als Datum (1.2. = 1. Februar, juengster nicht nach heute)
+  -- 1.250 zaehlt nicht als Datum (1.2. = 1. Februar, juengster vor heute: heute selbst gilt auch ohne Datum im Text)
   v_feb1 := make_date(extract(year FROM v_today)::int, 2, 1);
-  IF v_feb1 > v_today THEN v_feb1 := make_date(extract(year FROM v_today)::int - 1, 2, 1); END IF;
+  IF v_feb1 >= v_today THEN v_feb1 := make_date(extract(year FROM v_today)::int - 1, 2, 1); END IF;
   IF finance.fn_stated_date(v_feb1, 'Es sind 1.250') THEN RAISE EXCEPTION 'FAIL stated_date [1.250 als Datum]'; END IF;
   RAISE NOTICE 'PASS fn_stated_date [leer, heute, feste Schreibweisen, Betrag ist kein Datum]';
 

@@ -194,8 +194,8 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
     sendSticker: (chatId, webp) => send('sendSticker', chatId, multipart({ chat_id: chatId }, { field: 'sticker', name: 'sticker.webp', mime: 'image/webp', bytes: webp }), { attempts: 1, pauseMs: 0 }),
     react: (chatId, messageId, emoji) => show('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji }] }),
     // Ohne reply_markup nimmt Telegram die Knöpfe weg.
-    editText: (chatId, messageId, html) => show('editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', disable_web_page_preview: true }),
-    editCaption: (chatId, messageId, html) => show('editMessageCaption', { chat_id: chatId, message_id: messageId, caption: html, parse_mode: 'HTML' }),
+    editText: (chatId, messageId, html, buttons) => show('editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: keyboard(buttons) }),
+    editCaption: (chatId, messageId, html, buttons) => show('editMessageCaption', { chat_id: chatId, message_id: messageId, caption: html, parse_mode: 'HTML', reply_markup: keyboard(buttons) }),
     editButtons: (chatId, messageId, buttons) => show('editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: keyboard(buttons) }),
     answerCallback: (callbackId, text) => show('answerCallbackQuery', { callback_query_id: callbackId, text: text || undefined }),
     // Leerer Entwurf = Anzeige „Thinking…“; es gibt sie nur in privaten Chats.

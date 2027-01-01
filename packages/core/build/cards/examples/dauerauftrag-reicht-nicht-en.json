@@ -1,0 +1,10 @@
+{ "template": "notice", "lang": "en", "data": {
+  "title": "Standing order too low",
+  "accounts": [{"symbol": "💶", "name": "from Girokonto", "detail": "Lindenbank"}, {"symbol": "🏦", "name": "to Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"change": {"before": {"label": "Before", "value": "€1,400.00"}, "after": {"label": "After", "value": "€1,550.00"}}},
+    {"fact": {"name": "Effective from", "value": "1 February"}},
+    {"fact": {"name": "When", "value": "on day 1 of each month"}}
+  ],
+  "hint": "Change the standing order at Lindenbank yourself",
+  "stamp": "as of 12/01/2027" }, "theme": "light" }

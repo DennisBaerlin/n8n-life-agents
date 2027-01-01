@@ -70,7 +70,7 @@ Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku
 
 ## Karten-Regeln
 
-Vom Owner freigegeben, für jede Karte im Chat; die Übersicht-App folgt ihnen sinngemäß. Umgesetzt in der Vorlage `notice`, bis auf die Regeln 12 und 13: Die kommen mit der ersten Karte, die sie braucht. `list`, `progress` und `object` haben noch die alte Form und werden angeglichen; bis dahin gilt für sie *Bild-Karten*.
+Vom Owner freigegeben, für jede Karte im Chat; die Übersicht-App folgt ihnen sinngemäß. Umgesetzt in der Vorlage `notice`. `list`, `progress` und `object` haben noch die alte Form und werden angeglichen; bis dahin gilt für sie *Bild-Karten*.
 
 1. **Aufbau:** oben getönt Titel, Konto und bei Listen die Summe, darunter weiß die Angaben, unten der Stand. Der Farbwechsel trennt Konto und Beträge. Titel höchstens vier Wörter; bei einer Meldung nennt er das Problem („Dauerauftrag reicht nicht“).
 2. **Konto:** Symbol, Name, darunter klein die Bank. Dasselbe Konto hat überall dasselbe Symbol. Kennen wir die Bank nicht, fehlt die Zeile. Bei einer Überweisung „von …“ und „auf …“.
@@ -79,7 +79,7 @@ Vom Owner freigegeben, für jede Karte im Chat; die Übersicht-App folgt ihnen s
 5. **Änderung:** links „Vorher“, rechts „Nachher“, für Betrag, Tag, Konto und Bank gleich. Mehrere Änderungen: je ein Paar. Darunter „Gilt ab“, sobald es einen Tag gibt.
 6. **Warnung am Betrag:** höchstens zwei Wörter („ins Minus“, „unter Puffer“, „weicht ab“), rechts unter dem Betrag, den sie meint. Gleiche Lage, gleiches Wort, gleiche Farbe, auch in der App: „ins Minus“ rot, „unter Puffer“ gelb.
 7. **Text unter dem Bild:** höchstens zwei Sätze, zuerst der Grund, dann die Frage.
-8. **Knöpfe:** zwei Antworten, die sagen, was passiert („Ja, merken“), darunter höchstens eine Reihe weitere, darin „Als Text zeigen“. Eine dritte Antwort („Einzeln wählen“) steht neben „Als Text zeigen“ (`beside_text`). „Solche Erinnerungen abschalten“ steht nur an der Text-Fassung. Nach einer Erklärung („So gerechnet“) bleiben die Antworten da.
+8. **Knöpfe:** zwei Antworten, die sagen, was passiert („Ja, merken“), darunter höchstens eine Reihe weitere, darin „Als Text zeigen“. Eine dritte Antwort („Einzeln wählen“) steht neben „Als Text zeigen“ (`row`). „Solche Erinnerungen abschalten“ steht nur an der Text-Fassung. Nach einer Erklärung („So gerechnet“) bleiben die Antworten da.
 9. **Schreibweise:** Beträge mit Cent, Tage als „1. Februar“, das Jahr nur, wenn es nicht das laufende ist. Der Stand hat immer das volle Datum.
 10. **Kinder und Balken:** Geld der Kinder hat einen eigenen Abschnitt und zählt nicht zur Summe. Ein Balken zeigt nur, wie viel geschafft ist.
 11. **Ein Wort für erledigte Termine:** Ist eine geplante Zahlung erledigt, heißt sie überall „abgehakt“ („Wird abgehakt“, „habe ich abgehakt“), nie „gilt als bezahlt“ oder „erledigt“.

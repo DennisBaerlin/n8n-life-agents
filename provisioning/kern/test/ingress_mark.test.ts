@@ -15,7 +15,7 @@ const TAPPED = 'rem:off:1';
 const KEYS = { inline_keyboard: [[{ text: 'Andere', callback_data: 'rem:on:1' }], [{ text: 'Ausschalten', callback_data: TAPPED }]] };
 const CHAT = { id: 900501, type: 'private' };
 
-type Edit = { kind: string; chat_id: string; message_id: string; html: string };
+type Edit = { kind: string; chat_id: string; message_id: string; html: string; buttons?: InlineButton[][] };
 // tapLine: was core.fn_tap_line lieferte; Error = Datenbank weg.
 async function both(m: Partial<TgMessage>, mode: MarkMode = 'choice', append = '', tapLine: string | null | Error = 'Ausgeschaltet', rows?: InlineButton[][]) {
   const message = { message_id: 7, chat: CHAT, reply_markup: KEYS, ...m } as TgMessage;
@@ -23,7 +23,7 @@ async function both(m: Partial<TgMessage>, mode: MarkMode = 'choice', append = '
   const edits: Edit[] = [];
   const keys: unknown[][] = [];
   const db = { as: () => ({ async fn(name: string, p: JsonObject) { asked.push({ name, ...p }); if (tapLine instanceof Error) throw tapLine; return { line: tapLine }; } }) } as unknown as Db;
-  const edit = (as: string) => async (chat: string, id: number, text: string) => { edits.push({ kind: as, chat_id: chat, message_id: String(id), html: text }); return true; };
+  const edit = (as: string) => async (chat: string, id: number, text: string, buttons?: InlineButton[][]) => { edits.push({ kind: as, chat_id: chat, message_id: String(id), html: text, ...(buttons ? { buttons } : {}) }); return true; };
   const { log, rows: said } = collectLog();
   await markTapped({ message, data: TAPPED, chatId: '900501', mode, append, ...(rows ? { rows } : {}) }, { db, tg: { editText: edit('text'), editCaption: edit('caption'), editButtons: async (...a: unknown[]) => { keys.push(a); return true; } } as unknown as TelegramOut, log });
   return { edits, keys, asked, log: said };
@@ -69,6 +69,15 @@ test('Liste mit Knöpfen je Nummer: Der Text bleibt, nur die Knöpfe wechseln; i
     const last = await both({ text: 'Liste' }, 'rows', 'alles gesagt', 'Ausgeschaltet', none);
     assert.deepEqual([last.edits, last.keys, last.edits[0]!.html], [await values.recorded('Liste ohne Rest'), [], 'Liste\n\nalles gesagt']);
   }
+});
+
+test('Satz und neuer Knopf an derselben Nachricht: ein Aufruf, am Bild ersetzt der Satz die Frage, am Text steht er darunter', async () => {
+  const rows = [[{ text: 'Bei Lindenbank erledigt', data: 'btodo:4:4' }]];
+  const of = async (m: Partial<TgMessage>, mode: MarkMode) => { const r = await both(m, mode, 'Gut, ab 1. Februar.', null, rows); assert.deepEqual(r.keys, [], 'kein zweiter Aufruf'); return r.edits.map((e) => [e.kind, e.html, e.buttons]); };
+  assert.deepEqual(await of({ caption: 'Änderst du ihn?' }, 'replace'), [['caption', 'Gut, ab 1. Februar.', rows]]);
+  assert.deepEqual(await of({ text: 'Von: Girokonto' }, 'replace'), [['text', 'Von: Girokonto\n\nGut, ab 1. Februar.', rows]]);
+  assert.deepEqual(await of({ caption: 'Änderst du ihn?' }, 'choice'), [['caption', 'Änderst du ihn?\n\nGut, ab 1. Februar.', rows]]);
+  assert.deepEqual((await both({ text: 'x' }, 'replace', 'Gut.', null, [])).edits.map((e) => 'buttons' in e), [false], 'leere Liste = keine Knöpfe');
 });
 
 test('Grenzen: 4096 Zeichen Text, 1024 sichtbare Zeichen Bildunterschrift, 1000 Zeichen Zeile', async () => {

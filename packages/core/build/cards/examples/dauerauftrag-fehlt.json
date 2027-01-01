@@ -6,4 +6,5 @@
     {"fact": {"name": "Gilt ab", "value": "1. Februar"}},
     {"fact": {"name": "Wann", "value": "am 1. jedes Monats"}}
   ],
+  "hint": "Dauerauftrag bei Lindenbank selbst einrichten",
   "stamp": "Stand 12.01.2027" }, "theme": "light" }

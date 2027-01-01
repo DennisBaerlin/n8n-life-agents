@@ -340,4 +340,91 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'PASS [N4 kein Vorschlag]';
 END $$;
+
+-- (K2) markiert, aber nie eine Abrechnung: nach der Frist fehlen die Termine, und beim zweiten kommt die Kuendigungs-Frage, auch wenn jeder erst
+--      in einem viel spaeteren Auszug uebersprungen wird. Lauf 2: jeder Auszug beginnt erst am 71. Tag nach dem Termin, den er ueberspringt
+DO $$
+DECLARE a int; s int; v jsonb; k text; e date[]; v_from date;
+BEGIN
+  FOR i IN 1..2 LOOP
+    a := pg_temp.acct(); s := pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 5)); PERFORM pg_temp.mark(s), pg_temp.sender(a);
+    k := '$[*] ? (@.metric_key == "recurring_missing:' || s || '")';
+    e := CASE i WHEN 1 THEN ARRAY[pg_temp.day(1, 31), pg_temp.feb(), pg_temp.day(3, 31), pg_temp.day(4, 30)]
+                ELSE ARRAY[pg_temp.day(1, 5) + 70, pg_temp.day(2, 5) + 70, pg_temp.day(4, 30)] END;
+    v_from := pg_temp.day(1, 1);
+    FOR n IN 1..cardinality(e) LOOP
+      PERFORM pg_temp.run(a, v_from, e[n], 1000); v_from := e[n] + 1;
+      PERFORM pg_temp.soll(format('K2 Termine %s %s', i, n), pg_temp.state(s), CASE cardinality(e) - n WHEN 0 THEN 'fehlt 05.01. 05.02.' WHEN 1 THEN 'fehlt 05.01.' ELSE '' END);
+      v := finance.fn_advisor_review('finance')->'alerts';
+      PERFORM pg_temp.soll(format('K2 Frage %s %s', i, n), (v @? k::jsonpath)::text, (n = cardinality(e))::text);
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'PASS [K2 Fehlen nach der Frist]';
+END $$;
+
+-- (R) markierte Zahlung ging direkt vom Konto ab und kam zurueck: Die Bank holt sie nach, die Abrechnung hakt sie nicht ab. In einem wie in zwei Auszuegen
+DO $$
+DECLARE a int; s int; p jsonb; v_from date;
+  l jsonb := jsonb_build_array(pg_temp.line(pg_temp.day(1, 21), -14.99, 'Beispiel Streaming'), pg_temp.line(pg_temp.day(1, 25), 14.99, 'Beispiel Streaming') || '{"purpose":"Ruecklastschrift"}'::jsonb);
+  b jsonb := pg_temp.bill(pg_temp.day(2, 5), 200);
+BEGIN
+  FOR i IN 1..2 LOOP
+    a := pg_temp.acct(); s := pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 20)); PERFORM pg_temp.mark(s), pg_temp.sender(a);
+    v_from := pg_temp.day(1, 1);
+    IF i = 2 THEN PERFORM pg_temp.run(a, v_from, pg_temp.day(1, 31), 1000, l); v_from := pg_temp.day(2, 1); END IF;
+    p := pg_temp.run(a, v_from, pg_temp.day(2, 10), 1000, CASE i WHEN 1 THEN l || b ELSE jsonb_build_array(b) END);
+    PERFORM pg_temp.soll('R Termin ' || i, pg_temp.state(s), ''), pg_temp.soll('R Merker ' || i, pg_temp.bills(a), 'yes 05.02. 200.00 -> 200.00 0/0'),
+            pg_temp.soll('R Summen ' || i, pg_temp.sums(a), 'offen -200.00 einmalig 0.00 Rest -200.00 einzeln -200.00 Stand 800.00');
+    PERFORM pg_temp.run(a, pg_temp.day(2, 11), pg_temp.feb(), 800, jsonb_build_array(pg_temp.line(pg_temp.day(2, 12), -14.99, 'Beispiel Streaming'), pg_temp.line(pg_temp.day(2, 21), -14.99, 'Beispiel Streaming')));
+    PERFORM pg_temp.soll('R Nachholung ' || i, pg_temp.state(s), '20.01.=12.02.-14.99 20.02.=21.02.-14.99'),
+            pg_temp.soll('R danach ' || i, pg_temp.sums(a), 'offen 0.00 einmalig 0.00 Rest 0.00 einzeln - Stand 770.02');
+  END LOOP;
+  RAISE NOTICE 'PASS [R Ruecklastschrift]';
+END $$;
+
+-- (V) Export: die Abrechnung war im vorigen App-Stand nur vorgemerkt, dazu ist ein Uebertrag vom 18.10. noch unterwegs. 14,99 + 240,00 = 254,99
+--     stecken in den 398,20; der Uebertrag gehoert trotzdem hinter den bestaetigten Stand, sonst zaehlt er im naechsten Export noch einmal
+CREATE OR REPLACE FUNCTION core.fn_today(p_at timestamptz DEFAULT pg_catalog.now()) RETURNS date LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(NULLIF(current_setting('t_cb.today', true), '')::date, (p_at AT TIME ZONE pg_catalog.current_setting('TimeZone'))::date) $$;
+CREATE FUNCTION pg_temp.export(p_acct int, p_today date, p_app numeric, p_rows jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_p jsonb; v_prep jsonb; v_app jsonb;
+BEGIN
+  PERFORM set_config('t_cb.today', p_today::text, true);
+  v_p := jsonb_build_object('source', 'file', 'account_name', (SELECT name FROM finance.accounts WHERE id = p_acct), 'closing_balance', p_app::text, 'table', jsonb_build_object('rows',
+    '[["Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"]]'::jsonb
+    || (SELECT jsonb_agg(jsonb_build_array(r->>0, r->>0, r->>1, COALESCE(r->>4, ''), 'Direct Debit', r->>2, 'Hauptkonto', r->>3, '', '', '')) FROM jsonb_array_elements(p_rows) r)));
+  v_prep := finance.fn_statement_prepare(v_p);
+  v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+  IF (v_app->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Export nicht buchbar]: % / %', v_app, v_prep; END IF;
+  RETURN v_prep;
+END $$;
+DO $$
+DECLARE c_iban CONSTANT text[] := '{DE89370400440532013000,DE79000000000000000002}'; a int; b int; s int; j int; r jsonb; p jsonb; z jsonb := '[["2026-10-10","Lebensmittel","","-1.80"]]';
+BEGIN
+  FOR i IN 0..1 LOOP
+    PERFORM set_config('t_cb.today', '2026-10-01', true);
+    a := (finance.fn_create_account(jsonb_build_object('name', '__cb_v' || i, 'account_type', 'cash', 'currency', 'EUR', 'bank', 'N26', 'opening_balance', 1000, 'opening_balance_date', '2026-09-30'))->>'account_id')::int;
+    b := (finance.fn_create_account(jsonb_build_object('name', '__cb_w' || i, 'account_type', 'cash', 'currency', 'EUR', 'opening_balance', 500, 'opening_balance_date', '2026-09-30'))->>'account_id')::int;
+    UPDATE finance.accounts SET account_number = c_iban[i + 1] WHERE id = b;
+    s := pg_temp.rp(a, 'Beispiel-Streaming', -14.99, '2026-10-06'); j := pg_temp.rp(a, 'Jahresbeitrag Kegelclub', -240, '2026-10-06', 'year');
+    PERFORM pg_temp.sender(a);
+    IF i = 1 THEN PERFORM pg_temp.mark(s), pg_temp.mark(j); END IF;
+    PERFORM pg_temp.export(a, '2026-10-16', 600, z);
+    PERFORM pg_temp.soll('V Vormerkung ' || i, (SELECT export_gap::text FROM finance.bank_statements WHERE account_id = a), '-398.20');
+    PERFORM set_config('t_cb.today', '2026-10-21', true);
+    r := finance.fn_book_transfer(jsonb_build_object('from_account_id', b, 'to_account_id', a, 'amount', 100, 'transaction_date', '2026-10-18', 'from_account_name', '__cb_w' || i, 'to_account_name', '__cb_v' || i));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Uebertrag: %', r; END IF;
+    z := z || '[["2026-10-17","Musterbank","Kreditkartenabrechnung","-398.20"]]';
+    p := pg_temp.export(a, '2026-10-21', 600, z);
+    PERFORM pg_temp.soll('V Uebertrag ' || i, (SELECT string_agg(t.transaction_date::text, ' ') FROM finance.transactions t WHERE t.account_id = a AND t.amount = 100), '2026-10-21'),
+            pg_temp.soll('V ungeklaert ' || i, (p->>'rest_unexplained')::numeric(12,2)::text, '0.00'),
+            pg_temp.soll('V bestaetigt ' || i, finance.fn_get_balance_as_of(a, '2026-10-20')::numeric(12,2)::text, '600.00');
+    IF i = 1 THEN PERFORM pg_temp.soll('V Streaming', split_part(pg_temp.state(s), ' ', 1), '06.10.=17.10.-14.99'), pg_temp.soll('V Jahr', pg_temp.state(j), '06.10.=17.10.-240.00'); END IF;
+    p := pg_temp.export(a, '2026-10-26', 700, z || jsonb_build_array(jsonb_build_array('2026-10-22', 'Eigenes Konto', 'Uebertrag', '100.00', c_iban[i + 1])));
+    PERFORM pg_temp.soll('V naechster Export ' || i, concat_ws(' ', (p->>'unmatched_in')::numeric(12,2), (p->>'lump')::numeric(12,2), finance.fn_get_balance(a)::numeric(12,2)), '0.00 0.00 700.00');
+    z := '[["2026-10-10","Lebensmittel","","-1.80"]]';
+  END LOOP;
+  PERFORM set_config('t_cb.today', '', true);
+  RAISE NOTICE 'PASS [V Vormerkung und Uebertrag]';
+END $$;
 ROLLBACK;

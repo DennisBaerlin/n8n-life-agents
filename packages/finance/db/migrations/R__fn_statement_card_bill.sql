@@ -6,7 +6,8 @@
 --   sinkt um die Summe; Alltag, Einmaliges und Rest-Buchung rechnen damit ohne Sonderregel. Passt die Summe nicht, wird keiner abgehakt:
 --   welche fehlt, weiss nur der Nutzer.
 --   Eine von Hand gebuchte Abrechnung bleibt, wie sie ist (fn_card_bill_mark): Das Geld der Termine bis zu ihrem Tag ist schon gebucht,
---   also wartet keiner davon auf die naechste.
+--   also wartet keiner davon auf die naechste. Ein Termin, der direkt vom Konto abging und zurueckkam, steckt in keiner Abrechnung:
+--   die Bank holt ihn nach (fn_statement_retried).
 --   Eingabe: p_account_id, p_cut, p_period_end, p_lines, p_match {matched, unmatched, ...}
 --   RUECKGABE: {lines, match (p_match, neue Treffer stage K mit combined und card_bill, Betrag = Soll, ohne zu lernen; eine ganz
 --   aufgeteilte Zeile ist nicht mehr unmatched), keep [{recurring_payment_id, due_date}] (ueberspringt dieser Abgleich nicht: gerade
@@ -47,7 +48,8 @@ BEGIN
             SELECT COALESCE(jsonb_agg(to_jsonb(o) ORDER BY o.due_date, o.name, o.recurring_payment_id), '[]'::jsonb), COALESCE(sum(o.amount), 0)
             INTO v_due, v_sum
             FROM finance.fn_card_payment_open(p_account_id, GREATEST(b.real_d - v_days, v_hand + 1), b.real_d) o
-            WHERE NOT v_matched @> jsonb_build_array(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'due_date', o.due_date));
+            WHERE NOT v_matched @> jsonb_build_array(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'due_date', o.due_date))
+              AND NOT p_lines @> jsonb_build_array(jsonb_build_object('returned', jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'due_date', o.due_date)));
         END IF;
         v_fits := v_sum <= b.amt;
         IF v_fits AND v_sum > 0 THEN
@@ -77,8 +79,8 @@ END;
 $$;
 
 -- fn_card_payment_open (READ, STABLE): offene Termine der Zahlungen, die ueber die Kreditkarte dieses Kontos laufen (fn_card_payment_marked),
---   nur Ausgaben, kein Uebertrag. Was eine von Hand gebuchte Abrechnung eines frueheren Auszugs schon enthaelt, wartet nicht mehr.
---   amount = Soll, positiv.
+--   nur Ausgaben, kein Uebertrag. Was eine von Hand gebuchte Abrechnung eines frueheren Auszugs schon enthaelt, wartet nicht mehr;
+--   was ein frueherer Auszug als Rueckgabe zeigte, wartet auf die Bank (fn_recurring_kept_open), nicht auf die Karte. amount = Soll, positiv.
 CREATE OR REPLACE FUNCTION finance.fn_card_payment_open(p_account_id int, p_from date, p_until date)
 RETURNS TABLE(recurring_payment_id int, due_date date, name text, amount numeric) LANGUAGE plpgsql STABLE AS $$
 BEGIN
@@ -91,7 +93,9 @@ BEGIN
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
     WHERE r.account_id = p_account_id AND r.target_account_id IS NULL AND r.amount < 0 AND finance.fn_card_payment_marked(r.id)
       AND NOT EXISTS (SELECT 1 FROM finance.bank_statements s, jsonb_array_elements(s.card_bills) b
-                      WHERE s.account_id = p_account_id AND b->>'status' = 'booked' AND (b->>'booked_on')::date >= o.due_date);
+                      WHERE s.account_id = p_account_id AND b->>'status' = 'booked' AND (b->>'booked_on')::date >= o.due_date)
+      AND NOT EXISTS (SELECT 1 FROM finance.bank_statements s
+                      WHERE s.account_id = p_account_id AND s.returned @> jsonb_build_array(jsonb_build_object('recurring_payment_id', r.id, 'due_date', o.due_date)));
 END;
 $$;
 

@@ -58,4 +58,30 @@ BEGIN
   PERFORM pg_temp.soll('4 Chat-Stand', pg_temp.flow(a, '2026-02-03', '2026-02-15'), '03.02. -14.99');   -- nur noch die zurueckgegebene
   RAISE NOTICE 'PASS [fn_card_payment_open]';
 END $$;
+
+-- Auszug von frueher, Vorschau ab heute: nur was vor dem bestaetigten Stand liegt und noch in der Frist ist, wartet. Spaetere Termine sind wie bei
+-- jeder anderen Zahlung (Strom) laengst abgebucht
+CREATE OR REPLACE FUNCTION core.fn_today(p_at timestamptz DEFAULT pg_catalog.now()) RETURNS date LANGUAGE sql STABLE AS $$ SELECT current_setting('t_cpo.today')::date $$;
+DO $$
+DECLARE a int; s int; r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES
+      ('5 ein Auszug zurueck',  DATE '2025-11-30', '2026-01-01', DATE '2026-01-01', '01.01. -14.99, 20.01. -50.00, 20.01. -14.99'),
+      ('5 ab dem Stand',        '2025-11-30', '2026-01-01', '2025-12-01', '20.12. -50.00, 20.12. -14.99, 01.01. -14.99, 20.01. -50.00, 20.01. -14.99'),
+      ('5 letzter Tag',         '2025-11-30', '2026-01-29', '2026-01-29', '29.01. -14.99'),
+      ('5 Frist vorbei',        '2025-11-30', '2026-01-30', '2026-01-30', '-'),
+      ('5 alter Auszug',        '2025-08-31', '2026-01-01', '2026-01-01', '20.01. -50.00, 20.01. -14.99'),
+      ('5 Auszug bis gestern',  '2025-12-31', '2026-01-01', '2026-01-01', '01.01. -14.99, 01.01. -14.99, 20.01. -50.00, 20.01. -14.99'),
+      ('5 ohne Auszug',         NULL,         '2026-01-01', '2026-01-01', '20.01. -50.00, 20.01. -14.99')
+    ) v(fall, bis, heute, ab, soll) LOOP BEGIN
+    PERFORM set_config('t_cpo.today', r.heute, true);
+    a := (finance.fn_create_account('{"name":"__cpo_alt__","account_type":"cash","currency":"EUR","opening_balance":"1000","opening_balance_date":"2025-07-31"}')->>'account_id')::int;
+    s := pg_temp.rp(a, 'Beispiel-Streaming', -14.99, CASE WHEN r.bis < '2025-09-01' THEN DATE '2025-08-20' ELSE '2025-11-20' END);
+    PERFORM pg_temp.mark(s), pg_temp.rp(a, 'Strom', -50, CASE WHEN r.bis < '2025-09-01' THEN DATE '2025-08-20' ELSE '2025-11-20' END);
+    IF r.bis IS NOT NULL THEN PERFORM pg_temp.run(a, '2025-08-01', r.bis, 1000); END IF;
+    PERFORM pg_temp.soll(r.fall, pg_temp.flow(a, r.ab, '2026-01-31'), r.soll);
+    RAISE EXCEPTION USING ERRCODE = 'RS001', MESSAGE = 'rollback';
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END; END LOOP;
+  RAISE NOTICE 'PASS [Vorschau mit altem Auszug]';
+END $$;
 ROLLBACK;

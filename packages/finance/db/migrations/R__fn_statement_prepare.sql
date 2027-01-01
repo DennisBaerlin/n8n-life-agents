@@ -996,9 +996,10 @@ BEGIN
     -- Bondora abgegangen, am 02.10. bei der Bank angekommen) -> apply verschiebt es auf period_end+1; es zaehlt nicht
     -- zum Stand am period_end (sonst Rest jetzt + zweiter Transfer im Folgemonat). Nicht, wenn der App-Stand es schon enthaelt:
     -- die App zieht einen Auftrag sofort ab, die Datei zeigt ihn spaeter. Was von der Luecke nur die Vormerkung des vorigen
-    -- Exports ausgleicht (dessen Zahlung jetzt als Zeile kam), zaehlt dabei nicht mit.
+    -- Exports ausgleicht (dessen Zahlung jetzt als Zeile kam), zaehlt dabei nicht mit: der volle Betrag der Bank, v_lines fuehrt von
+    -- einer Kreditkartenabrechnung nur noch den Rest.
     v_app_open := v_export_gap - CASE WHEN v_prev.period_end = v_cut AND v_prev.export_gap < 0
-        THEN LEAST(-v_prev.export_gap, COALESCE((SELECT -sum((l->>'amount')::numeric) FROM jsonb_array_elements(v_lines) l WHERE (l->>'amount')::numeric < 0), 0))
+        THEN LEAST(-v_prev.export_gap, COALESCE((SELECT -sum((l->>'amount')::numeric) FROM jsonb_array_elements(v_returned->'lines') l WHERE (l->>'amount')::numeric < 0), 0))
         ELSE 0 END;
     SELECT COALESCE(jsonb_agg(jsonb_build_object('transaction_id', t.id, 'amount', t.amount, 'tx_date', t.transaction_date,
                'name', t.description) ORDER BY t.id), '[]'::jsonb)

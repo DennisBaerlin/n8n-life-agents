@@ -127,6 +127,12 @@ BEGIN
   -- unter 100,00 steht der Rest nicht mehr einzeln da
   SELECT * INTO x FROM pg_temp.jan(110.00, '[["Beispiel-Streaming",14.99]]', false);
   PERFORM pg_temp.ok('J6', pg_temp.book(x.a, x.r), true), pg_temp.soll('J6', pg_temp.sums(x.a), 'offen -95.01 einmalig 0.00 Rest -95.01 einzeln - Stand 890.00');
+  -- der Nutzer hat die 200,00 selbst als einmalig eingeordnet: 174,02 bleiben es, Alltag 0,00
+  SELECT * INTO x FROM pg_temp.jan(200.00, two, false);
+  UPDATE finance.statement_expenses e SET is_oneoff = true FROM finance.bank_statements s WHERE s.id = e.statement_id AND s.account_id = x.a;
+  PERFORM pg_temp.ok('J7', pg_temp.book(x.a, x.r), true);
+  PERFORM pg_temp.soll('J7', (SELECT e.amount || ' ' || e.is_oneoff FROM finance.statement_expenses e JOIN finance.bank_statements s ON s.id = e.statement_id WHERE s.account_id = x.a), '-174.02 true'),
+          pg_temp.soll('J7 je Tag', (SELECT round(e.per_day, 2)::text FROM finance.fn_account_everyday_basis(x.a) e), '0.00');
   RAISE NOTICE 'PASS [J Ja zu Karte 2]';
 END $$;
 

@@ -4,6 +4,8 @@
 --   D2 erneut einlesen = beim ersten Mal (Buchungen, Rest, Einmaliges, Merker)
 --   D3 die Buchungen eines Auszugs ergeben zusammen immer seine Zeilen, und kein Termin ist doppelt erledigt
 --   D4 nachtraeglich in die Abrechnung gelegte Zahlungen aendern weder Kontostand noch Summe, und D1 gilt auch danach
+--   D5 Absender erst nach dem Einlesen bestaetigt (fn_card_bill_confirm) = vorher schon bekannt. Ausgenommen Auszuege, die selbst einen markierten
+--      Termin ueberspringen (Frist am Auszugsende abgelaufen, am Tag der Abrechnung noch nicht): sein Geld bleibt dann im Rest
 --   Dazu der Fall von Hand: 1.000,00, Abrechnung 398,20 mit 14,99 + 10,99. Alle Werte erfunden.
 BEGIN;
 CREATE FUNCTION pg_temp.acct() RETURNS int LANGUAGE sql AS $$
@@ -63,7 +65,7 @@ END $$;
 
 DO $$
 DECLARE
-  a int; l jsonb; v0 jsonb; v1 jsonb; v_rp int; v_amt numeric; v_ps date; v_pe date; v_stand numeric; v_voll int := 0; v_niedrig int := 0; v_spaet int := 0; v_st int; v_bills jsonb; v_namen text[] := ARRAY['Streaming', 'Musik', 'Zeitung', 'Cloud'];
+  a int; l jsonb; v0 jsonb; v1 jsonb; v_rp int; v_amt numeric; v_ps date; v_pe date; v_stand numeric; v_voll int := 0; v_niedrig int := 0; v_spaet int := 0; v_neu int := 0; v_rand boolean; v_st int; v_bills jsonb; v_namen text[] := ARRAY['Streaming', 'Musik', 'Zeitung', 'Cloud'];
 BEGIN
   PERFORM setseed(0.4);
   FOR i IN 1..15 LOOP BEGIN   -- je Runde zurueckgerollt, sonst waechst der Bestand mit
@@ -104,12 +106,21 @@ BEGIN
         RAISE EXCEPTION 'FAIL [D4 % %]: % / %', i, mon, l, pg_temp.bild(a); END IF;
       PERFORM pg_temp.undo(a);
       IF pg_temp.bild(a) IS DISTINCT FROM v0 THEN RAISE EXCEPTION 'FAIL [D1 % %]: % / % / %', i, mon, l, v0, pg_temp.bild(a); END IF;
+      UPDATE finance.card_bill_senders SET status = 'asked', answered_at = NULL WHERE account_id = a AND status = 'yes';
+      IF FOUND THEN
+        PERFORM pg_temp.run(a, v_ps, v_pe, l);
+        v_rand := EXISTS (SELECT 1 FROM finance.bank_statements s, jsonb_array_elements(s.skipped) x WHERE s.account_id = a AND s.period_end = v_pe AND finance.fn_card_payment_marked((x->>'recurring_payment_id')::int));
+        UPDATE finance.card_bill_senders SET status = 'yes', answered_at = now() WHERE account_id = a;
+        v_neu := v_neu + jsonb_array_length(finance.fn_card_bill_confirm(a));
+        IF NOT v_rand AND pg_temp.bild(a) IS DISTINCT FROM v1 THEN RAISE EXCEPTION 'FAIL [D5 % %]: % / % / %', i, mon, l, v1, pg_temp.bild(a); END IF;
+        PERFORM pg_temp.undo(a);
+      END IF;
       PERFORM pg_temp.run(a, v_ps, v_pe, l);
       IF pg_temp.bild(a) IS DISTINCT FROM v1 THEN RAISE EXCEPTION 'FAIL [D2 % %]: % / % / %', i, mon, l, v1, pg_temp.bild(a); END IF;
     END LOOP;
     RAISE EXCEPTION USING ERRCODE = 'RS001', MESSAGE = 'rollback';
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END; END LOOP;
-  IF v_voll < 30 OR v_niedrig < 3 OR v_spaet < 5 THEN RAISE EXCEPTION 'FAIL [zu wenig Faelle]: abgehakt %, zu niedrig %, spaeter %', v_voll, v_niedrig, v_spaet; END IF;
-  RAISE NOTICE 'PASS [D1-D4, abgehakt %, zu niedrig %, spaeter %]', v_voll, v_niedrig, v_spaet;
+  IF v_voll < 30 OR v_niedrig < 3 OR v_spaet < 5 OR v_neu < 30 THEN RAISE EXCEPTION 'FAIL [zu wenig Faelle]: abgehakt %, zu niedrig %, spaeter %, neuer Absender %', v_voll, v_niedrig, v_spaet, v_neu; END IF;
+  RAISE NOTICE 'PASS [D1-D5, abgehakt %, zu niedrig %, spaeter %, neuer Absender %]', v_voll, v_niedrig, v_spaet, v_neu;
 END $$;
 ROLLBACK;

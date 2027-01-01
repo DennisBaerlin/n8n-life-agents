@@ -81,7 +81,8 @@ BEGIN
     SELECT e.id INTO v_exp FROM finance.statement_expenses e WHERE e.statement_id = s.id AND e.amount = -v_rest
     ORDER BY abs(e.expense_date - (b->>'booked_on')::date), e.id LIMIT 1;
     IF v_new > 0 AND v_new >= s.expense_threshold THEN
-        UPDATE finance.statement_expenses e SET amount = -v_new, is_oneoff = e.is_oneoff AND v_new >= s.oneoff_threshold WHERE e.id = v_exp;
+        -- nur wer die Grenze jetzt unterschreitet, wird Alltag: darunter hat der Nutzer selbst „einmalig“ gesagt
+        UPDATE finance.statement_expenses e SET amount = -v_new, is_oneoff = e.is_oneoff AND NOT (v_rest >= s.oneoff_threshold AND v_new < s.oneoff_threshold) WHERE e.id = v_exp;
     ELSE
         DELETE FROM finance.statement_expenses e WHERE e.id = v_exp;
     END IF;

@@ -1867,6 +1867,7 @@
   "finance.card_bill.from_konto": "{account}",
   "finance.card_bill.from_account": "{account}",
   "finance.card_bill.list_item": "{name} {amount}",
+  "finance.card_bill.name_day": "{name} ({day})",
   "finance.card_bill.list_join": "{head}, {tail}",
   "finance.card_bill.list_and": "{head}, {tail}",
   "finance.card_bill.ask_bill": "이 출금이 신용카드 대금인가요?",

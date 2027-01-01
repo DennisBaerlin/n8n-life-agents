@@ -151,13 +151,11 @@ CREATE OR REPLACE FUNCTION finance.fn_card_bill_notes(p_bills jsonb, p_currency 
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 BEGIN
     RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('kind', 'note',
-                'value', CASE WHEN (b->>'rest')::numeric > 0 THEN CASE jsonb_array_length(q.names) WHEN 1 THEN 'finance.note.card_bill_rest_one' ELSE 'finance.note.card_bill_rest' END
-                              ELSE CASE jsonb_array_length(q.names) WHEN 1 THEN 'finance.note.card_bill_one' ELSE 'finance.note.card_bill' END END,
+                'value', CASE WHEN (b->>'rest')::numeric > 0 THEN CASE jsonb_array_length(b->'payments') WHEN 1 THEN 'finance.note.card_bill_rest_one' ELSE 'finance.note.card_bill_rest' END
+                              ELSE CASE jsonb_array_length(b->'payments') WHEN 1 THEN 'finance.note.card_bill_one' ELSE 'finance.note.card_bill' END END,
                 'params', jsonb_build_object('amount', core.fn_ui_money((b->>'amount')::numeric, p_currency), 'rest', core.fn_ui_money((b->>'rest')::numeric, p_currency),
-                                             'names', finance.fn_card_bill_list(q.names))) ORDER BY o), '[]'::jsonb)
+                                             'names', finance.fn_card_bill_list(finance.fn_card_bill_named(b->'payments')))) ORDER BY o), '[]'::jsonb)
               FROM jsonb_array_elements(p_bills) WITH ORDINALITY x(b, o)
-             CROSS JOIN LATERAL (SELECT jsonb_agg(jsonb_build_object('name', n.name) ORDER BY n.first, n.name) AS names
-                                   FROM (SELECT i->>'name' AS name, min(i->>'due_date') AS first FROM jsonb_array_elements(b->'payments') i GROUP BY 1) n) q
              WHERE b->>'status' = 'yes' AND jsonb_array_length(b->'payments') > 0);
 END;
 $$;

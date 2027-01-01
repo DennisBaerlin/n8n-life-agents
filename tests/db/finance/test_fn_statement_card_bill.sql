@@ -428,7 +428,7 @@ BEGIN
   RAISE NOTICE 'PASS [V Vormerkung und Uebertrag]';
 END $$;
 
--- (H) Satz auf der Buchungs-Karte je Abrechnung, in der etwas steckt: mit und ohne Rest, eine und zwei Zahlungen; zwei Termine derselben zaehlen als ein Name
+-- (H) Satz auf der Buchungs-Karte je Abrechnung, in der etwas steckt: mit und ohne Rest, eine und zwei Zahlungen; zwei Termine derselben stehen mit ihrem Tag
 DO $$
 DECLARE a int; x record; p jsonb;
 BEGIN
@@ -442,8 +442,8 @@ BEGIN
   END LOOP;
   a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.mark(pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 5)));
   p := pg_temp.run(a, pg_temp.day(1, 1), pg_temp.feb(), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 20), 100)));
-  PERFORM pg_temp.soll('H zwei Termine', (SELECT string_agg(e->>'value' || (e->'params'->>'names') || (e->'params'->'rest'->>'value'), ', ') FROM jsonb_array_elements(p->'card_lines') e WHERE e->>'value' LIKE 'finance.note.card_bill%'),
-      'finance.note.card_bill_rest_oneBeispiel-Streaming70.02');
+  PERFORM pg_temp.soll('H zwei Termine', (SELECT string_agg(e->>'value' || ' ' || (SELECT string_agg(z #>> '{}', '/') FROM jsonb_path_query(e->'params'->'names', '$.**.day ? (@.type() == "string")') z) || ' ' || (e->'params'->'rest'->>'value'), ', ')
+      FROM jsonb_array_elements(p->'card_lines') e WHERE e->>'value' LIKE 'finance.note.card_bill%'), 'finance.note.card_bill_rest 5/5 70.02');
   RAISE NOTICE 'PASS [H Satz auf der Karte]';
 END $$;
 ROLLBACK;

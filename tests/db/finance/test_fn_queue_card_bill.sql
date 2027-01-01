@@ -74,7 +74,9 @@ SELECT k, 'de', t, split_part(k, '.', 1) FROM (VALUES
   ('finance.open.card_low', 'Die Abrechnung vom {day} ist niedriger als geplant.'),
   ('finance.open.btn_card_bill', 'Abrechnung ansehen'),
   ('finance.open.btn_card_payments', 'Zahlungen ansehen'),
+  ('finance.card_bill.name_day', '{name} ({day})'),
   ('core.fmt.month_1', 'Januar'),
+  ('core.fmt.month_2', 'Februar'),
   ('core.fmt.month_12', 'Dezember'),
   ('core.fmt.day_month', '{day}. {month}'),
   ('core.fmt.day_month_year', '{day}. {month} {year}'),
@@ -366,5 +368,33 @@ BEGIN
   UPDATE finance.card_payments SET status = 'yes' WHERE root_id = r[1];
   PERFORM pg_temp.soll('7 Ja', pg_temp.missing(r[1]), 'false');
   RAISE NOTICE 'PASS [7 Kuendigungs-Frage]';
+END $$;
+-- [8] zwei Termine derselben Zahlung: der Tag steht dabei, in Liste, Bild und Meldung. Kontoname aus zwei Woertern; halb beantwortete Frage unter „Offen“
+DO $$
+DECLARE
+  a int; w text; j jsonb; d1 text := ' (' || pg_temp.tag(5, 'Januar') || ')'; d2 text := ' (' || pg_temp.tag(5, 'Februar') || ')';
+  twoy jsonb := '[["Beispiel-Streaming",14.99,true],["Musik-Abo",10.99,true]]';
+BEGIN
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.jan(a, 20.00, twoy);
+  PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.feb(), 980, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 20), 20.00))), pg_temp.queue(a);
+  w := pg_temp.shown(pg_temp.last());
+  PERFORM pg_temp.soll('8 Liste', split_part(split_part(w, 'insgesamt mehr: ', 2), '. Ist trotzdem', 1),
+      format('Beispiel-Streaming%1$s 14,99 €, Musik-Abo%1$s 10,99 €, Beispiel-Streaming%2$s 14,99 €, Musik-Abo%2$s 10,99 €', d1, d2));
+  PERFORM pg_temp.soll('8 Bild', split_part(w, 'GEPLANTE ZAHLUNGEN / ', 2),
+      format('Beispiel-Streaming%1$s 14,99 € / Musik-Abo%1$s 10,99 € / Beispiel-Streaming%2$s 14,99 € / Musik-Abo%2$s 10,99 €', d1, d2));
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.jan(a, 10.00, '[["Beispiel-Streaming",14.99,true]]');
+  PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.feb(), 990, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 20), 398.20))), pg_temp.queue(a);
+  PERFORM pg_temp.soll('8 Meldung', split_part(pg_temp.shown(pg_temp.last('card_bill_done')), 'DARIN ENTHALTEN / ', 2), format('Beispiel-Streaming%s 14,99 € / Beispiel-Streaming%s 14,99 €', d1, d2));
+
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct('Gemeinsames Konto'); PERFORM pg_temp.jan(a, 412.80, '[]'), pg_temp.queue(a);
+  PERFORM pg_temp.soll('8 Kontoname', split_part(pg_temp.shown(pg_temp.last()), '. Ist das', 1), 'Am ' || pg_temp.tag(20, 'Januar') || ' gingen 412,80 € vom Konto 🏦 Gemeinsames Konto ab');
+
+  FOR w, j IN SELECT * FROM (VALUES ('Laufen 2 Zahlungen über die Kreditkarte?', '{"step": 0}'::jsonb), ('Läuft Musik-Abo über die Kreditkarte?', '{"step": 1}')) v(x, y) LOOP
+    PERFORM pg_temp.soll('8 Offen ' || (j->>'step'), core.fn_ui_render_values(finance.fn_card_bill_open_text(j || '{"ask":"payments","items":[{"name":"Beispiel-Streaming"},{"name":"Musik-Abo"}]}', CURRENT_DATE)->'text', 'de') #>> '{}', w);
+  END LOOP;
+  RAISE NOTICE 'PASS [8 gleiche Namen]';
 END $$;
 ROLLBACK;

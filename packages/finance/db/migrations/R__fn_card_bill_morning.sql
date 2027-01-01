@@ -6,7 +6,7 @@
 --   Familie: fn_card_bill_open_item(prompt_id, payload) (READ) = Eintrag fuer finance.fn_open_items | NULL, wenn nichts mehr zu entscheiden
 --     ist oder zum selben Konto eine neuere Frage lebt.
 --   Familie: fn_card_bill_open_text(payload, tag der Abrechnung) (READ) = {text, button}.
---   payload wie finance.fn_card_bill_ask: {statement_id, bill, subject (= Konto), ask, items}.
+--   payload wie finance.fn_card_bill_ask: {statement_id, bill, subject (= Konto), ask, items, step (beim Einzeln-Waehlen)}.
 --   Tests: tests/db/finance/test_fn_queue_card_bill.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_card_bill_open_text(p jsonb, p_day date)
@@ -15,8 +15,9 @@ LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-    v_n    int   := CASE WHEN p->>'ask' = 'payments' THEN jsonb_array_length(p->'items') END;
-    v_vals jsonb := jsonb_build_object('day', core.fn_ui_day(p_day), 'n', v_n, 'name', p->'items'->0->>'name');
+    v_step int   := COALESCE((p->>'step')::int, 0);   -- davor ist schon geantwortet
+    v_n    int   := CASE WHEN p->>'ask' = 'payments' THEN jsonb_array_length(p->'items') - v_step END;
+    v_vals jsonb := jsonb_build_object('day', core.fn_ui_day(p_day), 'n', v_n, 'name', p->'items'->v_step->>'name');
 BEGIN
     RETURN jsonb_build_object(
         'text', core.fn_ui_tpl(CASE WHEN p->>'ask' = 'bill' THEN 'finance.open.card_bill' WHEN p->>'ask' = 'low' THEN 'finance.open.card_low'

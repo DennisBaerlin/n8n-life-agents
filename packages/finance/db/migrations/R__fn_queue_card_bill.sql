@@ -10,9 +10,24 @@
 --   Laeuft unter finance_rw: in agent.chat_prompts schreibt nur core.fn_queue_package_prompt.
 --   Familie: fn_card_bill_card(payload) (READ) = {card, options} einer Frage (payload aus fn_card_bill_ask mit account_id; ask low|bill|payments, mit step als einzelne Zahlung nur Text)
 --     bzw. der Meldung (ask done). Bild: Vorlage notice; mit mehr Zahlungen als cards.list_max_rows nur Text.
---   Familie: fn_card_bill_list(items, waehrung|NULL) (READ) = Aufzaehlung als Textbaustein: „A 1,00 €, B 2,00 €“ bzw. ohne Waehrung „A und B“.
+--   Familie: fn_card_bill_named(items) (READ) = items mit label: der Name, und bei mehreren Terminen mit demselben Namen dazu der Tag.
+--   Familie: fn_card_bill_list(items mit label, waehrung|NULL) (READ) = Aufzaehlung als Textbaustein: „A 1,00 €, B 2,00 €“ bzw. ohne Waehrung „A und B“.
 --   Tests: tests/db/finance/test_fn_queue_card_bill.sql
 -- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_card_bill_named(p_items jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    RETURN (SELECT COALESCE(jsonb_agg(q.i || jsonb_build_object('label', CASE WHEN q.twins > 1 AND q.i ? 'due_date'
+                       THEN core.fn_ui_tpl('finance.card_bill.name_day', jsonb_build_object('name', q.i->>'name', 'day', core.fn_ui_day((q.i->>'due_date')::date)))
+                       ELSE q.i->'name' END) ORDER BY q.n), '[]'::jsonb)
+              FROM (SELECT i, n, count(*) OVER (PARTITION BY i->>'name') AS twins FROM jsonb_array_elements(p_items) WITH ORDINALITY x(i, n)) q);
+END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_card_bill_named(jsonb) FROM public;
+
 CREATE OR REPLACE FUNCTION finance.fn_card_bill_list(p_items jsonb, p_currency text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql IMMUTABLE
@@ -25,8 +40,8 @@ DECLARE
 BEGIN
     -- core.fn_ui_text kennt keine Liste, darum haengt jedes Glied am vorigen
     FOR r IN SELECT i, n, count(*) OVER () AS cnt FROM jsonb_array_elements(p_items) WITH ORDINALITY x(i, n) ORDER BY n LOOP
-        v_one := CASE WHEN p_currency IS NULL THEN r.i->'name'
-                      ELSE core.fn_ui_tpl('finance.card_bill.list_item', jsonb_build_object('name', r.i->>'name', 'amount', core.fn_ui_money((r.i->>'amount')::numeric, p_currency))) END;
+        v_one := CASE WHEN p_currency IS NULL THEN r.i->'label'
+                      ELSE core.fn_ui_tpl('finance.card_bill.list_item', jsonb_build_object('name', r.i->'label', 'amount', core.fn_ui_money((r.i->>'amount')::numeric, p_currency))) END;
         v_out := CASE WHEN v_out IS NULL THEN v_one
                       ELSE core.fn_ui_tpl(CASE WHEN p_currency IS NULL AND r.n = r.cnt THEN 'finance.card_bill.list_and' ELSE 'finance.card_bill.list_join' END,
                                           jsonb_build_object('head', v_out, 'tail', v_one)) END;
@@ -48,7 +63,8 @@ DECLARE
     b      jsonb := (SELECT s.card_bills->(p->>'bill')::int FROM finance.bank_statements s WHERE s.id = (p->>'statement_id')::int);
     v_ask  text  := p->>'ask';
     v_step int   := (p->>'step')::int;
-    v_n    int   := jsonb_array_length(p->'items');
+    v_items jsonb := finance.fn_card_bill_named(CASE WHEN p->>'ask' = 'low' AND p->>'step' IS NULL THEN finance.fn_card_bill_low_left(p) ELSE p->'items' END);
+    v_n    int   := jsonb_array_length(v_items);
     v_fit  jsonb;
     v_vals jsonb;
     v_bill jsonb;
@@ -65,8 +81,8 @@ BEGIN
                    THEN core.fn_ui_tpl('finance.card_bill.bill_month', jsonb_build_object('month', core.fn_ui_tpl('core.fmt.month_' || (b->>'month'))))
                    ELSE core.fn_ui_tpl('finance.card_bill.bill') END;
     v_vals := jsonb_build_object('day', core.fn_ui_day((b->>'booked_on')::date), 'amount', core.fn_ui_money((b->>'amount')::numeric, a.currency), 'bill', v_bill,
-        'account', v_acc, 'from', core.fn_ui_tpl(CASE WHEN a.name ~* 'konto$' THEN 'finance.card_bill.from_konto' ELSE 'finance.card_bill.from_account' END, jsonb_build_object('account', v_acc)),
-        'list', finance.fn_card_bill_list(p->'items', a.currency), 'n', v_n, 'i', v_step + 1, 'name', p->'items'->COALESCE(v_step, 0)->>'name');
+        'account', v_acc, 'from', core.fn_ui_tpl(CASE WHEN a.name ~* '^\S*konto$' THEN 'finance.card_bill.from_konto' ELSE 'finance.card_bill.from_account' END, jsonb_build_object('account', v_acc)),
+        'list', finance.fn_card_bill_list(v_items, a.currency), 'n', v_n, 'i', v_step + 1, 'name', v_items->COALESCE(v_step, 0)->'label');
     v_body := jsonb_build_array(jsonb_build_object('row', jsonb_build_object('symbol', '💳', 'name', v_bill, 'value', v_vals->'amount')),
                                 jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.card_bill.debited_on'), 'value', v_vals->'day')));
 
@@ -89,9 +105,9 @@ BEGIN
     ELSIF v_ask = 'low' THEN
         v_title := 'finance.card_bill.title_low';
         v_body := v_body || jsonb_build_array(jsonb_build_object('section', jsonb_build_object('label', core.fn_ui_tpl('finance.card_bill.section_planned'))));
-        v_fit := (SELECT jsonb_agg(i) FROM jsonb_array_elements(p->'items') i WHERE (i->>'amount')::numeric <= (b->>'rest')::numeric);
+        v_fit := (SELECT jsonb_agg(i) FROM jsonb_array_elements(v_items) i WHERE (i->>'fits')::boolean);
         IF jsonb_array_length(v_fit) = 1 THEN
-            v_vals := v_vals || jsonb_build_object('name', v_fit->0->>'name');
+            v_vals := v_vals || jsonb_build_object('name', v_fit->0->'label');
             v_text := 'finance.card_bill.text_low_one'; v_cap := 'finance.card_bill.ask_low_one';
             v_btns := ARRAY['low_yes', 'low_no'];
         ELSE
@@ -114,9 +130,9 @@ BEGIN
             || CASE WHEN v_step IS NOT NULL OR v_n > core.fn_config_require('core', 'cards', 'list_max_rows')::int THEN '{}'::jsonb
                     ELSE jsonb_build_object('picture', jsonb_build_object('template', 'notice', 'caption', jsonb_build_object('key', v_cap, 'params', v_vals),
                         'data', jsonb_build_object('title', core.fn_ui_tpl(v_title), 'accounts', jsonb_build_array(finance.fn_card_account(a.id)),
-                            'body', v_body || COALESCE((SELECT jsonb_agg(jsonb_build_object('row', jsonb_build_object('name', i->>'name', 'value', core.fn_ui_money((i->>'amount')::numeric, a.currency),
+                            'body', v_body || COALESCE((SELECT jsonb_agg(jsonb_build_object('row', jsonb_build_object('name', i->'label', 'value', core.fn_ui_money((i->>'amount')::numeric, a.currency),
                                                            'symbol', finance.fn_recurring_symbol(COALESCE((i->>'head_id')::int, finance.fn_recurring_lineage_head((i->>'recurring_payment_id')::int))))) ORDER BY n)
-                                                 FROM jsonb_array_elements(p->'items') WITH ORDINALITY x(i, n)), '[]'::jsonb),
+                                                 FROM jsonb_array_elements(v_items) WITH ORDINALITY x(i, n)), '[]'::jsonb),
                             'stamp', core.fn_ui_tpl('core.list.stamp', jsonb_build_object('date', core.fn_ui_date(core.fn_today())))))) END);
 END;
 $$;

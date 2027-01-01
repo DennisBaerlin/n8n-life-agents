@@ -12,7 +12,9 @@
 --   RUECKGABE: payload der Prompt-Art card_bill {statement_id, bill (Platz in card_bills ab 0), account_id, subject (= Konto: je Konto lebt eine
 --     Frage), ask, items} | NULL. items bei payments [{root_id, head_id, name, amount, dates}], bei low [{recurring_payment_id, head_id, due_date,
 --     name, amount}] (alle, auch was nicht hineinpasst), sonst []. Beim Einzeln-Waehlen kommt step (Zahlung ab 0) dazu.
---   Familie: fn_card_bill_low(konto, abrechnung) (READ) = ihre Zahlungen aus low, die noch offen sind; fn_card_bill_live(payload) (READ) = die Frage
+--   Familie: fn_card_bill_low(konto, abrechnung) (READ) = ihre Zahlungen aus low, die noch offen sind; fn_card_bill_low_left(payload) (READ) =
+--     items einer Frage low, die noch offen sind, je mit pos (Platz ab 0) und fits (passt in den Rest): eine zweite offene Nachfrage kann sie
+--     inzwischen abgehakt haben; fn_card_bill_live(payload) (READ) = die Frage
 --     hat noch etwas zu entscheiden; fn_card_bill_asked(payload) (WRITE) = gestellt merken (Zaehler, Tag); fn_card_payment_asked(kopf) (READ) =
 --     zur Karte gefragt und hoechstens spending_price_reask_days her: so lange schweigt die Kuendigungs-Frage (fn_advisor_review).
 --   Tests: tests/db/finance/test_fn_queue_card_bill.sql
@@ -30,6 +32,22 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_card_bill_low(int, jsonb) FROM public;
+
+CREATE OR REPLACE FUNCTION finance.fn_card_bill_low_left(p jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    b      jsonb := (SELECT s.card_bills->(p->>'bill')::int FROM finance.bank_statements s WHERE s.id = (p->>'statement_id')::int);
+    v_open jsonb := finance.fn_card_bill_low((p->>'account_id')::int, b);
+BEGIN
+    RETURN (SELECT COALESCE(jsonb_agg(i || jsonb_build_object('pos', n - 1, 'fits', (i->>'amount')::numeric <= (b->>'rest')::numeric) ORDER BY n), '[]'::jsonb)
+              FROM jsonb_array_elements(p->'items') WITH ORDINALITY x(i, n)
+             WHERE v_open @> jsonb_build_array(jsonb_build_object('recurring_payment_id', i->'recurring_payment_id', 'due_date', i->'due_date')));
+END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_card_bill_low_left(jsonb) FROM public;
 
 CREATE OR REPLACE FUNCTION finance.fn_card_bill_ask(p_statement_id int, p_only text DEFAULT NULL)
 RETURNS jsonb
@@ -72,7 +90,7 @@ BEGIN
                       JOIN finance.recurring_payments hp ON hp.id = h.head AND hp.account_id = s.account_id
                      CROSS JOIN LATERAL (SELECT min(g.id) AS root_id FROM finance.recurring_payments g
                                           WHERE g.predecessor_id IS NULL AND g.id IN (SELECT finance.fn_recurring_lineage(h.head))) m
-                      LEFT JOIN finance.card_payments c ON c.root_id = m.root_id
+                      LEFT JOIN finance.card_payments c ON c.root_id = m.root_id AND c.account_id = s.account_id
                      WHERE (c.root_id IS NULL OR c.status = 'asked' AND c.ask_count < v_max)
                        AND EXISTS (SELECT 1 FROM finance.recurring_cashflow_classified f WHERE f.id IN (SELECT finance.fn_recurring_lineage(h.head))
                                                 AND f.cashflow_class = 'consumption' AND f.target_account_id IS NULL AND f.amount < 0)
@@ -103,10 +121,8 @@ BEGIN
     RETURN b IS NOT NULL AND CASE p->>'ask'
         WHEN 'bill' THEN NOT EXISTS (SELECT 1 FROM finance.fn_card_bill_sender(v_acct, ARRAY(SELECT jsonb_array_elements_text(b->'keys'))) k WHERE k.status <> 'asked')
         WHEN 'payments' THEN EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') WITH ORDINALITY x(i, n) JOIN finance.card_payments c ON c.root_id = (i->>'root_id')::int
-                                      WHERE c.status = 'asked' AND n > COALESCE((p->>'step')::int, 0))
-        ELSE EXISTS (SELECT 1 FROM jsonb_array_elements(p->'items') WITH ORDINALITY x(i, n)
-                      WHERE n > COALESCE((p->>'step')::int, 0) AND (i->>'amount')::numeric <= (b->>'rest')::numeric
-                        AND finance.fn_card_bill_low(v_acct, b) @> jsonb_build_array(jsonb_build_object('recurring_payment_id', i->'recurring_payment_id', 'due_date', i->'due_date'))) END;
+                                      WHERE c.status = 'asked' AND c.account_id = v_acct AND n > COALESCE((p->>'step')::int, 0))
+        ELSE EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_card_bill_low_left(p)) i WHERE (i->>'fits')::boolean AND (i->>'pos')::int >= COALESCE((p->>'step')::int, 0)) END;
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_card_bill_live(jsonb) FROM public;
@@ -124,7 +140,10 @@ BEGIN
     IF p->>'ask' = 'payments' THEN
         INSERT INTO finance.card_payments AS c (root_id, account_id)
         SELECT (i->>'root_id')::int, v_acct FROM jsonb_array_elements(p->'items') i
-        ON CONFLICT (root_id) DO UPDATE SET ask_count = c.ask_count + 1, asked_at = now() WHERE c.status = 'asked';
+        -- auf ein anderes Konto umgezogen: eine andere Karte, also beginnt die Frage von vorn
+        ON CONFLICT (root_id) DO UPDATE SET account_id = excluded.account_id, status = 'asked', answered_at = NULL, asked_at = now(),
+                                            ask_count = CASE WHEN c.account_id = excluded.account_id THEN c.ask_count + 1 ELSE 1 END
+         WHERE c.status = 'asked' OR c.account_id <> excluded.account_id;
     ELSIF p->>'ask' = 'low' THEN
         UPDATE finance.card_bill_senders SET low_asks = low_asks + 1 WHERE id = v_id;
     ELSIF v_id IS NULL THEN

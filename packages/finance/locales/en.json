@@ -1867,6 +1867,7 @@
   "finance.card_bill.from_konto": "from {account}",
   "finance.card_bill.from_account": "from {account}",
   "finance.card_bill.list_item": "{name} {amount}",
+  "finance.card_bill.name_day": "{name} ({day})",
   "finance.card_bill.list_join": "{head}, {tail}",
   "finance.card_bill.list_and": "{head} and {tail}",
   "finance.card_bill.ask_bill": "Is this your credit card bill?",

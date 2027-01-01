@@ -57,14 +57,14 @@ Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders is
 
 Ein Abo, das über die Kreditkarte läuft, steht nicht einzeln im Auszug deines Girokontos. Dort steht nur die Abrechnung, in einer Summe. Der Bot erkennt sie am Wort „Kreditkarte“ oder am Namen der Kartenmarke zusammen mit „Abrechnung“ und fragt nach dem Buchen:
 
-1. **„Ist das deine Kreditkartenabrechnung?“** Nach „Ja, ist sie“ erkennt er sie beim nächsten Mal wieder. Nach „Nein, etwas anderes“ fragt er zu diesem Absender nicht mehr.
+1. **„Ist das deine Kreditkartenabrechnung?“** Nach „Ja, ist sie“ erkennt er sie beim nächsten Mal wieder und hakt gleich ab, was schon über die Kreditkarte läuft. Nach „Nein, etwas anderes“ fragt er zu diesem Absender nicht mehr.
 2. **„Diese Zahlungen stehen nicht im Kontoauszug. Laufen sie über die Kreditkarte?“** Er zeigt die geplanten Zahlungen, die im Auszug fehlen. Du antwortest für alle zusammen oder tippst auf „Einzeln wählen“. Zu einer Zahlung, die du beantwortet hast, fragt er nicht noch einmal.
 
 Ab dann bleiben diese Zahlungen offen, bis die nächste Abrechnung kommt, und werden mit ihr abgehakt. Beispiel: Die Abrechnung über 398,20 € geht am 5. Februar ab, darin stecken Beispiel-Streaming für 14,99 € und das Musik-Abo für 10,99 €. Der Bot hakt beide ab und zeigt sie dir auf einem Bild. Die übrigen 372,22 € zählen wie jede andere Ausgabe aus dem Auszug, nichts zählt doppelt.
 
 - **Die Abrechnung ist niedriger als geplant:** Kosten deine Zahlungen zusammen mehr als die Abrechnung, hakt der Bot keine ab und fragt, ob trotzdem eine davon enthalten ist. Sagst du Nein, bleiben sie offen bis zur nächsten Abrechnung.
 - **Schon selbst gebucht:** Hast du die Abrechnung vorher von Hand eingetragen, hakt der Bot daraus nichts ab.
-- **Kontostand im Chat bestätigt:** Dann gelten auch die Zahlungen über die Kreditkarte bis zu diesem Tag als erledigt, denn der Kontostand kann die Abrechnung schon enthalten.
+- **Kontostand im Chat bestätigt:** Dann werden auch die Zahlungen über die Kreditkarte bis zu diesem Tag abgehakt, denn der Kontostand kann die Abrechnung schon enthalten.
 - **Auszug zurückgenommen:** Die Zahlungen sind wieder offen. Deine Antworten bleiben gespeichert.
 - **Keine Antwort:** Jede Frage kommt höchstens zweimal. Was noch wartet, steht in der Nachricht am Morgen und in der App unter „Übersicht“.
 

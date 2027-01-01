@@ -78,7 +78,8 @@ BEGIN
     SELECT * INTO a FROM finance.accounts WHERE id = (p->>'account_id')::int;
     v_acc := finance.fn_account_label(a.emoji, a.account_type, a.name);
     v_bill := CASE WHEN b ? 'month' AND b->>'month' IS NOT NULL
-                   THEN core.fn_ui_tpl('finance.card_bill.bill_month', jsonb_build_object('month', core.fn_ui_tpl('core.fmt.month_' || (b->>'month'))))
+                   THEN core.fn_ui_tpl('finance.card_bill.bill_month', jsonb_build_object('month', core.fn_ui_tpl((ARRAY['core.fmt.month_1', 'core.fmt.month_2', 'core.fmt.month_3', 'core.fmt.month_4', 'core.fmt.month_5', 'core.fmt.month_6',
+                        'core.fmt.month_7', 'core.fmt.month_8', 'core.fmt.month_9', 'core.fmt.month_10', 'core.fmt.month_11', 'core.fmt.month_12'])[(b->>'month')::int])))
                    ELSE core.fn_ui_tpl('finance.card_bill.bill') END;
     v_vals := jsonb_build_object('day', core.fn_ui_day((b->>'booked_on')::date), 'amount', core.fn_ui_money((b->>'amount')::numeric, a.currency), 'bill', v_bill,
         'account', v_acc, 'from', core.fn_ui_tpl(CASE WHEN a.name ~* '^\S*konto$' THEN 'finance.card_bill.from_konto' ELSE 'finance.card_bill.from_account' END, jsonb_build_object('account', v_acc)),

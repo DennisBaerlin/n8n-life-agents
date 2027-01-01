@@ -2,8 +2,9 @@
 -- fn_bank_note_recorded (WRITE) -- Karten-Notiz zum Bank-Hinweis und offener Bank-Punkt der Kette in einem Aufruf
 --   Eingabe wie fn_bank_setup_note (p_rp_id beliebiges Glied, p_event 'bank_setup'|'bank_change'|'bank_stop', p_params).
 --   Rueckgabe: die Notiz. Leere Notiz -> kein Punkt. Offener Punkt je Kopf hoechstens einer (Partial-UNIQUE):
---     setup+change bleibt setup; setup+stop bleibt setup, lief die eigene Kette schon -> stop; change+stop -> stop;
---     stop+setup/change -> change, lief die eigene Kette nie -> setup; change ohne offenen Punkt und nie gelaufen -> setup.
+--     setup+change und setup+stop bleiben setup; change+stop -> stop; stop+setup/change -> change, lief die eigene Kette nie -> setup;
+--     change ohne offenen Punkt und nie gelaufen -> setup. Lief die Kette bei offenem setup schon, ist sie eingerichtet, auch ohne Tipp:
+--     setup ist erledigt, das neue Ereignis wird ein eigener Punkt (als setup bliebe es unsichtbar, fn_bank_todo_visible).
 --   Ein schon gesendeter Punkt wird ersetzt statt geaendert (erledigt + neue Zeile in derselben Transaktion): Merker und Knopf haengen an
 --   der id, und der alte Knopf darf keinen Betrag oder Tag abhaken, den seine Nachricht nicht nannte. Nur ein stop, der die Art
 --   nicht aendert, behaelt die Zeile: Bei der Bank ist dann nichts Neues zu tun.
@@ -29,13 +30,16 @@ BEGIN
     v_head := finance.fn_recurring_lineage_head(p_rp_id);
     v_ran := EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head)));
     SELECT * INTO v_row FROM finance.bank_todos WHERE head_id = v_head AND status = 'open' FOR UPDATE;
-    IF NOT FOUND THEN
+    IF v_row.event = 'setup' AND v_ran THEN
+        UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_row.id;
+        v_row := NULL;
+    END IF;
+    IF v_row.id IS NULL THEN
         v_res := CASE WHEN v_new = 'change' AND NOT v_ran THEN 'setup' ELSE v_new END;
         INSERT INTO finance.bank_todos (head_id, event, handoff_task_id) VALUES (v_head, v_res, v_hid) RETURNING id INTO v_id;
         RETURN finance.fn_bank_note_on_list(v_id, v_hid, v_note);
     END IF;
     v_res := CASE
-        WHEN v_row.event = 'setup' AND v_new = 'stop' AND v_ran THEN 'stop'
         WHEN v_row.event = 'setup' THEN 'setup'
         WHEN v_row.event = 'change' AND v_new = 'stop' THEN 'stop'
         WHEN v_row.event = 'change' THEN 'change'
@@ -57,7 +61,7 @@ END $$;
 -- ============================================================
 -- fn_bank_todo_since (READ) -- seit wann bei der Bank etwas zu aendern ist: Anlage des ersten Punkts, den das System seither nur ersetzt hat
 --   (fn_bank_note_recorded: closed_at = created_at des Nachfolgers). Bis davor reicht, was bei der Bank noch laeuft („Vorher“ in
---   fn_bank_todo_reply). Ein ersetztes setup zaehlt nicht: Ersetzt wird es durch stop nur, wenn die Kette schon lief, also eingerichtet ist.
+--   fn_bank_todo_reply). Ein ersetztes setup zaehlt nicht: Folgt ihm change oder stop, lief die Kette schon, also ist sie eingerichtet.
 --   Eingabe: p_id (bank_todos.id). Rueckgabe: timestamptz | NULL. Tests: tests/db/finance/test_fn_bank_todo_nudge.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_bank_todo_since(p_id int)

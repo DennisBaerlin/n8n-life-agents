@@ -334,4 +334,37 @@ BEGIN
   PERFORM pg_temp.is(pg_temp.shown(v_id)->'picture'->'data'->'body'->0->'change'->'before'->>'value', core.fn_fmt_money(1400, 'EUR', 'de'), 'Vorher nach Aussetzen');
   RAISE NOTICE 'PASS [6] Vorher nach Aussetzen';
 END $$;
+
+-- [7] Einrichten nie abgehakt, dann geaendert. Lief der Auftrag schon, ist er eingerichtet: „Vorher“ ist der Betrag, der lief, auch wenn der Punkt nie gemeldet
+-- wurde oder dazwischen ausgesetzt war. Lief er nie, obwohl der erste Termin vorbei ist, weiss niemand, ob es ihn bei der Bank gibt: einrichten, ohne „Vorher“.
+DO $$
+DECLARE c record; v_a int; v_h int; v_rp int; v_id int; r jsonb; d jsonb; t date := core.fn_today(); f date := (date_trunc('month', core.fn_today()) + interval '2 months')::date;
+  v_old text := core.fn_fmt_money(1400, 'EUR', 'de'); v_new text := core.fn_fmt_money(1550, 'EUR', 'de');
+BEGIN
+  SELECT id INTO v_a FROM finance.accounts WHERE name = 'Girokonto' AND bank = 'Lindenbank';
+  SELECT id INTO v_h FROM finance.accounts WHERE name = 'Haushaltskonto' AND bank = 'Musterbank';
+  FOR c IN SELECT * FROM unnest(ARRAY[true, false]) ran CROSS JOIN unnest(ARRAY[true, false]) sent CROSS JOIN unnest(ARRAY[false, true]) paused LOOP
+    BEGIN
+      DELETE FROM finance.bank_todos; DELETE FROM core.notification_state WHERE source = 'finance:bank_todo';
+      v_rp := pg_temp.mk(v_a, v_h, t - 60);
+      PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup');
+      UPDATE finance.bank_todos SET created_at = (SELECT created_at FROM finance.recurring_payments WHERE id = v_rp), first_sent_at = CASE WHEN c.sent THEN now() - interval '59 days' END;
+      IF c.ran THEN
+        INSERT INTO finance.transactions (account_id, amount, transaction_date, category, recurring_payment_id, recurring_due_date, group_id)
+        VALUES (v_a, -1400, t - 30, 'transfer', v_rp, t - 30, gen_random_uuid());
+      END IF;
+      IF c.paused THEN PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_stop'); PERFORM pg_temp.age(8); END IF;
+      PERFORM pg_temp.amount(v_rp, 1550, f);
+      r := finance.fn_bank_todo_told(v_rp, 'de'); v_id := (r->>'id')::int;
+      PERFORM pg_temp.is(r->>'event', CASE WHEN c.ran THEN 'change' ELSE 'setup' END, format('Art %s', c));
+      d := pg_temp.shown(v_id)->'picture'->'data';
+      PERFORM pg_temp.is((d->'body'->0)::text, (CASE WHEN c.ran THEN jsonb_build_object('change', jsonb_build_object('before', jsonb_build_object('label', 'Vorher', 'value', v_old), 'after', jsonb_build_object('label', 'Nachher', 'value', v_new)))
+                                                     ELSE jsonb_build_object('single', jsonb_build_object('label', 'Betrag', 'value', v_new)) END)::text, format('Betrag %s', c));
+      PERFORM pg_temp.is(d->>'hint', CASE WHEN c.ran THEN 'Ändere den Dauerauftrag bei Lindenbank selbst auf ' || v_new || '.' ELSE 'Richte den Dauerauftrag bei Lindenbank selbst ein.' END, format('Streifen %s', c));
+      RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+    EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+    END;
+  END LOOP;
+  RAISE NOTICE 'PASS [7] Vorher nach nie abgehaktem Einrichten';
+END $$;
 ROLLBACK;

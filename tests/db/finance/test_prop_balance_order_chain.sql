@@ -251,6 +251,42 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Der Bot hat den Auftrag selbst angelegt, „eingerichtet“ wurde nie getippt, er lief trotzdem. Spaeter reicht er nicht mehr (1.565,98 + 50 -> 1.650):
+-- Nach dem Ja ist der Bank-Knopf da, der Punkt steht unter „Was ist offen?“, und nur der neue Knopf schliesst ihn.
+CREATE FUNCTION pg_temp.bank_tap(p_data text) RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE(x->>'reason', x->>'ok') FROM finance.fn_handle_bank_todo_cb(jsonb_build_object('data', p_data, 'chat_id', '7711', 'chat_type', 'private')) x $$;
+CREATE FUNCTION pg_temp.open_bank() RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg(i->>'key', ',') FROM jsonb_array_elements(core.fn_open_items('__bo_o__')->'items') i WHERE i->>'key' LIKE 'bank\_todo:%' $$;
+DO $$
+DECLARE h int; g int; o int; r jsonb; v_setup text; v_change text; v_id int; f date := pg_temp.first(); v_ran date := (pg_temp.first() - interval '2 months')::date;
+BEGIN
+  h := pg_temp.haus(); g := pg_temp.giro(3500);
+  PERFORM pg_temp.eq(pg_temp.day_after(1), 'balance_order', 'fehlt: Frage');
+  r := pg_temp.tap('yes'); v_setup := r->'edit'->'buttons'->0->0->>'data';
+  PERFORM pg_temp.eq(split_part(r->'edit'->>'append', 'Tippe ', 2), 'hier, sobald der Dauerauftrag bei Lindenbank eingerichtet ist.', 'angelegt');
+  SELECT id INTO o FROM finance.recurring_payments WHERE target_account_id = h;
+
+  -- zwei Monate spaeter: am Ersten lief er, ein Auszug hat ihn gebucht
+  UPDATE finance.recurring_payments SET first_payment_date = v_ran, valid_from = v_ran, created_at = created_at - interval '2 months' WHERE id = o;
+  PERFORM pg_temp.eq(finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', o, 'due_date', v_ran, 'amount', 1550, 'transaction_date', v_ran))->>'ok', 'true', 'gelaufen');
+  PERFORM pg_temp.eq(pg_temp.day_after(60), NULL, 'nach dem Lauf still');
+  PERFORM pg_temp.eq(pg_temp.open_bank(), NULL, 'nach dem Lauf nichts offen');
+  PERFORM pg_temp.pay(h, 'Kita', -100);
+  PERFORM pg_temp.eq(pg_temp.day_after(1), 'balance_order', 'reicht nicht: Frage');
+  r := pg_temp.tap('yes'); v_change := r->'edit'->'buttons'->0->0->>'data';
+  PERFORM pg_temp.eq(r->'edit'->>'append', 'Gut, ich rechne ab ' || pg_temp.day(f) || ' mit 1.650,00 €. Tippe hier, sobald der Dauerauftrag bei Lindenbank geändert ist.', 'Satz nach dem zweiten Ja');
+  SELECT id INTO v_id FROM finance.bank_todos WHERE status = 'open';
+  PERFORM pg_temp.eq((r->'edit'->'buttons'->0->0->>'text') || ' ' || v_change, format('Bei Lindenbank erledigt btodo:%1$s:%1$s', v_id), 'Knopf');
+  PERFORM pg_temp.eq(pg_temp.open_bank(), 'bank_todo:' || v_id, 'steht unter „Was ist offen?“');
+  r := core.fn_open_items('__bo_o__', 'bank_todo:' || v_id)->'items'->0->'reply'->'picture'->'data'->'body'->0->'change';
+  PERFORM pg_temp.eq(replace(concat_ws(' -> ', r->'before'->>'value', r->'after'->>'value'), chr(160), ' '), '1.550,00 € -> 1.650,00 €', 'Karte der Nachfrage');
+  PERFORM pg_temp.eq(pg_temp.bank_tap(v_setup) || ' ' || pg_temp.open_bank(), 'nothing_open bank_todo:' || v_id, 'der alte Knopf erledigt die Aenderung nicht');
+  PERFORM pg_temp.eq(pg_temp.bank_tap(v_change), 'true', 'Tipp');
+  PERFORM pg_temp.eq(pg_temp.open_bank(), NULL, 'danach nichts offen');
+  PERFORM pg_temp.back();
+EXCEPTION WHEN SQLSTATE 'RS001' THEN RAISE NOTICE 'PASS nie abgehakt, gelaufen, geaendert';
+END $$;
+
 -- alter Betrag (NULL = kein Auftrag) gegen Tag und Antwort: fn_balance_order_need liest vorher und nachher
 DO $$
 DECLARE c record; h int; g int; o int; v_id int; f jsonb; n0 jsonb; n1 jsonb; r jsonb; v_cases int := 0;

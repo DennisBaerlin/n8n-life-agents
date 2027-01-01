@@ -3,7 +3,9 @@
 --   B1 je Kette hoechstens ein offener Punkt, egal in welcher Reihenfolge die Ereignisse kommen
 --   B2 seine Art folgt nur aus der Ereignis-Folge und daraus, ob die Kette schon lief
 --   B3 die Liste zeigt genau den offenen Punkt (gleiche id, gleiche Art), wenn er sichtbar ist, sonst nichts
---   B4 ein schon gesendeter Punkt mit neuer Art oder neuen Werten (setup, change) bekommt eine neue Zeile ohne Sende-Stempel, sonst bleibt id und Stempel
+--      (gelaufen heisst eingerichtet: nach „einrichten“ ist dann jede Aenderung eine Aenderung und steht auf der Liste)
+--   B4 ein schon gesendeter Punkt mit neuer Art oder neuen Werten (setup, change) und ein „einrichten“, dessen Kette schon lief, bekommt eine neue Zeile
+--      ohne Sende-Stempel, sonst bleibt id und Stempel
 -- Alle Folgen aus drei Ereignissen x nie gelaufen/gelaufen x nicht gesendet/gesendet. Werte erfunden.
 BEGIN;
 
@@ -52,8 +54,8 @@ BEGIN
             v_expect := CASE
               WHEN NOT v_ran THEN CASE WHEN v_hist <@ ARRAY['stop'] THEN 'stop' ELSE 'setup' END
               WHEN v_hist[v_step] = 'stop' THEN 'stop'
-              WHEN 'stop' = ANY (v_hist) THEN 'change'
-              ELSE v_hist[1] END;
+              WHEN v_hist <@ ARRAY['setup'] THEN 'setup'
+              ELSE 'change' END;
             IF v_new.event <> v_expect THEN
               RAISE EXCEPTION 'FAIL B2 % ran % gesendet %: % statt %', v_hist, v_ran, v_sent, v_new.event, v_expect; END IF;
             -- B3
@@ -62,10 +64,10 @@ BEGIN
               RAISE EXCEPTION 'FAIL B3 % ran %: Liste [%], Punkt %', v_hist, v_ran, v_list, to_jsonb(v_new); END IF;
             -- B4
             IF v_old.id IS NOT NULL THEN
-              IF v_old.first_sent_at IS NOT NULL AND (v_old.event <> v_new.event OR v_seq[v_step] <> 'stop') THEN
+              IF (v_old.first_sent_at IS NOT NULL AND (v_old.event <> v_new.event OR v_seq[v_step] <> 'stop')) OR (v_old.event = 'setup' AND v_ran) THEN
                 IF v_new.id = v_old.id OR v_new.first_sent_at IS NOT NULL
                    OR (SELECT status FROM finance.bank_todos WHERE id = v_old.id) <> 'done' THEN
-                  RAISE EXCEPTION 'FAIL B4 % ran %: gesendeter Punkt nicht ersetzt', v_hist, v_ran; END IF;
+                  RAISE EXCEPTION 'FAIL B4 % ran %: Punkt nicht ersetzt', v_hist, v_ran; END IF;
               ELSIF v_new.id <> v_old.id OR v_new.first_sent_at IS DISTINCT FROM v_old.first_sent_at THEN
                 RAISE EXCEPTION 'FAIL B4 % ran %: Punkt unnoetig ersetzt', v_hist, v_ran;
               END IF;

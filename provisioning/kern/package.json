@@ -11,11 +11,11 @@
     "test": "node --test --test-concurrency=1 'test/**/*.test.ts'"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.22.0",
+    "@anthropic-ai/sdk": "1.25.0",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "typescript": "7.1.2"
   }

@@ -17,11 +17,12 @@ AS $$
 DECLARE
     v_step int   := COALESCE((p->>'step')::int, 0);   -- davor ist schon geantwortet
     v_n    int   := CASE WHEN p->>'ask' = 'payments' THEN jsonb_array_length(p->'items') - v_step END;
-    v_vals jsonb := jsonb_build_object('day', core.fn_ui_day(p_day), 'n', v_n, 'name', p->'items'->v_step->>'name');
+    v_vals jsonb := jsonb_build_object('day', core.fn_ui_day(p_day), 'n', v_n, 'name', p->'items'->v_step->>'name',
+                        'names', CASE WHEN v_n = 2 THEN finance.fn_card_bill_list(finance.fn_card_bill_named(jsonb_build_array(p->'items'->v_step, p->'items'->(v_step + 1)))) END);
 BEGIN
     RETURN jsonb_build_object(
         'text', core.fn_ui_tpl(CASE WHEN p->>'ask' = 'bill' THEN 'finance.open.card_bill' WHEN p->>'ask' = 'low' THEN 'finance.open.card_low'
-                                    WHEN v_n = 1 THEN 'finance.open.card_payments_one' ELSE 'finance.open.card_payments' END, v_vals),
+                                    WHEN v_n = 1 THEN 'finance.open.card_payments_one' WHEN v_n = 2 THEN 'finance.open.card_payments_both' ELSE 'finance.open.card_payments' END, v_vals),
         'button', core.fn_ui_tpl(CASE WHEN v_n IS NULL THEN 'finance.open.btn_card_bill' ELSE 'finance.open.btn_card_payments' END));
 END;
 $$;

@@ -72,7 +72,10 @@ BEGIN
         WHERE r.id = (SELECT max(q.id) FROM finance.reconciliations q WHERE q.bank_statement_id = s.id AND q.reconciled_at = s.period_end AND q.reconciliation_tx_id IS NULL);
     ELSIF (SELECT x.amount FROM finance.transactions x WHERE x.id = v_lump) = -v_sum THEN
         UPDATE finance.reconciliations r SET reconciliation_tx_id = NULL WHERE r.reconciliation_tx_id = v_lump;
-        PERFORM finance.fn_void_transaction(jsonb_build_object('transaction_id', v_lump));
+        v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_lump));
+        IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN
+            RAISE EXCEPTION 'card bill %: %', p_statement_id, v_r->>'reason';
+        END IF;
     ELSE
         UPDATE finance.transactions x SET amount = x.amount + v_sum WHERE x.id = v_lump;
     END IF;

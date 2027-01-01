@@ -28,8 +28,8 @@ SELECT k, 'de', t, split_part(k, '.', 1) FROM (VALUES
   ('finance.card_bill.from_konto', 'vom {account}'),
   ('finance.card_bill.from_account', 'vom Konto {account}'),
   ('finance.card_bill.list_item', '{name} {amount}'),
-  ('finance.card_bill.list_join', '{head}, {tail}'),
-  ('finance.card_bill.list_and', '{head} und {tail}'),
+  ('finance.advisor.list_join', '{a}, {b}'),
+  ('core.list.pair', '{a} und {b}'),
   ('finance.card_bill.ask_bill', 'Ist das deine Kreditkartenabrechnung?'),
   ('finance.card_bill.text_bill', 'Am {day} gingen {amount} {from} ab. Ist das deine Kreditkartenabrechnung?'),
   ('finance.card_bill.text_bill_month', 'Am {day} gingen {amount} {from} ab ({bill}). Ist das deine Kreditkartenabrechnung?'),
@@ -67,9 +67,12 @@ SELECT k, 'de', t, split_part(k, '.', 1) FROM (VALUES
   ('finance.card_bill.append_low_yes', '{name} habe ich abgehakt.'),
   ('finance.card_bill.append_low_no', '{name} bleibt offen bis zur nächsten Kreditkartenabrechnung.'),
   ('finance.card_bill.append_low_none', 'Gut, die Zahlungen bleiben offen bis zur nächsten Kreditkartenabrechnung.'),
+  ('finance.card_bill.owner_notice', '{member} hat geplante Zahlungen der Kreditkarte zugeordnet ({account}): {names}.'),
+  ('finance.card_bill.owner_notice_anon', 'Jemand aus dem Haushalt hat geplante Zahlungen der Kreditkarte zugeordnet ({account}): {names}.'),
   ('finance.card_bill.toast_gone', 'Diese Frage hat sich erledigt: Den Kontoauszug gibt es nicht mehr.'),
   ('finance.open.card_bill', 'Ist die Abbuchung vom {day} deine Kreditkartenabrechnung?'),
   ('finance.open.card_payments', 'Laufen {n} Zahlungen über die Kreditkarte?'),
+  ('finance.open.card_payments_both', 'Laufen {names} über die Kreditkarte?'),
   ('finance.open.card_payments_one', 'Läuft {name} über die Kreditkarte?'),
   ('finance.open.card_low', 'Die Abrechnung vom {day} ist niedriger als geplant.'),
   ('finance.open.btn_card_bill', 'Abrechnung ansehen'),
@@ -452,6 +455,25 @@ BEGIN
   a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := pg_temp.jan(a, 400.00, '[["Sportkurs",60,false]]', jsonb_build_array(pg_temp.bill(pg_temp.day(1, 10), 50))); PERFORM pg_temp.queue(a), pg_temp.tap('card_yes');
   PERFORM pg_temp.soll('6 zweite Abrechnung', pg_temp.state(r[1]) || '|' || pg_temp.sums(a), '05.01.=20.01.-60.00|offen -390.00 einmalig -340.00 Rest -390.00 einzeln -340.00 Stand 550.00');
 
+  -- Termin am 25., Abrechnung danach, Auszug bis Monatsende: der juengste Termin ist noch offen und steckt trotzdem darin. Danach stimmt jeder Rest: 100,00 - 2 mal 14,99, dann - 14,99
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 25))];
+  PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, 28), 100)));
+  PERFORM pg_temp.soll('6 Monatsende Januar', pg_temp.queue(a) || pg_temp.state(r[1]), '-');
+  PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.feb(), 900, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 27), 100)));
+  PERFORM pg_temp.soll('6 Monatsende Februar', pg_temp.queue(a) || ' ' || pg_temp.state(r[1]), 'payments 7641 jetzt fehlt 25.01.'), pg_temp.tap('card_yes');
+  PERFORM pg_temp.soll('6 Monatsende Ja', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), '25.01.=27.02.-14.99 25.02.=27.02.-14.99|yes 27.02. 100.00 -> 70.02 2/0');
+  PERFORM pg_temp.run(a, pg_temp.day(3, 1), pg_temp.day(3, 31), 800, jsonb_build_array(pg_temp.bill(pg_temp.day(3, 28), 100)));
+  PERFORM pg_temp.soll('6 Monatsende Maerz', pg_temp.bills(a), 'yes 28.03. 100.00 -> 85.01 1/0');
+
+  -- der Januar-Termin ging direkt ab und kam zurueck: er steckt in keiner Abrechnung, auch nicht nach dem Ja
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a); r := ARRAY[pg_temp.rp(a, 'Beispiel-Streaming', -14.99, pg_temp.day(1, 5))];
+  PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.line(pg_temp.day(1, 5), -14.99, 'Beispiel-Streaming'), pg_temp.line(pg_temp.day(1, 10), 14.99, 'Beispiel-Streaming')));
+  PERFORM pg_temp.soll('6 SETUP Rueckgabe', (SELECT jsonb_array_length(s.returned)::text FROM finance.bank_statements s WHERE s.id = pg_temp.stmt(a)), '1');
+  PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.day(3, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(3, 5), 100))), pg_temp.queue(a), pg_temp.tap('card_yes');
+  PERFORM pg_temp.soll('6 Rueckgabe', pg_temp.state(r[1]) || '|' || pg_temp.bills(a), '05.02.=05.03.-14.99 05.03.=05.03.-14.99 | fehlt 05.01.|yes 05.03. 100.00 -> 70.02 2/0');
+
   -- die Zahlung ist auf ein anderes Konto umgezogen: dort eine andere Karte, also eine neue Frage und eine neue Antwort
   FOR x IN SELECT * FROM (VALUES ('asked'), ('yes'), ('no')) v(was) LOOP
     DELETE FROM agent.chat_prompts;
@@ -484,5 +506,35 @@ BEGIN
   PERFORM pg_temp.soll('7 Schritt 2', split_part(pg_temp.alive(), ' # ', 1), 'Zahlung 2 von 3: Ist Beispiel-Streaming enthalten?');
   PERFORM pg_temp.soll('7 Schritt 2 Ja', pg_temp.tap('low_yes') || '|' || split_part(pg_temp.sums(a), ' ', 2), 'Beispiel-Streaming habe ich abgehakt. | next|-30.01');
   RAISE NOTICE 'PASS [7 zwei Nachfragen]';
+END $$;
+-- [8] antwortet ein Mitglied, erfaehrt der Owner, was sich geaendert hat; nach einem Nein und bei eigenen Antworten nichts
+DO $$
+DECLARE a int; r jsonb; x record; two jsonb := '[["Beispiel-Streaming",14.99,false],["Musik-Abo",10.99,false]]'; twoy jsonb := '[["Beispiel-Streaming",14.99,true],["Musik-Abo",10.99,true]]';
+BEGIN
+  FOR x IN SELECT * FROM (VALUES ('7642', 'yes', 412.80, two, 'both', ' hat geplante Zahlungen der Kreditkarte zugeordnet (🏦 Mietkonto): Beispiel-Streaming und Musik-Abo.'),
+                                 ('7642', 'yes', 12.00, twoy, 'low_yes', ' hat geplante Zahlungen der Kreditkarte zugeordnet (🏦 Mietkonto): Musik-Abo.'),
+                                 ('7642', NULL, 412.80, twoy, 'bill_yes', ' hat geplante Zahlungen der Kreditkarte zugeordnet (🏦 Mietkonto): Beispiel-Streaming und Musik-Abo.'),
+                                 ('7642', NULL, 412.80, '[]', 'bill_yes', NULL), ('7642', 'yes', 412.80, two, 'none', NULL), ('7641', 'yes', 412.80, two, 'both', NULL)) v(chat, sender, bill, rps, key, want) LOOP
+    DELETE FROM agent.chat_prompts;
+    a := pg_temp.acct('Mietkonto', '__cb_p__'); IF x.sender IS NOT NULL THEN PERFORM pg_temp.sender(a); END IF;
+    PERFORM pg_temp.jan(a, x.bill, x.rps), pg_temp.queue(a, '7642');
+    r := finance.fn_prompt_answer_card_bill(jsonb_build_object('prompt', (SELECT to_jsonb(c) FROM agent.chat_prompts c WHERE c.id = pg_temp.last()), 'key', x.key, 'chat_id', x.chat, 'lang', 'de'));
+    PERFORM pg_temp.soll('8 Hinweis ' || concat_ws(' ', x.chat, x.key, x.bill), (r->>'ok') || COALESCE(r->>'owner_notice', '-'), 'true' || COALESCE('Petra' || x.want, '-'));
+    UPDATE finance.accounts SET name = '__cb_weg_' || a || '__' WHERE id = a;
+  END LOOP;
+  RAISE NOTICE 'PASS [8 Hinweis an den Owner]';
+END $$;
+
+-- [9] die Folgefrage einer bereitgelegten Frage ist keine neue Meldung am naechsten Morgen
+DO $$
+DECLARE a int;
+BEGIN
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.jan(a, 412.80, '[["Beispiel-Streaming",14.99,false],["Musik-Abo",10.99,false]]');
+  PERFORM pg_temp.soll('9 bereit', pg_temp.queue(a, '7642'), 'payments 7641 bereitgelegt');
+  PERFORM finance.fn_card_bill_morning('{"person_id": "__cb_o__", "chat_id": "7641", "role": "owner"}'), pg_temp.tap('each');
+  PERFORM pg_temp.tap('card_yes');
+  PERFORM pg_temp.soll('9 naechster Morgen', split_part(pg_temp.alive(), ':', 1) || finance.fn_card_bill_morning('{"person_id": "__cb_o__", "chat_id": "7641", "role": "owner"}')::text, 'Zahlung 2 von 2[]');
+  RAISE NOTICE 'PASS [9 Folgefrage]';
 END $$;
 ROLLBACK;

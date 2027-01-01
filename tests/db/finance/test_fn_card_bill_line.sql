@@ -22,6 +22,9 @@ BEGIN
       ('Musterbank', 'VISA Baumarkt Nord', NULL), ('Musterbank', 'Abrechnung Januar', NULL), ('Stromwerk Muster', 'Jahresabrechnung', NULL), ('Visagistin Abrechnung', NULL, NULL),
       ('Musterbank', 'Kreditkarte Jahrespreis', NULL), ('Musterbank', 'Kreditkartengebühr', NULL), ('Musterbank', 'KREDITKARTE GEBÜHR', NULL), ('Musterbank', 'Gebuehr Kreditkarte', NULL),
       ('Musterbank', 'Entgelt Kreditkarte', NULL), ('Musterbank', 'Visa Debit Abrechnung', NULL), ('Musterbank', 'Debitkarte Visa Abrechnung', NULL),
+      ('Musterbank', 'Kreditkarte Jahresbeitrag', NULL), ('Musterbank', 'Monatsbeitrag Kreditkarte', NULL), ('Musterbank', 'Kreditkarte Monatspreis', NULL),
+      ('Musterbank', 'Kreditkartenabrechnung Debitorennr. 12345', 'ask'), ('Musterbank', 'Kreditkarte Debitor 12345', 'ask'), ('Musterbank', 'Visa Debit-Card Abrechnung', NULL),
+      ('Musterbank', 'Kreditkartenabrechnung Rechnungsbetrag', 'ask'),
       ('Baumarkt Nord', 'Kartenzahlung Kreditkarte', NULL)) v(cp, purpose, want) LOOP
     PERFORM pg_temp.soll('1 ' || r.cp || '/' || COALESCE(r.purpose, '-'), finance.fn_card_bill_line(a, pg_temp.l(r.cp, r.purpose)), r.want);
   END LOOP;
@@ -53,10 +56,23 @@ BEGIN
   INSERT INTO finance.card_bill_senders (account_id, keys, status, answered_at) VALUES (a, '{mandate:DE98ZZZ09999999999|KK1}', 'no', now());
   PERFORM pg_temp.soll('4 Mandat vor IBAN', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Kreditkarte', jsonb_build_object('counterparty_iban', c_iban) || c_mandat)), NULL);
   DELETE FROM finance.card_bill_senders WHERE account_id = a;
+  -- ein bestaetigtes Mandat genuegt ohne das Wort Kreditkarte, ein nur gefragtes oder verneintes nicht; eine Gebuehr bleibt eine
+  INSERT INTO finance.card_bill_senders (account_id, keys) VALUES (a, '{mandate:DE98ZZZ09999999999|KK1,name:musterbank}');
+  PERFORM pg_temp.soll('4 Mandat gefragt, ohne Kartenwort', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Abrechnung vom 03.02.', c_mandat)), NULL);
+  UPDATE finance.card_bill_senders SET status = 'yes', answered_at = now() WHERE account_id = a;
+  PERFORM pg_temp.soll('4 Mandat ja, ohne Kartenwort', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Abrechnung vom 03.02.', c_mandat)), 'yes');
+  PERFORM pg_temp.soll('4 Mandat ja, Beitrag', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Jahresbeitrag', c_mandat)), NULL);
+  PERFORM pg_temp.soll('4 nur der Name ja, ohne Kartenwort', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Abrechnung vom 03.02.')), NULL);
+  UPDATE finance.card_bill_senders SET status = 'no' WHERE account_id = a;
+  PERFORM pg_temp.soll('4 Mandat nein, ohne Kartenwort', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Abrechnung vom 03.02.', c_mandat)), NULL);
+  DELETE FROM finance.card_bill_senders WHERE account_id = a;
 
   -- (5) die Abrechnung ist schon als Zahlung geplant, der Betrag spielt keine Rolle
   rp := finance.fn_add_recurring_payment(a, -100, 'Kreditkarte Musterbank', 1::smallint, 'month', 5::smallint, '2026-01-05', '2026-01-05', NULL, NULL, NULL);
   PERFORM pg_temp.soll('5 geplanter Name', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Kreditkarte')), NULL);
+  UPDATE finance.recurring_payments SET name = 'Monatsposten' WHERE id = rp;
+  UPDATE finance.recurring_payments SET name = 'Kreditkarte Jahresbeitrag' WHERE id = rp;
+  PERFORM pg_temp.soll('5 geplanter Beitrag', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Kreditkarte')), 'ask');
   UPDATE finance.recurring_payments SET name = 'Monatsposten' WHERE id = rp;
   PERFORM pg_temp.soll('5 ohne Bezug', finance.fn_card_bill_line(a, pg_temp.l('Musterbank', 'Kreditkarte')), 'ask');
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value) VALUES (rp, 'sepa_mandate', 'DE98ZZZ09999999999|KK1');

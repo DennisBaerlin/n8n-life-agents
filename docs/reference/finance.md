@@ -83,6 +83,8 @@ Rücklage `savings_goals.kind = 'emergency_reserve'`; Ziel, Basis und Deckung �
 
 ## Kontovorschau: Alltags-Schätzung
 
+Bei uns anders: kein Zahler-/Anteils-Feld je Sparplan (externe Zahler sind Eingangs-rps ohne Quellkonto), keine Sichtbarkeits-Stufen je Konto; gewollter Abbau aus Guthaben ist ohne Markierung keine Lücke.
+
 - **Bewusst hingenommen:** Eine regelmäßige große Zahlung ohne Dauerauftrag gilt jeden Monat als Sonderausgabe und fehlt so im Alltag. Sie gehört als Dauerauftrag erfasst (Vorschläge kommen aus dem Import).
 - **Umsortieren läuft über `tool_set_account` (`expense_id`),** ohne eigenes Werkzeug, wegen der Werkzeug-Decke des Buchhalters.
 

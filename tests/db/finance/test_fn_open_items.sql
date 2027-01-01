@@ -118,7 +118,7 @@ BEGIN
   v_q := pg_temp.ask('card_bill', jsonb_build_object('statement_id', v_s, 'bill', 0, 'account_id', v_acc, 'subject', v_acc::text, 'ask', 'bill', 'items', '[]'::jsonb));
   r := pg_temp.item('__oi_o__', 'card_bill:' || v_acc);
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM 'card_bill:' || v_acc OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_q OR r->>'emoji' IS DISTINCT FROM '💳'
-     OR r->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.card_bill', jsonb_build_object('day', core.fn_ui_day(t - 20), 'n', NULL, 'name', NULL)) THEN RAISE EXCEPTION 'FAIL [1c]: % / %', r, pg_temp.keys('__oi_o__'); END IF;
+     OR r->'text' IS DISTINCT FROM core.fn_ui_tpl('finance.open.card_bill', jsonb_build_object('day', core.fn_ui_day(t - 20), 'n', NULL, 'name', NULL, 'names', NULL)) THEN RAISE EXCEPTION 'FAIL [1c]: % / %', r, pg_temp.keys('__oi_o__'); END IF;
   INSERT INTO finance.card_bill_senders (account_id, keys, status, answered_at) VALUES (v_acc, '{name:musterbank}', 'yes', now());
   IF pg_temp.keys('__oi_o__') IS DISTINCT FROM '' THEN RAISE EXCEPTION 'FAIL [1c beantwortet]'; END IF;
   DELETE FROM finance.card_bill_senders;

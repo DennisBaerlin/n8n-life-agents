@@ -18,7 +18,7 @@ Der Monats-Check hält deine Kontostände und regelmäßigen Zahlungen aktuell, 
    Dazu kommt, was von der Regel abweicht:
    - was sich geändert hat (z. B. Strom 92 € statt 85 €; beim zweiten gleichen Betrag passt er den Plan an);
    - ob eine Zahlung mehrere geplante enthält: Kommen Gehalt und Weihnachtsgeld in einer Überweisung, hakt er beide ab (siehe [unten](#mehrere-zahlungen-auf-einmal));
-   - was **nicht** im Auszug stand (das wird für diesen Monat übersprungen; was schon vor dem Auszug fällig war, steht getrennt); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, bittet dich die Karte einmal nachzusehen, ob er bei deiner Bank eingerichtet ist;
+   - was **nicht** im Auszug stand (das wird für diesen Monat übersprungen; was schon vor dem Auszug fällig war, steht getrennt; eine [Zahlung über die Kreditkarte](#zahlungen-über-die-kreditkarte) wartet stattdessen auf die Abrechnung); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, bittet dich die Karte einmal nachzusehen, ob er bei deiner Bank eingerichtet ist;
    - Lastschriften, die er noch nicht kennt.
 
    Der Knopf **Details zeigen** bringt jede einzelne Zeile als Text. Ein Tipp auf „Buchen“, fertig.
@@ -55,18 +55,20 @@ Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders is
 
 ## Zahlungen über die Kreditkarte
 
-Ein Abo, das über die Kreditkarte läuft, steht nicht einzeln im Auszug deines Girokontos. Dort steht nur die Abrechnung, in einer Summe. Der Bot erkennt sie am Wort „Kreditkarte“ oder am Namen der Kartenmarke zusammen mit „Abrechnung“ und fragt nach dem Buchen:
+Ein Abo, das über die Kreditkarte läuft, steht nicht einzeln im Auszug deines Girokontos. Dort steht nur die Abrechnung, in einer Summe. Der Bot erkennt sie am Wort „Kreditkarte“ oder am Namen der Kartenmarke zusammen mit „Abrechnung“. Nach dem Buchen fragt er den Inhaber des Kontos, beim Haushalts- oder Kinderkonto den Owner, sofort oder in der Nachricht am Morgen:
 
 1. **„Ist das deine Kreditkartenabrechnung?“** Nach „Ja, ist sie“ erkennt er sie beim nächsten Mal wieder und hakt gleich ab, was schon über die Kreditkarte läuft. Nach „Nein, etwas anderes“ fragt er zu diesem Absender nicht mehr.
 2. **„Diese Zahlungen stehen nicht im Kontoauszug. Laufen sie über die Kreditkarte?“** Er zeigt die geplanten Zahlungen, die im Auszug fehlen. Du antwortest für alle zusammen oder tippst auf „Einzeln wählen“. Zu einer Zahlung, die du beantwortet hast, fragt er nicht noch einmal.
 
-Ab dann bleiben diese Zahlungen offen, bis die nächste Abrechnung kommt, und werden mit ihr abgehakt. Beispiel: Die Abrechnung über 398,20 € geht am 5. Februar ab, darin stecken Beispiel-Streaming für 14,99 € und das Musik-Abo für 10,99 €. Der Bot hakt beide ab und zeigt sie dir auf einem Bild. Die übrigen 372,22 € zählen wie jede andere Ausgabe aus dem Auszug, nichts zählt doppelt.
+Nach „Ja“ hakt er die fehlenden Zahlungen gleich mit dieser Abrechnung ab, wenn ihre Summe hineinpasst. Künftige bleiben offen, bis die nächste Abrechnung kommt, und werden mit ihr abgehakt. Sie warten höchstens 70 Tage, danach zählen sie wie jede fehlende Zahlung (`lifeagents config set finance card_payment_open_days 70`). Antwortet ein Mitglied, bekommt der Owner eine kurze Nachricht, welche Zahlungen es der Kreditkarte zugeordnet hat.
 
-- **Die Abrechnung ist niedriger als geplant:** Kosten deine Zahlungen zusammen mehr als die Abrechnung, hakt der Bot keine ab und fragt, ob trotzdem eine davon enthalten ist. Sagst du Nein, bleiben sie offen bis zur nächsten Abrechnung.
+Beispiel: Die Abrechnung über 398,20 € geht am 5. Februar ab, darin stecken Beispiel-Streaming für 14,99 € und das Musik-Abo für 10,99 €. Der Bot hakt beide ab und zeigt sie dir auf einem Bild. Die übrigen 372,22 € zählen wie jede andere Ausgabe aus dem Auszug, nichts zählt doppelt.
+
+- **Die Abrechnung ist niedriger als geplant:** Kosten deine Zahlungen zusammen mehr als die Abrechnung, hakt der Bot keine ab. Passt wenigstens eine davon allein hinein, fragt er, ob sie trotzdem enthalten ist, höchstens zweimal hintereinander. Sonst und nach „Nein“ bleiben sie offen bis zur nächsten Abrechnung.
 - **Schon selbst gebucht:** Hast du die Abrechnung vorher von Hand eingetragen, hakt der Bot daraus nichts ab.
-- **Kontostand im Chat bestätigt:** Dann werden auch die Zahlungen über die Kreditkarte bis zu diesem Tag abgehakt, denn der Kontostand kann die Abrechnung schon enthalten.
+- **Kontostand im Chat bestätigt:** Dann werden, wie bei jeder Zahlung, auch die über die Kreditkarte abgehakt, die vor mindestens zehn Tagen fällig waren, denn der Kontostand kann die Abrechnung schon enthalten.
 - **Auszug zurückgenommen:** Die Zahlungen sind wieder offen. Deine Antworten bleiben gespeichert.
-- **Keine Antwort:** Jede Frage kommt höchstens zweimal. Was noch wartet, steht in der Nachricht am Morgen und in der App unter „Übersicht“.
+- **Keine Antwort:** Jede Frage kommt höchstens zweimal. Eine, die du noch nicht gesehen hast, steht in der Nachricht am Morgen. Alles Unbeantwortete findest du in der App unter „Übersicht“ und im Chat mit „Was ist offen?“.
 
 ## Neue regelmäßige Zahlungen übernehmen
 
@@ -91,7 +93,7 @@ Steht als Gegenkonto die IBAN eines deiner eigenen Konten, bucht der Bot einen *
 - **Abweichungen:** Bleibt eine Abweichung übrig und gibt es eine Buchung mit genau diesem Betrag, nennt der Bot sie und schlägt den nächsten Schritt vor. Gebucht wird dabei nichts ohne deine Karte.
 - **Zurücknehmen:** Falsches Konto erwischt? „Nimm den letzten Kontoauszug von Giro zurück" macht den letzten Monats-Check dieses Kontos rückgängig. Buchungen, deren Datum er dabei an den Auszug angepasst hatte, bekommen ihr altes Datum zurück. Nur eine dabei gespeicherte IBAN des Kontos und ein angepasster Planbetrag bleiben stehen. Den Planbetrag ändert der Bot auf Zuruf wieder.
 - **Größere Ausgaben stehen einzeln unter „Details zeigen“.** Ab 100 € steht dort jede Ausgabe, die keine regelmäßige Zahlung ist, mit einem Vorschlag da: ab 250 € „Sonderausgabe“, darunter „Alltag“. Bei mehr als acht nennt die Karte die acht größten und die Anzahl der übrigen. Passt etwas nicht, schreibst du nach dem Buchen z. B. „Die Werkstatt war eine Sonderausgabe.“ Das geht auch Monate später. Gebucht wird weiter nur eine Summe.
-- **Nur größere Ausgaben werden einzeln gespeichert.** Zu Ausgaben ab 100 €, die keine regelmäßige Zahlung sind, merkt sich der Bot Empfänger, Datum, Betrag und ob sie Alltag oder Sonderausgabe sind. Kleinere stecken nur in der Summe. Fragst du später danach oder änderst du etwas, liest das Sprachmodell diese Einträge mit. Nimmst du den Auszug zurück, löscht der Bot sie.
+- **Nur größere Ausgaben werden einzeln gespeichert.** Zu Ausgaben ab 100 €, die keine regelmäßige Zahlung sind, merkt sich der Bot Empfänger, Datum, Betrag und ob sie Alltag oder Sonderausgabe sind. Kleinere stecken nur in der Summe. Fragst du später danach oder änderst du etwas, liest das Sprachmodell diese Einträge mit. Nimmst du den Auszug zurück, löscht der Bot sie. Von einer Kreditkartenabrechnung merkt er sich Tag und Betrag immer, auch unter 100 €; sie fallen mit dem Auszug weg. Den Absender behält er mit deiner Antwort auch danach.
 
 ## Was der Finanzberater daraus macht
 

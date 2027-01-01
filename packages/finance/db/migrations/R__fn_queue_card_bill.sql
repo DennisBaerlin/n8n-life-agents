@@ -43,8 +43,8 @@ BEGIN
         v_one := CASE WHEN p_currency IS NULL THEN r.i->'label'
                       ELSE core.fn_ui_tpl('finance.card_bill.list_item', jsonb_build_object('name', r.i->'label', 'amount', core.fn_ui_money((r.i->>'amount')::numeric, p_currency))) END;
         v_out := CASE WHEN v_out IS NULL THEN v_one
-                      ELSE core.fn_ui_tpl(CASE WHEN p_currency IS NULL AND r.n = r.cnt THEN 'finance.card_bill.list_and' ELSE 'finance.card_bill.list_join' END,
-                                          jsonb_build_object('head', v_out, 'tail', v_one)) END;
+                      ELSE core.fn_ui_tpl(CASE WHEN p_currency IS NULL AND r.n = r.cnt THEN 'core.list.pair' ELSE 'finance.advisor.list_join' END,
+                                          jsonb_build_object('a', v_out, 'b', v_one)) END;
     END LOOP;
     RETURN v_out;
 END;

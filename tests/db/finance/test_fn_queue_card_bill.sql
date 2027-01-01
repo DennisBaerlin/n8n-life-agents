@@ -28,8 +28,8 @@ SELECT k, 'de', t, split_part(k, '.', 1) FROM (VALUES
   ('finance.card_bill.from_konto', 'vom {account}'),
   ('finance.card_bill.from_account', 'vom Konto {account}'),
   ('finance.card_bill.list_item', '{name} {amount}'),
-  ('finance.card_bill.list_join', '{head}, {tail}'),
-  ('finance.card_bill.list_and', '{head} und {tail}'),
+  ('finance.advisor.list_join', '{a}, {b}'),
+  ('core.list.pair', '{a} und {b}'),
   ('finance.card_bill.ask_bill', 'Ist das deine Kreditkartenabrechnung?'),
   ('finance.card_bill.text_bill', 'Am {day} gingen {amount} {from} ab. Ist das deine Kreditkartenabrechnung?'),
   ('finance.card_bill.text_bill_month', 'Am {day} gingen {amount} {from} ab ({bill}). Ist das deine Kreditkartenabrechnung?'),
@@ -70,6 +70,7 @@ SELECT k, 'de', t, split_part(k, '.', 1) FROM (VALUES
   ('finance.card_bill.toast_gone', 'Diese Frage hat sich erledigt: Den Kontoauszug gibt es nicht mehr.'),
   ('finance.open.card_bill', 'Ist die Abbuchung vom {day} deine Kreditkartenabrechnung?'),
   ('finance.open.card_payments', 'Laufen {n} Zahlungen über die Kreditkarte?'),
+  ('finance.open.card_payments_both', 'Laufen {names} über die Kreditkarte?'),
   ('finance.open.card_payments_one', 'Läuft {name} über die Kreditkarte?'),
   ('finance.open.card_low', 'Die Abrechnung vom {day} ist niedriger als geplant.'),
   ('finance.open.btn_card_bill', 'Abrechnung ansehen'),
@@ -234,7 +235,7 @@ BEGIN
       'card_bill:' || a || '|💳|t|Kreditkartenabrechnung|Läuft Musik-Abo über die Kreditkarte?|Zahlungen ansehen');
   PERFORM finance.fn_void_bank_statement(jsonb_build_object('account_id', a));
   PERFORM pg_temp.soll('4 nach Storno', finance.fn_card_bill_open_item(q, (SELECT payload FROM agent.chat_prompts WHERE id = q))::text, NULL);
-  FOR t, j IN SELECT * FROM (VALUES ('Ist die Abbuchung vom 5. Januar deine Kreditkartenabrechnung?|Abrechnung ansehen', '{"ask":"bill"}'::jsonb), ('Laufen 2 Zahlungen über die Kreditkarte?|Zahlungen ansehen', '{"ask":"payments","items":[{},{}]}'),
+  FOR t, j IN SELECT * FROM (VALUES ('Ist die Abbuchung vom 5. Januar deine Kreditkartenabrechnung?|Abrechnung ansehen', '{"ask":"bill"}'::jsonb), ('Laufen 3 Zahlungen über die Kreditkarte?|Zahlungen ansehen', '{"ask":"payments","items":[{},{},{}]}'),
       ('Die Abrechnung vom 5. Januar ist niedriger als geplant.|Abrechnung ansehen', '{"ask":"low"}')) v(w, p) LOOP
     PERFORM pg_temp.soll('4 Satz', core.fn_ui_render_values(finance.fn_card_bill_open_text(j, make_date(extract(year FROM CURRENT_DATE)::int, 1, 5))->'text', 'de') #>> '{}' || '|'
         || (core.fn_ui_render_values(finance.fn_card_bill_open_text(j, CURRENT_DATE)->'button', 'de') #>> '{}'), t);
@@ -316,6 +317,15 @@ BEGIN
   PERFORM pg_temp.soll('6 Ja lernt', (SELECT array_to_string(keys, ',') || '|' || count(*) OVER () FROM finance.card_bill_senders WHERE account_id = a), 'iban:DE89370400440532013000,name:musterbank|1');
   PERFORM pg_temp.soll('6 Ja erkannt', pg_temp.bills(a), 'yes 20.01. 412.80 -> 412.80 0/0');
 
+  -- der Auszug nennt weder Name noch IBAN noch Mandat: gefragt wird trotzdem, und die Antwort gilt fuer die naechste ebenso namenlose, mit anderem Zweck
+  DELETE FROM agent.chat_prompts;
+  a := pg_temp.acct();
+  PERFORM pg_temp.run(a, pg_temp.day(1, 1), pg_temp.day(1, 31), 1000, jsonb_build_array(pg_temp.bill(pg_temp.day(1, 20), 412.80, 'Kreditkartenabrechnung Januar') || '{"counterparty": "", "counterparty_iban": "", "creditor_id": "", "mandate_ref": ""}'));
+  PERFORM pg_temp.soll('6 ohne Absender', pg_temp.queue(a), 'bill 7641 jetzt');
+  UPDATE finance.card_bill_senders SET status = 'yes', answered_at = now() WHERE account_id = a;
+  PERFORM pg_temp.run(a, pg_temp.day(2, 1), pg_temp.feb(), 587.20, jsonb_build_array(pg_temp.bill(pg_temp.day(2, 20), 100, 'KREDITKARTE Umsatz 02') || '{"counterparty": ""}', pg_temp.bill(pg_temp.day(2, 21), 50) || '{"counterparty": "Kartenbank Nord"}'));
+  PERFORM pg_temp.soll('6 ohne Absender danach', pg_temp.bills(a), 'yes 20.02. 100.00 -> 100.00 0/0, ask 21.02. 50.00 -> 50.00 0/0');
+
   -- keine Frage: eigenes Kartenkonto ohne IBAN, Jahrespreis, Gebuehr desselben Absenders, Abrechnung als Zahlung geplant
   FOR x IN SELECT * FROM (VALUES ('Jahrespreis', 'Jahrespreis Kreditkarte', NULL, NULL), ('Gebuehr', 'Kontoführung', NULL, NULL), ('eigenes Kartenkonto', 'Kreditkartenabrechnung', 'Kreditkarte Musterbank', NULL),
                                  ('geplant', 'Kreditkartenabrechnung', NULL, 'Kreditkartenabrechnung Musterbank')) v(was, zweck, konto, plan) LOOP
@@ -392,7 +402,7 @@ BEGIN
   a := pg_temp.acct('Gemeinsames Konto'); PERFORM pg_temp.jan(a, 412.80, '[]'), pg_temp.queue(a);
   PERFORM pg_temp.soll('8 Kontoname', split_part(pg_temp.shown(pg_temp.last()), '. Ist das', 1), 'Am ' || pg_temp.tag(20, 'Januar') || ' gingen 412,80 € vom Konto 🏦 Gemeinsames Konto ab');
 
-  FOR w, j IN SELECT * FROM (VALUES ('Laufen 2 Zahlungen über die Kreditkarte?', '{"step": 0}'::jsonb), ('Läuft Musik-Abo über die Kreditkarte?', '{"step": 1}')) v(x, y) LOOP
+  FOR w, j IN SELECT * FROM (VALUES ('Laufen Beispiel-Streaming und Musik-Abo über die Kreditkarte?', '{"step": 0}'::jsonb), ('Läuft Musik-Abo über die Kreditkarte?', '{"step": 1}')) v(x, y) LOOP
     PERFORM pg_temp.soll('8 Offen ' || (j->>'step'), core.fn_ui_render_values(finance.fn_card_bill_open_text(j || '{"ask":"payments","items":[{"name":"Beispiel-Streaming"},{"name":"Musik-Abo"}]}', CURRENT_DATE)->'text', 'de') #>> '{}', w);
   END LOOP;
   RAISE NOTICE 'PASS [8 gleiche Namen]';

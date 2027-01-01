@@ -1817,6 +1817,32 @@ CREATE TABLE IF NOT EXISTS finance.debit_day_notices (
 CREATE INDEX IF NOT EXISTS idx_debit_day_notices_person ON finance.debit_day_notices (person_id, asked_at);
 
 -- ============================================================
+-- BALANCE ORDER NOTICES (Frage "Passt der Dauerauftrag zum Ausgleich?", Cron remind_balance_order)
+-- Gegenstand = Konto + Richtung + neuer Betrag. Kein Stichtag: er wird beim Ja neu gerechnet. Eine offene Frage je Konto (Teil-Index), zwei schloessen dieselbe
+-- Luecke doppelt; aendert sich Richtung oder Betrag, ersetzt eine neue Zeile die offene.
+-- source_account_id NULL = noch kein Konto gewaehlt. told_on = Tag der Meldung; der Merker (core.fn_notify_told) nennt kein Datum.
+-- status: asked (gefragt, offen) | taken (uebernommen) | kept (bleibt; new sperrt das ganze Konto, up/down nur diesen Betrag).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.balance_order_notices (
+    id                serial PRIMARY KEY,
+    account_id        int           NOT NULL REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    direction         text          NOT NULL CHECK (direction IN ('up', 'down', 'new')),
+    new_amount        numeric(12,2) NOT NULL CHECK (new_amount > 0),
+    source_account_id int           REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    person_id         text          NOT NULL CHECK (btrim(person_id) <> ''),
+    status            text          NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'taken', 'kept')),
+    asked_at          timestamptz   NOT NULL DEFAULT now(),
+    told_on           date,
+    ask_count         int           NOT NULL DEFAULT 1 CHECK (ask_count >= 1),
+    answered_at       timestamptz,
+    answered_by       text,
+    CONSTRAINT balance_order_notices_source_check CHECK (source_account_id <> account_id AND (source_account_id IS NOT NULL OR direction = 'new')),
+    CONSTRAINT balance_order_notices_answer_check CHECK ((status <> 'asked') = (answered_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS balance_order_notices_open_key ON finance.balance_order_notices (account_id) WHERE status = 'asked';
+CREATE INDEX IF NOT EXISTS idx_balance_order_notices_account ON finance.balance_order_notices (account_id, answered_at);
+
+-- ============================================================
 -- CARD BILL SENDERS (Frage "Ist das deine Kreditkartenabrechnung?"): wer auf einem Konto die Karte abrechnet
 -- keys = alles, woran die Zeile wiederzuerkennen ist (fn_card_bill_keys); ein Treffer genuegt.
 -- low_asks = Nachfragen in Folge, weil die Abrechnung niedriger war als die markierten Zahlungen.

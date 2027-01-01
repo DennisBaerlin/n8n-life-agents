@@ -3,7 +3,7 @@
 --   Die eine Adresse fuer Rhythmus-Messung, Tageswahl, Reife-Regel ("sicher"), Startdatum und Bekannt-Filter
 --   (fn_recurring_known). Konsumenten: fn_get_recurring_suggestions (mode export), fn_import_stage_recurring und
 --   fn_recurring_suggestion_measure (mode statement; misst fuer die Queue die Termine einer Vorschlagszeile neu).
---   mode export (Zeilen von fn_bank_export_load): nur kind cash, Betrag <> 0, kein legacy_return; Schluessel je Vorzeichen
+--   mode export (Zeilen von fn_bank_export_load): nur kind cash, Betrag <> 0, kein legacy_return, in beiden keine Kreditkartenabrechnung (fn_card_bill_line); Schluessel je Vorzeichen
 --   Gegenkonto (Gegen-IBAN = Kontonummer eines anderen aktiven eigenen Kontos bzw. Bondora-Ein-/Auszahlung ->
 --   Verrechnungskonto), sonst Gegen-IBAN (fn_iban_strict), sonst Name (die ersten zwei Woerter ohne Ziffern, klein); Name im
 --   Vorschlag = Gegenpart wie gedruckt, ohne Gegenpart die ersten drei Woerter ohne Ziffern des Buchungstexts. Ausgaben in
@@ -120,7 +120,7 @@ BEGIN
                             THEN upper(regexp_replace(l->>'creditor_id', '\s', '', 'g')) || '|'
                                  || upper(regexp_replace(l->>'mandate_ref', '\s', '', 'g')) END AS mand
                 FROM jsonb_array_elements(finance.fn_statement_lines_merge(p->'lines')) l
-                WHERE COALESCE((l->>'amount')::numeric, 0) <> 0
+                WHERE COALESCE((l->>'amount')::numeric, 0) <> 0 AND finance.fn_card_bill_line(v_acct.id, l) IS NULL
             ) y
         ) x
         WHERE x.ser IS NOT NULL AND x.nm IS NOT NULL
@@ -157,7 +157,7 @@ BEGIN
                        CASE WHEN finance.fn_iban_strict(r->>'counterparty_iban')
                             THEN finance.fn_normalize_account_number(r->>'counterparty_iban') END AS iban
                 FROM jsonb_array_elements(p->'lines') r
-                WHERE r->>'kind' = 'cash' AND COALESCE((r->>'cash_amount')::numeric, 0) <> 0
+                WHERE r->>'kind' = 'cash' AND COALESCE((r->>'cash_amount')::numeric, 0) <> 0 AND finance.fn_card_bill_line(v_acct.id, r) IS NULL
                   AND COALESCE(r->>'sub_kind', '') <> 'legacy_return'
             ) y
         ) x

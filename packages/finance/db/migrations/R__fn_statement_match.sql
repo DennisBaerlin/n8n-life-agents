@@ -28,7 +28,7 @@
 --         bzw. Gegen-IBAN = Kontonummer des Transfer-Gegenkontos; Betrag 50-150 % des Solls; Faelligkeit +-10 Tage.
 --         Steuerzahlungen (fn_is_tax_payment) teilen sich ein Mandat: weicht der Betrag ab und passt die Zeile centgenau zu einer
 --         anderen Steuerzahlung oder einer Handbuchung, zaehlt der Schluessel nur wie Stufe B (Nachzahlung ist keine Vorauszahlung).
---     B = Betrag + Datum: Zeile 5 Tage vor bis 10 Tage nach der Faelligkeit; Betrag exakt (+-0,005) oder, wenn ein
+--     B = Betrag + Datum: Zeile 5 Tage vor bis 10 Tage nach der Faelligkeit; Betrag exakt (+-0,005; ueber die Karte nur mit Namen) oder, wenn ein
 --         Namens-Token des Dauerauftrags (>= 4 Zeichen) im Zeilentext steht, +-5 % (mind. 2,00). Verspaetete Abbuchung: 11-14 Tage
 --         nur mit exaktem Betrag und Namens-Token, nur Rhythmus month/year ohne feste Monatstage (kuerzere Rhythmen schloessen sonst ein altes Vorkommen).
 --     I = Zinszeile der Bank (kind interest, Eingang) ohne Zins-Termin im Stufe-B-Fenster (kein offenes Vorkommen, keine
@@ -107,7 +107,7 @@ BEGIN
                r.target_account_id,
                sp.id IS NOT NULL AS is_plan, upper(sp.isin) AS sp_isin, upper(sp.symbol) AS sp_symbol,
                r.schedule_unit IN ('month', 'year') AND r.schedule_days_of_month IS NULL AS long_cycle,
-               r.monthly_equivalent AS mon
+               r.monthly_equivalent AS mon, finance.fn_card_payment_marked(r.id) AS card
         FROM finance.fn_recurring_due_open(p_cut - 10, p_period_end + 10) o
         JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
         LEFT JOIN finance.savings_plans sp ON sp.recurring_payment_id = finance.fn_recurring_lineage_head(r.id)
@@ -221,7 +221,7 @@ BEGIN
                                (SELECT a.account_number FROM finance.accounts a WHERE a.id = o.other_acct)) )
                 THEN 'A'
                 WHEN (l.d - o.due) BETWEEN -5 AND 10
-                     AND ( abs(l.amt - o.expected) <= 0.005
+                     AND ( (abs(l.amt - o.expected) <= 0.005 AND (nm.hit OR NOT o.card))
                         OR ( abs(l.amt - o.expected) <= GREATEST(abs(o.expected) * 0.05, 2) AND nm.hit ) )
                 THEN 'B'
                 WHEN (l.d - o.due) BETWEEN 11 AND 14 AND o.long_cycle AND abs(l.amt - o.expected) <= 0.005 AND nm.hit

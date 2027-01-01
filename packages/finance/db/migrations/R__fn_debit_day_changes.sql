@@ -64,7 +64,8 @@ BEGIN
     )
     SELECT (SELECT min(mb.member) FROM members mb WHERE mb.head = mv.head AND mb.predecessor_id IS NULL), mv.head, mv.plan_day, mv.day, mv.p1, mv.p2, mv.due
       FROM moved mv
-     WHERE mv.day IS NOT NULL AND mv.day <> mv.plan_day AND finance.fn_recurring_next_due(mv.head, v_today) IS NOT NULL;
+     WHERE mv.day IS NOT NULL AND mv.day <> mv.plan_day AND finance.fn_recurring_next_due(mv.head, v_today) IS NOT NULL
+       AND NOT finance.fn_card_payment_marked(mv.head);   -- ihr Tag ist der der Kreditkartenabrechnung
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_debit_day_evidence() FROM public;

@@ -38,7 +38,7 @@
 --   expenses[] (ab expense_threshold, nur Geld-Konten) = diese Einzelzeilen fuer Karte und Speicher (fn_statement_expenses).
 --   RUECKGABE (je Kontoname ein Anzeigename *label, Kandidaten {id, name, label}; Karte/reason nur er, nie im fingerprint): {ok:true, account_id, account_name, account_label, currency, period_start, period_end, opening_balance, closing_balance,
 --   cut, stmt_at_cut, drift, gap, matched[], already_booked[], blocked[], savings_plan_pending[], missing[],
---   unknown_mandates[], plan_adjustments[], plan_suggestions[] (nicht auf der Karte), learn[], learned_account_number, line_count, matched_count, unmatched_out,
+--   unknown_mandates[], card_bills[] (fn_statement_card_bill), plan_adjustments[], plan_suggestions[] (nicht auf der Karte), learn[], learned_account_number, line_count, matched_count, unmatched_out,
 --   unmatched_in, oneoff_out, oneoff_threshold, expenses[], expense_threshold, lump, pending_settled, export_gap, card_lines[], fingerprint}
 --   plus moved_legs, learned_accounts, iban_ambiguous, rest_other, rest_unexplained, open_difference (weder erklaert noch vom letzten Export bekannt), on_the_way, rest_kind, difference_candidates,
 --   interest_correction, interest_lines, interest_booked, interest_skips, legacy_returns, legacy_return_label,
@@ -241,6 +241,7 @@ DECLARE
     v_sh_chg   JSONB := '[]'::jsonb;    -- fn_statement_replace_shares
     v_corp     JSONB := '{"actions":[],"card":[],"handled":[]}'::jsonb;   -- fn_statement_corporate
     v_returned JSONB;                   -- fn_statement_returned
+    v_bill     JSONB;                   -- fn_statement_card_bill
     v_kept     JSONB;                   -- davon die gesperrten Sparplan-Kaeufe (bank_statements.kept_open)
     v_keep     JSONB;                   -- Termine, die offen bleiben: Ruecklastschriften und gesperrte Sparplan-Kaeufe
     v_in_opening BOOLEAN;               -- Zeile liegt im Startbetrag des Gegenkontos (Stufe T/P/L)
@@ -494,7 +495,7 @@ BEGIN
         FROM jsonb_array_elements(v_file_unk) WITH ORDINALITY AS x(u, o) WHERE NOT v_corp->'handled' @> jsonb_build_array(u->'row_no');
     END IF;
     v_returned := finance.fn_statement_returned(v_acct.id, v_cut, v_pe, v_lines);
-    v_lines := v_returned->'lines';
+    v_lines := finance.fn_card_bill_mark(v_acct.id, v_cut, v_pe, v_returned->'lines');
     v_match := finance.fn_statement_match_corrected(v_acct.id, v_cut, v_pe, finance.fn_statement_lines_covered(v_lines, COALESCE(v_corp->'covered', v_paired), v_cut), p);   -- Eingabe payment_corrections, codes correction_*
     IF v_match ? 'code' THEN RETURN v_match; END IF;
     -- unmatched_out/in + oneoff_out rechnet ein SELECT am Ende (Abschnitt 3d) aus der finalen unmatched-Liste
@@ -691,6 +692,9 @@ BEGIN
     v_match := jsonb_set(jsonb_set(v_match, '{matched}', (v_match->'matched') || v_learn_hits), '{unmatched}',
                    COALESCE((SELECT jsonb_agg(u) FROM jsonb_array_elements(v_match->'unmatched') u
                              WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_learn_hits) x WHERE (x->>'line_idx')::int = (u #>> '{}')::int)), '[]'::jsonb));
+    v_bill  := finance.fn_statement_card_bill(v_acct.id, v_cut, v_pe, v_lines, v_match);   -- nach allen Zuordnungen: gefragt wird nur, was keiner kennt
+    v_lines := v_bill->'lines';
+    v_match := v_bill->'match';
 
     FOR v_m IN SELECT e FROM jsonb_array_elements(v_match->'matched') e LOOP
         v_other := NULL;   -- je Runde neu (der Sparplan-Zweig setzt es nicht; nie den Wert der Vorrunde weitertragen)
@@ -1037,7 +1041,7 @@ BEGIN
 
     -- ---------- 4. fehlende Zahlungen, unbekannte Mandate ----------
     v_kept := finance.fn_statement_blocked_dues(v_acct.id, v_lines, v_pe);
-    v_keep := (v_returned->'returned') || v_kept;
+    v_keep := (v_returned->'returned') || v_kept || (v_bill->'keep');
     SELECT COALESCE(jsonb_agg(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'name', r.name,
                'due_date', o.due_date,
                'amount', CASE WHEN r.account_id = v_acct.id
@@ -1058,13 +1062,7 @@ BEGIN
     v_change := finance.fn_statement_plan_change(v_to_book, v_missing, v_acct.currency);
     v_adjust := v_change->'adjustments';
 
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('name', COALESCE(NULLIF(o.l->>'counterparty', ''), o.l->>'purpose'),
-               'amount', round((o.l->>'amount')::numeric, 2), 'date', (o.l->>'date')::date) ORDER BY o.ord), '[]'::jsonb)
-    INTO v_unknown
-    FROM jsonb_array_elements(v_lines) WITH ORDINALITY AS o(l, ord)
-    WHERE (o.ord)::int IN (SELECT (x)::int FROM jsonb_array_elements_text(v_match->'unmatched') x)
-      AND (o.l->>'amount')::numeric < 0
-      AND NULLIF(trim(o.l->>'creditor_id'), '') IS NOT NULL AND NULLIF(trim(o.l->>'mandate_ref'), '') IS NOT NULL;
+    v_unknown := finance.fn_statement_unknown_mandates(v_acct.id, v_lines, v_match);
 
     -- ---------- 5. Rest als DB-Differenz ----------
     v_s_end := finance.fn_get_balance_as_of(v_acct.id, v_pe);
@@ -1481,7 +1479,7 @@ BEGIN
         'balance_source', CASE WHEN v_file AND NOT v_printed_file THEN 'owner' ELSE 'printed' END,
         'interest_correction', v_int_corr, 'interest_lines', v_int_lines, 'interest_booked', v_int_booked,
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
-        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('open_difference', round(v_open_diff, 2), 'on_the_way', round(v_on_way, 2), 'share_changes', v_sh_chg, 'returned', v_returned->'returned', 'keep_open', v_keep, 'kept_open', v_kept, 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
+        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('open_difference', round(v_open_diff, 2), 'on_the_way', round(v_on_way, 2), 'share_changes', v_sh_chg, 'returned', v_returned->'returned', 'keep_open', v_keep, 'kept_open', v_kept, 'card_bills', v_bill->'bills', 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
                'owner_balance', v_owner, 'after_period', v_after, 'file_from', v_export_from,
                'trades', v_trades, 'corporate', v_corp->'actions', 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,

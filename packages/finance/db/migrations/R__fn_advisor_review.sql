@@ -552,7 +552,7 @@ BEGIN
         WITH heads AS (
             SELECT DISTINCT finance.fn_recurring_lineage_head(id) AS head FROM finance.active_recurring_payments
         ), ev AS (
-            SELECT h.head, s.due_date AS d, true AS skipped
+            SELECT h.head, s.due_date AS d, NOT finance.fn_card_skip_excused(s.recurring_payment_id, s.due_date) AS skipped
             FROM heads h
             JOIN finance.recurring_payment_skips s ON s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(h.head))
             WHERE s.due_date <= current_date

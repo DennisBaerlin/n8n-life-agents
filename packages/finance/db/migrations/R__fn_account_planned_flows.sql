@@ -9,8 +9,9 @@
 --   Eine erwartete Steuererstattung (finance.fn_tax_refund_expected) zaehlt nicht: ihr Tag ist offen.
 --   Eine zurueckgekommene, noch offene Zahlung (finance.fn_recurring_kept_open) liegt vor dem bestaetigten Stand und fehlte sonst: Sie
 --   zaehlt an ihrem fruehesten Tag, heute oder am Tag nach diesem Stand, und nur, wenn der in [p_from, p_until] liegt. due_date ist dann dieser Tag.
+--   Ebenso eine Zahlung, die auf die Kreditkartenabrechnung wartet (finance.fn_card_payment_open).
 --   Rueckgabe: (due_date, recurring_payment_id, amount, fx_gap); unbekanntes Konto -> leer
---   Tests: tests/db/finance/test_fn_account_projection.sql
+--   Tests: tests/db/finance/test_fn_account_projection.sql, tests/db/finance/test_fn_card_payment_open.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_account_planned_flows(p_account_id int, p_from date, p_until date)
 RETURNS TABLE(due_date date, recurring_payment_id int, amount numeric, fx_gap boolean)
@@ -18,15 +19,19 @@ LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_cur   CHAR(3);
     v_next  DATE;   -- fruehester Tag einer Nachholung
-    v_first DATE;   -- aeltester Termin, der nach einer Rueckgabe offen sein kann
+    v_first DATE;   -- aeltester Termin, der nach einer Rueckgabe oder fuer die Kreditkarte offen sein kann
+    v_card  DATE;   -- ab hier warten Zahlungen auf die Kreditkartenabrechnung
 BEGIN
-    SELECT a.currency, GREATEST(core.fn_today(), a.last_reconciled_at + 1) INTO v_cur, v_next FROM finance.accounts a WHERE a.id = p_account_id;
+    SELECT a.currency, GREATEST(core.fn_today(), a.last_reconciled_at + 1),
+           COALESCE(a.last_reconciled_at, core.fn_today()) - core.fn_config_require('finance', 'finance', 'card_payment_open_days')::int
+      INTO v_cur, v_next, v_card FROM finance.accounts a WHERE a.id = p_account_id;
     IF NOT FOUND THEN
         RETURN;
     END IF;
     IF v_next BETWEEN p_from AND p_until THEN
         SELECT min((x->>'due_date')::date) INTO v_first FROM finance.bank_statements s, jsonb_array_elements(s.returned) x
          WHERE (x->>'due_date')::date < p_from AND finance.fn_recurring_kept_open((x->>'recurring_payment_id')::int, (x->>'due_date')::date, core.fn_today());
+        v_first := LEAST(v_first, (SELECT min(c.due_date) FROM finance.fn_card_payment_open(p_account_id, v_card, p_from - 1) c));
     END IF;
     RETURN QUERY
     WITH u AS (
@@ -34,7 +39,10 @@ BEGIN
         UNION ALL
         SELECT v_next, b.recurring_payment_id, b.account_id, b.target_account_id, b.amount, b.planned_amount
           FROM finance.fn_upcoming_payments(v_first, p_from - 1) b
-         WHERE v_first IS NOT NULL AND finance.fn_recurring_kept_open(b.recurring_payment_id, b.due_date, core.fn_today())
+         WHERE v_first IS NOT NULL
+           AND (finance.fn_recurring_kept_open(b.recurring_payment_id, b.due_date, core.fn_today())
+                OR (b.due_date >= v_card AND EXISTS (SELECT 1 FROM finance.fn_card_payment_open(p_account_id, b.due_date, b.due_date) c
+                                                     WHERE c.recurring_payment_id = b.recurring_payment_id)))
     ), occ AS (
         SELECT u.due_date AS fd, u.recurring_payment_id AS rp,
                CASE WHEN u.account_id = p_account_id THEN u.amount

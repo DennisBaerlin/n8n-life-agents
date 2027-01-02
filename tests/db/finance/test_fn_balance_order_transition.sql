@@ -192,7 +192,15 @@ INSERT INTO bot_case VALUES
   ('M1 neue Zahlung ab 1.4.', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.pay({H},''Kita'',-300,1,''2027-04-01'')', 1),
   ('M2 Miete 1.230 ab 1.4.', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.change(pg_temp.miete({H}),''2027-04-01'',-1230)', 1),
   ('M3 Ratenkauf bis 15.3.', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.pay({H},''Ratenkauf'',-150,15,''2026-01-01'',''2027-03-16'')', 1),
-  ('M4 neuer Eingang ab 1.4.', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')', 1);
+  ('M4 neuer Eingang ab 1.4.', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')', 1),
+  -- letztmals am 14.3., das zaehlt noch zur Ausfuehrung am 1.3.: gefragt wird, sobald die vom 1.4. die naechste ist
+  ('E1 Elterngeld endet, Auftrag 1.400', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.pay({H},''Elterngeld'',1800,14,''2026-01-01'',''2027-03-15'')', 1),
+  ('E2 Elterngeld endet, Auftrag fehlt', 'SELECT pg_temp.pay({H},''Elterngeld'',1800,14,''2026-01-01'',''2027-03-15'')', 1),
+  -- 1.515,98 - 300 = 1.215,98, ab 1.4. ganz: zweimal hoch, nie zurueck
+  ('E3 Zuschuss 300 endet, Auftrag 1.000', 'SELECT pg_temp.ord({G},{H},1000), pg_temp.pay({H},''Zuschuss'',300,14,''2026-01-01'',''2027-03-15'')', 2),
+  -- zu hoch ist der Auftrag auch ohne den Zuschuss, gesenkt wird trotzdem erst nach dessen letztem Termin
+  ('E4 Zuschuss 300 endet, Auftrag 1.700', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.pay({H},''Zuschuss'',300,14,''2026-01-01'',''2027-03-15'')', 1),
+  ('E5 zweiter Auftrag 300 endet, Auftrag 1.000', 'SELECT pg_temp.ord({G},{H},1000), pg_temp.pay({G},''Zuschuss'',-300,1,''2020-01-01'',''2027-03-02'',1,''month'',{H})', 2);
 
 INSERT INTO bot_day (n, today, want)
 SELECT c, d::date, NULL FROM (VALUES
@@ -222,7 +230,10 @@ SELECT c, d::date, NULL FROM (VALUES
   ('M1 neue Zahlung ab 1.4.',         '{2027-01-12,2027-01-29}'),
   ('M2 Miete 1.230 ab 1.4.',          '{2027-01-30,2027-02-12,2027-02-26}'),
   ('M3 Ratenkauf bis 15.3.',          '{2027-01-30,2027-02-12,2027-02-26}'),
-  ('M4 neuer Eingang ab 1.4.',        '{2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-02-26,2027-02-27,2027-03-12,2027-03-29,2027-03-30,2027-03-31}')) x(c, days) CROSS JOIN LATERAL unnest(days) d;
+  ('M4 neuer Eingang ab 1.4.',        '{2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-02-26,2027-02-27,2027-03-12,2027-03-29,2027-03-30,2027-03-31}'),
+  ('E1 Elterngeld endet, Auftrag 1.400', '{2027-01-12,2027-01-30,2027-02-12,2027-02-26}'),
+  ('E2 Elterngeld endet, Auftrag fehlt', '{2027-01-12,2027-01-30,2027-02-12,2027-02-26}'),
+  ('E4 Zuschuss 300 endet, Auftrag 1.700', '{2027-01-12,2027-01-30,2027-02-26,2027-02-27,2027-03-11}')) x(c, days) CROSS JOIN LATERAL unnest(days) d;
 INSERT INTO bot_day (n, today, want)
 SELECT c, d::date, replace(want, '{S}', d2) FROM (VALUES
   ('6 Nebenjob steigt am 30.3.',   'down 1250.00 > 950 ab {S} | G | - | 384.02 | -', '{2027-03-30,2027-04-12}'::text[], '2027-04-28'),
@@ -254,7 +265,16 @@ SELECT c, d::date, replace(want, '{S}', d2) FROM (VALUES
   ('M2 Miete 1.230 ab 1.4.',       'up 1550.00 > 1600 ab {S} | G | - | 34.02 | -', '{2027-03-30,2027-04-12}', '2027-05-01'),
   ('M3 Ratenkauf bis 15.3.',       'down 1700.00 > 1550 ab {S} | G | - | 234.02 | Ratenkauf 150.00 ab 2027-04-15', '{2027-02-27,2027-03-12,2027-03-29}', '2027-04-01'),
   ('M3 Ratenkauf bis 15.3.',       'down 1700.00 > 1550 ab {S} | G | - | 234.02 | Ratenkauf 150.00 ab 2027-04-15', '{2027-03-30,2027-04-12}', '2027-05-01'),
-  ('M4 neuer Eingang ab 1.4.',     'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-04-01,2027-04-12}', '2027-05-01')) x(c, want, days, d2) CROSS JOIN LATERAL unnest(days) d;
+  ('M4 neuer Eingang ab 1.4.',     'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-04-01,2027-04-12}', '2027-05-01'),
+  ('E1 Elterngeld endet, Auftrag 1.400', 'up 1400.00 > 1550 ab {S} | G | - | -65.98 | -', '{2027-02-27,2027-03-12,2027-03-29}', '2027-04-01'),
+  ('E2 Elterngeld endet, Auftrag fehlt', 'new - > 1550 ab {S} | G | - | -1465.98 | -', '{2027-02-27,2027-03-12,2027-03-29}', '2027-04-01'),
+  ('E3 Zuschuss 300 endet, Auftrag 1.000', 'up 1000.00 > 1250 ab {S} | G | - | -165.98 | -', '{2027-01-12,2027-01-29}', '2027-02-01'),
+  ('E3 Zuschuss 300 endet, Auftrag 1.000', 'up 1000.00 > 1250 ab {S} | G | - | -165.98 | -', '{2027-01-30,2027-02-26}', '2027-03-01'),
+  ('E3 Zuschuss 300 endet, Auftrag 1.000', 'up 1000.00 > 1550 ab {S} | G | - | -465.98 | -', '{2027-02-27,2027-03-12}', '2027-04-01'),
+  ('E4 Zuschuss 300 endet, Auftrag 1.700', 'down 1700.00 > 1550 ab {S} | G | - | 234.02 | -', '{2027-03-12,2027-03-29}', '2027-04-01'),
+  ('E5 zweiter Auftrag 300 endet, Auftrag 1.000', 'up 1000.00 > 1250 ab {S} | G | - | -165.98 | -', '{2027-01-12,2027-01-29}', '2027-02-01'),
+  ('E5 zweiter Auftrag 300 endet, Auftrag 1.000', 'up 1000.00 > 1250 ab {S} | G | - | -165.98 | -', '{2027-01-30,2027-02-26}', '2027-03-01'),
+  ('E5 zweiter Auftrag 300 endet, Auftrag 1.000', 'up 1000.00 > 1550 ab {S} | G | - | -465.98 | -', '{2027-02-27,2027-03-12}', '2027-04-01')) x(c, want, days, d2) CROSS JOIN LATERAL unnest(days) d;
 -- Gehaltswechsel an der Quelle: gleiche Tage, Quelle und Fehlbetrag je Stichtag
 INSERT INTO bot_day (n, today, want)
 SELECT x.c, d::date, CASE WHEN x.c LIKE '%fehlt' THEN 'new - > 1550 ab ' || q.s || ' | ' || x.ws[q.k] || ' | -1465.98 | -' ELSE 'up 1400.00 > 1550 ab ' || q.s || ' | ' || x.ws[q.k] || ' | -65.98 | -' END

@@ -98,7 +98,7 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.append_tap_setup', 'de', 'Tippe hier, sobald der Dauerauftrag {where} eingerichtet ist.', 'finance'),
   ('finance.balance_order.append_keep', 'de', 'Der Dauerauftrag bleibt, wie er ist. Zu diesem Betrag frage ich nicht noch einmal.', 'finance'),
   ('finance.balance_order.append_none', 'de', 'Gut, kein Dauerauftrag. Für dieses Konto frage ich nicht noch einmal.', 'finance'),
-  ('finance.balance_order.toast_outdated', 'de', 'Deine geplanten Zahlungen haben sich geändert. Passt der Dauerauftrag noch nicht, frage ich neu.', 'finance'),
+  ('finance.balance_order.toast_outdated', 'de', 'Die nächsten Zahlungen passen nicht mehr zu diesem Vorschlag. Passt der Dauerauftrag noch nicht, frage ich neu.', 'finance'),
   ('finance.balance_order.owner_notice', 'de', '{member} hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.', 'finance'),
   ('finance.balance_order.owner_notice_anon', 'de', 'Jemand aus dem Haushalt hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.', 'finance'),
   ('finance.open.balance_order_change', 'de', 'Dauerauftrag auf {amount} ändern?', 'finance'),
@@ -238,6 +238,23 @@ BEGIN
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 
+  -- (1e) neben dem grossen laufen ein befristeter Auftrag ueber 20 und ein befristeter Eingang von 20: 1.515,98 - 40 = 1.475,98. „So gerechnet“ zeigt beide,
+  --      geaendert wird nur der grosse
+  BEGIN
+    h := pg_temp.haus(); g := pg_temp.giro(); k := pg_temp.ord(g, h, 20); o := pg_temp.ord(g, h, 1400); x := pg_temp.pay(h, 'Kindergeld', 20, 15);
+    UPDATE finance.recurring_payments SET valid_to = (f + interval '2 years')::date WHERE id IN (k, x);
+    PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto up 1500 #1', '1e Frage');
+    PERFORM pg_temp.tap('calc');
+    PERFORM pg_temp.eq((SELECT string_agg(l->'params'->>'name', ', ' ORDER BY l->'params'->>'name') FROM jsonb_array_elements((pg_temp.q()).card->'lines') l WHERE l->>'key' = 'finance.balance_order.line_row' AND l->'params'->>'name' IN ('Ausgleich', 'Kindergeld')),
+                       'Ausgleich, Kindergeld', '1e Zeilen');
+    PERFORM pg_temp.eq((replace(core.fn_render_prompt((pg_temp.q()).id)->'picture'->>'caption', chr(160), ' ') LIKE '%Davon kommen 40,00 € schon an, für den Rest und 50,00 € Puffer reichen aufgerundet 1.500,00 €.%')::text, 'true', '1e So gerechnet');
+    PERFORM pg_temp.tap('yes');
+    PERFORM pg_temp.eq(pg_temp.plan(h) || ' ' || pg_temp.notice(), '20 ab frueher, 1400 ab frueher, 1500 ab ' || f || ' up 1500 taken', '1e Plan');
+    PERFORM pg_temp.eq((SELECT string_agg(format('%s %s', t.event, t.head_id IN (SELECT finance.fn_recurring_lineage(o))), ',') FROM finance.bank_todos t WHERE t.status = 'open'), 'change t', '1e Bank-Punkt');
+    PERFORM pg_temp.eq(pg_temp.morning(), NULL, '1e naechster Morgen');
+    PERFORM pg_temp.back();
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+
   -- (2) der naechste Termin ist zu nah (weniger als drei Tage), noch offen oder schon gebucht: er behaelt den alten Betrag, das Ja gilt ab dem danach
   v_near := (SELECT min(x1::date) FROM generate_series(CURRENT_DATE, CURRENT_DATE + 2, interval '1 day') x1 WHERE extract(day FROM x1) <= 28 OR extract(day FROM x1 + interval '1 day') = 1);
   v_dom := CASE WHEN extract(day FROM v_near) <= 28 THEN extract(day FROM v_near) ELSE -1 END;
@@ -317,7 +334,7 @@ BEGIN
       h := pg_temp.haus(); g := pg_temp.giro(3500); o := pg_temp.ord(g, h, 1400); PERFORM pg_temp.morning(); v_id := (pg_temp.q()).id;
       PERFORM pg_temp.pay(h, 'Anderes', c.amount, 2);
       r := pg_temp.tap('yes');
-      PERFORM pg_temp.eq((r->>'reason') || ': ' || (r->>'toast'), 'stale: Deine geplanten Zahlungen haben sich geändert. Passt der Dauerauftrag noch nicht, frage ich neu.', '6 Ablehnung');
+      PERFORM pg_temp.eq((r->>'reason') || ': ' || (r->>'toast'), 'stale: Die nächsten Zahlungen passen nicht mehr zu diesem Vorschlag. Passt der Dauerauftrag noch nicht, frage ich neu.', '6 Ablehnung');
       PERFORM pg_temp.eq((SELECT status FROM agent.chat_prompts WHERE id = v_id) || ' ' || pg_temp.plan(h) || ' ' || (SELECT count(*) FROM finance.bank_todos), 'superseded 1400 ab frueher 0', '6 nichts geschrieben');
       PERFORM pg_temp.later(1);
       PERFORM pg_temp.eq(pg_temp.morning(), c.want, '6 naechster Morgen');

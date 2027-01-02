@@ -10,12 +10,16 @@
 --     down  er liegt an allen dreien mindestens einen Schritt darueber, allein mit Geld, das schon einmal da war (p_proven = p_today), und danach steigt der Betrag
 --           nicht. Er muss auch den geschaetzten Alltag decken. Nie bei unbekanntem Alltag, am Kinderkonto oder wenn der juengste Auszug (period_end) aelter ist als
 --           finance.statement_stale_days. Nicht last_reconciled_at wie fn_account_low_state: ein Kontostand aus dem Chat macht die Schaetzung nicht frischer.
+--           Auch nicht, solange ein mindestens monatlicher Eingang mit Ende (Elterngeld) oder ein uebriger Auftrag laeuft, der nicht plain ist. Bei up und new
+--           zaehlt beides einfach als Geld, bis es endet: sonst schwiege der Bot wegen eines kleinen befristeten Eingangs jahrelang.
 --     new   wie up, aber kein Auftrag und mindestens ein Auszug.
 --   Darum kein Hin und Her: Nach up brauchen die zwei folgenden Ausfuehrungen mindestens den neuen Betrag, nach down hoechstens, und belegtes Geld wird nur mehr.
 --   Das gilt auch fuer ein spaetes Ja, weil fn_balance_order_item dann dieselbe Rechnung ohne Nachlass wiederholt: Passt die nachgerueckte dritte Ausfuehrung nicht
 --   mehr, ist die Frage ueberholt.
---   Kein Fund: neuer Betrag unter einem Schritt; ein Auftrag laesst sich nicht so aendern (fn_balance_order_orders.plain); ein befristeter, mindestens
---   monatlicher Eingang kommt noch (Elterngeld); ein Kurs fehlt, am Konto oder an der Quelle.
+--   Kein Fund: neuer Betrag unter einem Schritt; der verglichene Auftrag laesst sich nicht so aendern (fn_balance_order_orders.plain); irgendeiner ist pausiert;
+--   ein Kurs fehlt, am Konto oder an der Quelle.
+--   Bewusste Grenzen, still, auch wenn Geld fehlt (einen Engpass meldet „Geld wird knapp“): eine Zahlung setzt planmaessig in jedem dritten Monat aus; jeden Monat kommt eine
+--   befristete dazu; der einzige Auftrag beginnt erst spaeter; der verglichene traegt schon eine geplante Aenderung. Gehalt je Quartal ist kein regelmaessiges Geld.
 --   Kein „new“, weil sonst ein zweiter Dauerauftrag entstuende: Das Konto gleicht selbst ein anderes aus; ein Vorschlag fuer einen Uebertrag hierher ist offen; der
 --   juengste Auszug zeigt einen Uebertrag ohne geplante Zahlung (bis zum Tag danach, dort bucht der Auszug des anderen Kontos), oder ab einem Schritt
 --   ungeklaerten Eingang oder nicht buchbare eigene Uebertraege (fn_statement_lump_other). Eine einmalige Erstattung schweigt so mit, bis zum naechsten Auszug.
@@ -179,15 +183,10 @@ BEGIN
          WHERE a.account_type = 'cash' AND a.status = 'active' AND (p_account_id IS NULL OR a.id = p_account_id) AND finance.fn_account_has_expenses(a.id)
          ORDER BY a.id
     LOOP
-        CONTINUE WHEN EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from) o WHERE NOT o.plain);
-        CONTINUE WHEN EXISTS (
-            SELECT 1 FROM finance.recurring_payments r
-             WHERE r.account_id = v_a.id AND r.amount > 0 AND r.status = 'active' AND finance.fn_period_months(r.schedule_interval, r.schedule_unit) <= 1
-               AND finance.fn_recurring_last_valid_day(r.id) IS NOT NULL AND NOT finance.fn_recurring_is_single(r.id) AND NOT finance.fn_tax_refund_expected(r.id)
-               AND finance.fn_recurring_next_open(r.id, v_from) IS NOT NULL);
+        CONTINUE WHEN EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from) o WHERE o.due IS NULL);
         SELECT o.* INTO v_ord FROM finance.fn_balance_order_orders(v_a.id, v_from) o
          WHERE finance.fn_recurring_starts_within_cycle(o.next_on, 1, 'month', v_from) ORDER BY o.amount DESC, o.root_id LIMIT 1;
-        CONTINUE WHEN v_ord.head_id IS NULL AND EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from));
+        CONTINUE WHEN NOT v_ord.plain OR (v_ord.head_id IS NULL AND EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from)));
         v_days := CASE WHEN v_ord.head_id IS NULL THEN ARRAY(SELECT (v_first + make_interval(months => m))::date FROM generate_series(0, 2) m)
                        ELSE ARRAY(SELECT d FROM finance.fn_recurring_link_dates(v_ord.rp_id, v_ord.due) d ORDER BY d LIMIT 3) END;
         SELECT s.id, s.period_start, s.period_end, s.unmatched_in INTO v_stmt
@@ -195,7 +194,13 @@ BEGIN
 
         v_dir := CASE WHEN v_ord.head_id IS NULL THEN 'new' ELSE 'up' END;
         v_fit := finance.fn_balance_order_amount(v_a.id, v_days, v_ord.head_id, v_ord.amount, p_today, false);
-        IF v_fit IS NULL AND v_ord.head_id IS NOT NULL AND NOT v_a.is_kid AND v_stmt.period_end >= p_today - v_stale THEN
+        IF v_fit IS NULL AND v_ord.head_id IS NOT NULL AND NOT v_a.is_kid AND v_stmt.period_end >= p_today - v_stale
+           AND NOT EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from) o WHERE NOT o.plain)
+           AND NOT EXISTS (
+            SELECT 1 FROM finance.recurring_payments r
+             WHERE r.account_id = v_a.id AND r.amount > 0 AND r.status = 'active' AND finance.fn_period_months(r.schedule_interval, r.schedule_unit) <= 1
+               AND finance.fn_recurring_last_valid_day(r.id) IS NOT NULL AND NOT finance.fn_recurring_is_single(r.id) AND NOT finance.fn_tax_refund_expected(r.id)
+               AND finance.fn_recurring_next_open(r.id, v_from) IS NOT NULL) THEN
             v_dir := 'down';
             v_fit := finance.fn_balance_order_amount(v_a.id, v_days, v_ord.head_id, v_ord.amount, p_today, true);
         END IF;

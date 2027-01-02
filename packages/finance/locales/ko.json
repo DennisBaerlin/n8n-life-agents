@@ -2031,7 +2031,7 @@
   "finance.balance_order.append_tap_setup": "{where} 자동이체를 등록하면 여기를 눌러 주세요.",
   "finance.balance_order.append_keep": "자동이체는 그대로 둘게요. 이 금액은 다시 묻지 않을게요.",
   "finance.balance_order.append_none": "알겠어요. 자동이체는 없이 둘게요. 이 계좌는 다시 묻지 않을게요.",
-  "finance.balance_order.toast_outdated": "예정된 결제가 바뀌었어요. 자동이체가 아직 맞지 않으면 다시 물어볼게요.",
+  "finance.balance_order.toast_outdated": "다음 결제들이 이 제안과 더 이상 맞지 않아요. 자동이체가 아직 맞지 않으면 다시 물어볼게요.",
   "finance.balance_order.owner_notice": "{member} 님이 {onto} 보내는 자동이체를 확인했어요. {day}부터 {amount}로 계산할게요.",
   "finance.balance_order.owner_notice_anon": "가족 중 한 분이 {onto} 보내는 자동이체를 확인했어요. {day}부터 {amount}로 계산할게요.",
   "finance.open.balance_order_change": "자동이체를 {amount}로 변경할까요?",

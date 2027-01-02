@@ -2031,7 +2031,7 @@
   "finance.balance_order.append_tap_setup": "Tippe hier, sobald der Dauerauftrag {where} eingerichtet ist.",
   "finance.balance_order.append_keep": "Der Dauerauftrag bleibt, wie er ist. Zu diesem Betrag frage ich nicht noch einmal.",
   "finance.balance_order.append_none": "Gut, kein Dauerauftrag. Für dieses Konto frage ich nicht noch einmal.",
-  "finance.balance_order.toast_outdated": "Deine geplanten Zahlungen haben sich geändert. Passt der Dauerauftrag noch nicht, frage ich neu.",
+  "finance.balance_order.toast_outdated": "Die nächsten Zahlungen passen nicht mehr zu diesem Vorschlag. Passt der Dauerauftrag noch nicht, frage ich neu.",
   "finance.balance_order.owner_notice": "{member} hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.",
   "finance.balance_order.owner_notice_anon": "Jemand aus dem Haushalt hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.",
   "finance.open.balance_order_change": "Dauerauftrag auf {amount} ändern?",

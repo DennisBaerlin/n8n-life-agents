@@ -109,7 +109,7 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.append_tap_setup', 'de', 'Tippe hier, sobald der Dauerauftrag {where} eingerichtet ist.', 'finance'),
   ('finance.balance_order.append_keep', 'de', 'Der Dauerauftrag bleibt, wie er ist. Zu diesem Betrag frage ich nicht noch einmal.', 'finance'),
   ('finance.balance_order.append_none', 'de', 'Gut, kein Dauerauftrag. Für dieses Konto frage ich nicht noch einmal.', 'finance'),
-  ('finance.balance_order.toast_outdated', 'de', 'Deine geplanten Zahlungen haben sich geändert. Passt der Dauerauftrag noch nicht, frage ich neu.', 'finance'),
+  ('finance.balance_order.toast_outdated', 'de', 'Die nächsten Zahlungen passen nicht mehr zu diesem Vorschlag. Passt der Dauerauftrag noch nicht, frage ich neu.', 'finance'),
   ('finance.balance_order.owner_notice', 'de', '{member} hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.', 'finance'),
   ('finance.balance_order.owner_notice_anon', 'de', 'Jemand aus dem Haushalt hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.', 'finance'),
   ('finance.open.balance_order_change', 'de', 'Dauerauftrag auf {amount} ändern?', 'finance'),

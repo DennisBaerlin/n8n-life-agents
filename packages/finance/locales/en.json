@@ -2031,7 +2031,7 @@
   "finance.balance_order.append_tap_setup": "Tap here once the standing order {where} has been set up.",
   "finance.balance_order.append_keep": "The standing order stays as it is. I will not ask about this amount again.",
   "finance.balance_order.append_none": "Okay, no standing order. I will not ask again for this account.",
-  "finance.balance_order.toast_outdated": "Your planned payments have changed. If the standing order still does not fit, I will ask again.",
+  "finance.balance_order.toast_outdated": "The next payments no longer match this suggestion. If the standing order still does not fit, I will ask again.",
   "finance.balance_order.owner_notice": "{member} confirmed the standing order {onto}: from {day} I will count on {amount}.",
   "finance.balance_order.owner_notice_anon": "Someone in the household confirmed the standing order {onto}: from {day} I will count on {amount}.",
   "finance.open.balance_order_change": "Change the standing order to {amount}?",

@@ -217,6 +217,37 @@ BEGIN
   RAISE NOTICE 'PASS [Stichtag und Lagen ohne Frage]';
 END $$;
 
+-- Befristetes und uebrige Auftraege (heute 12.1.): beim Erhoehen und bei „fehlt“ zaehlt es als Geld, gesenkt wird daneben nie
+DO $$
+DECLARE c record; v_1500 text := 'up 1400.00 > 1500 ab 2027-02-01 | G | - | -45.98 | -';
+BEGIN
+  FOR c IN SELECT * FROM (VALUES
+    -- 1.400 + 50 - 20 = 1.430; 1.000 + 20 - 1.400 = -380
+    ('Eingang 20 bis in zwei Jahren', 'SELECT pg_temp.flat({H},1400), pg_temp.ord({G},{H},1000), pg_temp.pay({H},''Kindergeld'',20,15,''2026-01-01'',''2029-01-16'')', 'up 1000.00 > 1450 ab 2027-02-01 | G | - | -380.00 | -'),
+    -- 1.515,98 - 20 = 1.495,98; 1.420 - 1.465,98 = -45,98. Verglichen und geaendert wird der grosse
+    ('zweiter Auftrag 20 befristet', 'SELECT pg_temp.ord({G},{H},20,''2020-01-01'',''2029-01-02''), pg_temp.ord({G},{H},1400)', v_1500),
+    ('zweiter Auftrag 20 von Hand', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.ord({G},{H},20); UPDATE finance.recurring_payments SET executed_by = ''manual'' WHERE target_account_id = {H} AND amount = -20', v_1500),
+    ('zweiter Auftrag 60 im Quartal', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.pay({G},''Zuschuss'',-60,1,''2020-02-01'',NULL,3,''month'',{H})', v_1500),
+    ('zweiter Auftrag 20, ab 1.5. 40', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.change(pg_temp.ord({G},{H},20),''2027-05-01'',-40)', v_1500),
+    -- 20 x 30,4375 / 7 = 86,96: 1.515,98 - 86,96 = 1.429,02; 1.486,96 - 1.465,98 = 20,98
+    ('zweiter Auftrag 20 je Woche', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.pay({G},''Zuschuss'',-20,1,''2020-01-06'',NULL,1,''week'',{H})', 'up 1400.00 > 1450 ab 2027-02-01 | G | - | 20.98 | -'),
+    ('mit beidem passt es', 'SELECT pg_temp.ord({G},{H},1480), pg_temp.ord({G},{H},20,''2020-01-01'',''2029-01-02''), pg_temp.pay({H},''Kindergeld'',20,15,''2026-01-01'',''2029-01-16'')', NULL),
+    ('der groesste ist befristet', 'SELECT pg_temp.ord({G},{H},1400,''2020-01-01'',''2027-10-02''), pg_temp.ord({G},{H},20)', NULL),
+    ('der groesste ist von Hand', 'SELECT pg_temp.ord({G},{H},20), pg_temp.ord({G},{H},1400); UPDATE finance.recurring_payments SET executed_by = ''manual'' WHERE target_account_id = {H} AND amount = -1400', NULL),
+    ('der groesste ist pausiert', 'SELECT pg_temp.ord({G},{H},20), pg_temp.ord({G},{H},1400); UPDATE finance.recurring_payments SET status = ''paused'' WHERE target_account_id = {H} AND amount = -1400', NULL),
+    -- ohne das Befristete waere jeder dieser Auftraege zu hoch: 1.700 > 1.550
+    ('Elterngeld deckt alles', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Elterngeld'',1800,14,''2026-11-01'',''2027-11-01'')', NULL),
+    ('zu hoch, Eingang 20 befristet', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Kindergeld'',20,15,''2026-01-01'',''2029-01-16'')', NULL),
+    ('zu hoch, zweiter 20 befristet', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2026-12-31''), pg_temp.ord({G},{H},20,''2020-01-01'',''2029-01-02'')', NULL),
+    ('zu hoch, zweiter 20 von Hand', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2026-12-31''), pg_temp.ord({G},{H},20); UPDATE finance.recurring_payments SET executed_by = ''manual'' WHERE target_account_id = {H} AND amount = -20', NULL),
+    -- 20 - 1.465,98 = -1.445,98
+    ('kein Auftrag, Eingang 20 befristet', 'SELECT pg_temp.pay({H},''Kindergeld'',20,15,''2026-01-01'',''2029-01-16'')', 'new - > 1500 ab 2027-02-01 | G | - | -1445.98 | -')
+  ) x(c, setup, want) LOOP
+    PERFORM pg_temp.run(c.c, '2027-01-12', c.setup, c.want);
+  END LOOP;
+  RAISE NOTICE 'PASS [Befristetes]';
+END $$;
+
 -- Fehlt (heute 12.1.): neuer Auftrag, Quelle, vorhandenes Geld
 DO $$
 DECLARE c record; v_new text := 'new - > 1550 ab 2027-02-01 | G | - | -1465.98 | -'; v_ask text := 'new - > 1550 ab 2027-02-01 | - | - | -1465.98 | -';

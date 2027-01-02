@@ -8,8 +8,9 @@
 --     (die Karte bleibt).
 --   Knoepfe aus options [{key, label | label_key, label_params?}] mit data (= callback_data) q:<id>:<key>; alle in einer Reihe, wenn es
 --   hoechstens drei sind und ihre Beschriftungen zusammen hoechstens 36 Zeichen haben, sonst einer je Reihe.
---   beside_text:true an der letzten Option: eine dritte Antwort, die keine Entscheidung ist („Einzeln waehlen“). Am Bild steht sie neben
---   „Als Text zeigen“ (Karten-Regel 8 in docs/reference/ui.md), am Text in einer eigenen Reihe.
+--   Feste Reihen: traegt eine Option row (Zahl ab 1; ohne Angabe 1), stehen die Antworten genau in diesen Reihen, und die Rueckgabe hat
+--   fixed_rows:true. Am Bild haengt „Als Text zeigen“ an der letzten Reihe ab der zweiten (Karten-Regel 8 in docs/reference/ui.md), unter nur
+--   einer Reihe steht es allein. Jeder Zusatz-Knopf bekommt am Ende eine eigene Reihe; extra_first wirkt hier nicht.
 --   Zusatz-Knoepfe (optional, card.extra_buttons [{label_key, data, text_only?}]) haengen hinter den Antwort-Knoepfen, im Text- und im
 --   Bild-Weg; erlaubt nur data plan:<domain>, plan:ask:<domain>:<topic>:<ref> und cron_off:<key> (nur fuer den Owner), andere fallen weg;
 --   Antwort-Knoepfe stehen vorn: kappt der Versand auf seine festen Plaetze, fallen zuerst Zusatz-Knoepfe weg. card.extra_first
@@ -22,9 +23,10 @@
 --   core.fn_answer_chat_prompt). Abschalten kommt als Zusatz-Knopf cron_off:<key>, damit Bild und Text-Fassung ihn gleich tragen
 --   (mit text_only nur die Text-Fassung).
 --   Ohne caption.key kein Bild (die Knoepfe am Foto liessen sich sonst nie entfernen). Die Textzeilen bleiben
---   die Ersatz-Fassung (kein Bild, „Als Text zeigen“).
---   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data, text_only?}]], picture?:{template, data, caption, buttons_extra:[[{text, data}]]}}
---   | NULL (unbekannte id). Klartext: Escaping
+--   die Ersatz-Fassung (kein Bild, „Als Text zeigen“). Bei der Vorlage notice liegt part {tag „Bild {i} von {n}“, caption} bei: Passt die
+--   Karte nicht auf ein Bild, teilt der Dienst sie beim Senden (nur der Maler weiss, was passt) und setzt i und n ein.
+--   Rueckgabe {card:{lines:[{kind, text[, title]}]}, buttons:[[{text, data, text_only?}]], fixed_rows?:true, picture?:{template, lang, data, caption, part?,
+--   buttons_extra:[[{text, data}]] (Reihen nach den Antworten) | bei fixed_rows rows:[[{text, data}]] (alle Reihen am Bild)}} | NULL (unbekannte id). Klartext: Escaping
 --   und Telegram-Format macht der Dienst (packages/core/kern/lib/card_html.ts; Vertrag der Zeilenarten: head, quote, label, text, expand, row,
 --   total, warning, hint).
 --   STABLE, INVOKER (Host-Rolle), search_path gepinnt. plpgsql: ruft alphabetisch spaetere R__-fns (late-bound).
@@ -64,7 +66,10 @@ DECLARE
     v_fn    regprocedure;
     v_facts jsonb;
     v_btns  jsonb;
-    v_more  jsonb;   -- Antwort mit beside_text
+    v_extra jsonb;
+    v_show  jsonb;
+    v_fixed boolean;
+    v_rows  jsonb;   -- Reihen am Bild
     v_pic   jsonb;
 BEGIN
     SELECT * INTO v_row FROM agent.chat_prompts WHERE id = p_id;
@@ -106,13 +111,9 @@ BEGIN
                                         'data', format('q:%s:%s', v_row.id, o->>'key')) ORDER BY i)
       INTO v_btns FROM jsonb_array_elements(v_row.options) WITH ORDINALITY AS x(o, i);
     v_btns := COALESCE(v_btns, '[]'::jsonb);
-    IF v_row.options->-1->'beside_text' = 'true'::jsonb THEN
-        v_more := v_btns->-1;
-        v_btns := v_btns - (-1);
-    END IF;
     -- Zusatz-Knoepfe nur mit festen Wegen im Dienst (plan:<domain> = Plan-Knopf des Menues, plan:ask = Berater-Knopf mit seinen Sperren, cron_off = fester Owner-Knopf);
     -- die Muster begrenzen data unter 64 Byte. Mehr Knoepfe als Plaetze kappt der Dienst kern (Antwort-Knoepfe zuerst).
-    v_btns := v_btns || COALESCE((
+    v_extra := COALESCE((
         SELECT jsonb_agg(jsonb_build_object('text', core.fn_ui_text(y.e->>'label_key', v_lang), 'data', y.e->>'data')
                          || CASE WHEN y.e->'text_only' = 'true'::jsonb THEN '{"text_only": true}'::jsonb ELSE '{}'::jsonb END ORDER BY y.n)
           FROM (SELECT e, row_number() OVER (ORDER BY i) AS n
@@ -122,17 +123,28 @@ BEGIN
                         OR e->>'data' ~ '^plan:[a-z][a-z0-9_]{0,15}$'
                         OR (e->>'data' ~ '^cron_off:[a-z][a-z0-9_]{0,40}$' AND core.fn_chat_person(v_row.chat_id)->>'role' = 'owner'))
                    AND NULLIF(e->>'label_key', '') IS NOT NULL) y), '[]'::jsonb);
-    IF (v_row.card->>'extra_first')::boolean THEN
-        v_btns := (SELECT COALESCE(jsonb_agg(b ORDER BY b->>'data' NOT LIKE 'plan:ask:%', i), '[]'::jsonb) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
-    END IF;
-    IF jsonb_array_length(v_btns) <= 3
-       AND (SELECT COALESCE(sum(length(b->>'text')), 0) FROM jsonb_array_elements(v_btns) b) <= 36 THEN
-        v_btns := CASE WHEN jsonb_array_length(v_btns) = 0 THEN '[]'::jsonb ELSE jsonb_build_array(v_btns) END;
+    v_show := jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang), 'data', format('q:%s:text', v_row.id));
+    v_fixed := EXISTS (SELECT 1 FROM jsonb_array_elements(v_row.options) o WHERE jsonb_typeof(o->'row') = 'number');
+    IF v_fixed THEN
+        SELECT jsonb_agg(g.r ORDER BY g.n) INTO v_btns
+          FROM (SELECT x.n, jsonb_agg(x.b ORDER BY x.i) AS r
+                  FROM (SELECT b, i, CASE WHEN jsonb_typeof(v_row.options->(i::int - 1)->'row') = 'number' THEN (v_row.options->(i::int - 1)->>'row')::numeric ELSE 1 END AS n
+                          FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS y(b, i)) x GROUP BY x.n) g;
+        v_rows := CASE WHEN jsonb_array_length(v_btns) > 1 THEN (v_btns - (-1)) || jsonb_build_array((v_btns->-1) || v_show)
+                       ELSE v_btns || jsonb_build_array(jsonb_build_array(v_show)) END
+               || COALESCE((SELECT jsonb_agg(jsonb_build_array(b) ORDER BY i) FROM jsonb_array_elements(v_extra) WITH ORDINALITY AS x(b, i) WHERE NOT b ? 'text_only'), '[]'::jsonb);
+        v_btns := v_btns || COALESCE((SELECT jsonb_agg(jsonb_build_array(b) ORDER BY i) FROM jsonb_array_elements(v_extra) WITH ORDINALITY AS x(b, i)), '[]'::jsonb);
     ELSE
-        v_btns := (SELECT jsonb_agg(jsonb_build_array(b) ORDER BY i) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
-    END IF;
-    IF v_more IS NOT NULL THEN
-        v_btns := v_btns || jsonb_build_array(jsonb_build_array(v_more || CASE WHEN v_row.card ? 'picture' THEN '{"text_only": true}'::jsonb ELSE '{}'::jsonb END));
+        v_btns := v_btns || v_extra;
+        IF (v_row.card->>'extra_first')::boolean THEN
+            v_btns := (SELECT COALESCE(jsonb_agg(b ORDER BY b->>'data' NOT LIKE 'plan:ask:%', i), '[]'::jsonb) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
+        END IF;
+        IF jsonb_array_length(v_btns) <= 3
+           AND (SELECT COALESCE(sum(length(b->>'text')), 0) FROM jsonb_array_elements(v_btns) b) <= 36 THEN
+            v_btns := CASE WHEN jsonb_array_length(v_btns) = 0 THEN '[]'::jsonb ELSE jsonb_build_array(v_btns) END;
+        ELSE
+            v_btns := (SELECT jsonb_agg(jsonb_build_array(b) ORDER BY i) FROM jsonb_array_elements(v_btns) WITH ORDINALITY AS x(b, i));
+        END IF;
     END IF;
     -- Bild nur mit Unterschrift: ohne sie koennte kein Tipp und keine veraltete Frage die Knoepfe am Foto wieder entfernen.
     IF jsonb_typeof(v_row.card->'picture') = 'object' AND NULLIF(v_row.card->'picture'->'caption'->>'key', '') IS NOT NULL THEN
@@ -140,11 +152,14 @@ BEGIN
             'template', v_row.card->'picture'->>'template', 'lang', v_lang,
             'data', core.fn_ui_render_values(COALESCE(v_row.card->'picture'->'data', '{}'::jsonb), v_lang),
             'caption', core.fn_ui_text(v_row.card->'picture'->'caption'->>'key', v_lang,
-                                       COALESCE(v_row.card->'picture'->'caption'->'params', '{}'::jsonb)),
-            'buttons_extra', jsonb_build_array(CASE WHEN v_more IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_more) END
-                || jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.list.show_text', v_lang), 'data', format('q:%s:text', v_row.id)))));
+                                       COALESCE(v_row.card->'picture'->'caption'->'params', '{}'::jsonb)))
+            || CASE WHEN v_fixed THEN jsonb_build_object('rows', v_rows) ELSE jsonb_build_object('buttons_extra', jsonb_build_array(jsonb_build_array(v_show))) END
+            || CASE WHEN v_row.card->'picture'->>'template' = 'notice'
+                    THEN jsonb_build_object('part', jsonb_build_object('tag', core.fn_ui_text('core.list.picture_of', v_lang), 'caption', core.fn_ui_text('core.hitl.caption_part', v_lang)))
+                    ELSE '{}'::jsonb END;
     END IF;
     RETURN jsonb_build_object('card', jsonb_build_object('lines', v_lines), 'buttons', v_btns)
+        || CASE WHEN v_fixed THEN '{"fixed_rows": true}'::jsonb ELSE '{}'::jsonb END
         || CASE WHEN v_pic IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('picture', v_pic) END;
 END;
 $$;

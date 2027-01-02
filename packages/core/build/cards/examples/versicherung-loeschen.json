@@ -1,0 +1,9 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Versicherung löschen",
+  "accounts": [{"symbol": "💶", "name": "Girokonto", "detail": "Lindenbank"}],
+  "body": [
+    {"row": {"symbol": "🛡️", "name": "Hausrat", "detail": "Beispielversicherung", "value": "27,15 €"}},
+    {"fact": {"name": "Wann", "value": "am 1. jedes Monats"}}
+  ],
+  "alert": "Lässt sich nicht rückgängig machen",
+  "stamp": "Stand 12.01.2027" }, "theme": "light" }

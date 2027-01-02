@@ -1,0 +1,12 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Regelmäßige Zahlungen",
+  "part": "Bild 1 von 2",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "total": {"value": "1.435,98 €", "note": "insgesamt im Monat"},
+  "body": [
+    {"row": {"symbol": "💸", "name": "Miete", "value": "1.050,00 €", "note": "12.600,00 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Strom", "value": "96,00 €", "note": "1.152,00 € im Jahr"}},
+    {"row": {"symbol": "🛡️", "name": "Kfz-Versicherung", "value": "85,00 €", "note": "1.020,00 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Sportverein", "value": "39,90 €", "note": "478,80 € im Jahr"}}
+  ],
+  "stamp": "Stand 12.01.2027" }, "theme": "light" }

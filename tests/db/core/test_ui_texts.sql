@@ -83,6 +83,10 @@ BEGIN
          'plain', 'x'));
   IF t IS DISTINCT FROM '1.234,50 € ab 03.12.2026 (innen Nora) x' THEN
     RAISE EXCEPTION 'FAIL ui_texts [typisierte Werte de: %]', t; END IF;
+  -- trim: volle Betraege ohne leere Nachkommastellen, „,000“ und Cent bleiben
+  SELECT string_agg(replace(core.fn_ui_text('{v}', x.l, jsonb_build_object('v', core.fn_ui_money(x.n, 'EUR') || '{"trim": true}'::jsonb)), chr(160), ' '), '|' ORDER BY x.o) INTO t
+    FROM (VALUES (1, 50, 'de'), (2, 100000, 'de'), (3, 12.5, 'de'), (4, 50, 'en'), (5, 100000, 'en'), (6, 1000.01, 'en')) x(o, n, l);
+  IF t IS DISTINCT FROM '50 €|100.000 €|12,50 €|€50|€100,000|€1,000.01' THEN RAISE EXCEPTION 'FAIL [trim]: %', t; END IF;
   t := core.fn_ui_text('core.test_typed', 'en', jsonb_build_object('amount', core.fn_ui_money(-20, 'EUR'),
          'date', core.fn_ui_date(NULL), 'inner', core.fn_ui_num(3), 'plain', core.fn_ui_money(5, 'USD', true)));
   IF t IS DISTINCT FROM '-€20.00 from — (3) +USD 5.00' THEN

@@ -198,7 +198,7 @@ BEGIN
   PERFORM pg_temp.soll('2 Karte', pg_temp.shown(q), 'Diese Zahlungen stehen nicht im Kontoauszug vom 🏦 Familienkonto: Beispiel-Streaming 14,99 €, Musik-Abo 10,99 €. Laufen sie über die Kreditkarte?'
       || ' # Diese Zahlungen stehen nicht im Kontoauszug. Laufen sie über die Kreditkarte? # [Ja, beide][Nein, keine][Einzeln wählen]'
       || ' # Zahlungen über die Kreditkarte: Beispiel-Streaming 14,99 € / Musik-Abo 10,99 €');
-  PERFORM pg_temp.soll('2 neben Als Text zeigen', (SELECT string_agg(x->>'text', '|') FROM jsonb_array_elements(core.fn_render_prompt(q)->'picture'->'buttons_extra'->0) x), 'Einzeln wählen|Als Text zeigen');
+  PERFORM pg_temp.soll('2 neben Als Text zeigen', (SELECT string_agg(x->>'text', '|') FROM jsonb_array_elements(core.fn_render_prompt(q)->'picture'->'rows'->1) x), 'Einzeln wählen|Als Text zeigen');
   PERFORM pg_temp.soll('2 Merker', (SELECT string_agg(status || ' ' || ask_count, ', ') FROM finance.card_payments WHERE account_id = a), 'asked 1, asked 1');
   DELETE FROM agent.chat_prompts;
   a := pg_temp.acct(); PERFORM pg_temp.sender(a), pg_temp.jan(a, 412.80, '[["Beispiel-Streaming",14.99,false]]');

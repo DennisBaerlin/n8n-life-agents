@@ -9,8 +9,7 @@
 --   Fenster je Auszug: Bein positiv (Zeile geht hier ab, kommt dort spaeter an) [period_start-5, period_end+1], Bein negativ
 --   (Zeile kommt hier an, ging dort frueher ab) [period_start-1, period_end+5]. Eine Ueberweisung nach dem Auszugsende bleibt
 --   so eine normale Ueberweisung, auch wenn dort offene Betraege liegen.
---   Groessen: open = unmatched_in (Bein > 0) bzw. unmatched_out (Bein < 0); other = Rest - unmatched_in - unmatched_out
---   - export_gap (blockierte Zeilen, Fremdbuchungen; anders als das Rueckgabefeld rest_other nie Vormerkungen).
+--   Groessen: open = unmatched_in (Bein > 0) bzw. unmatched_out (Bein < 0); other aus fn_statement_lump_other.
 --   exact: Rest-Buchung vorhanden und (open = Bein oder other = Bein), source open|other. Der Netto-Rest allein ist nie
 --   exact: +900/-800 ergibt 100, ohne dass es eine solche Zeile gibt. possible: |Bein| <= |open| und die Zeile liegt <= letzter
 --   Abgleich des Gegenkontos; oder other mit passendem Vorzeichen und |Bein| <= |other|; oder ein Saldo-Abgleich ohne Auszug bzw.
@@ -45,13 +44,10 @@ BEGIN
     v_recon := finance.fn_reconciled_reason(p_other, p_line_date) IS NOT NULL;
 
     FOR v_s IN
-        SELECT s.id, s.period_start, s.period_end, s.unmatched_in, s.unmatched_out, s.export_gap, s.expense_threshold, s.prev_last_reconciled_at,
-               p_line_date BETWEEN s.period_start AND s.period_end AS inside, l.id AS lump_id, l.amount AS lump
+        SELECT s.id, s.period_start, s.period_end, s.unmatched_in, s.unmatched_out, s.expense_threshold, s.prev_last_reconciled_at,
+               p_line_date BETWEEN s.period_start AND s.period_end AS inside, l.lump_tx_id AS lump_id, l.lump_amount AS lump, l.other
         FROM finance.bank_statements s
-        LEFT JOIN LATERAL (SELECT t.id, t.amount FROM finance.transactions t
-                           WHERE t.bank_statement_id = s.id AND t.account_id = p_other
-                             AND t.category::text = 'reconciliation' AND t.transaction_date = s.period_end
-                           ORDER BY t.id DESC LIMIT 1) l ON true
+        CROSS JOIN LATERAL finance.fn_statement_lump_other(s.id) l
         WHERE s.account_id = p_other
           AND p_line_date BETWEEN s.period_start - CASE WHEN p_leg > 0 THEN 5 ELSE 1 END
                               AND s.period_end   + CASE WHEN p_leg > 0 THEN 1 ELSE 5 END
@@ -59,8 +55,7 @@ BEGIN
     LOOP
         v_open  := CASE WHEN p_leg > 0 THEN v_s.unmatched_in ELSE v_s.unmatched_out END
                    - COALESCE((p_used->(v_s.id::text)->>'open')::numeric, 0);
-        v_other := COALESCE(v_s.lump, 0) - v_s.unmatched_in - v_s.unmatched_out - COALESCE(v_s.export_gap, 0)
-                   - COALESCE((p_used->(v_s.id::text)->>'other')::numeric, 0);
+        v_other := v_s.other - COALESCE((p_used->(v_s.id::text)->>'other')::numeric, 0);
         v_hit := jsonb_build_object('statement_id', v_s.id, 'lump_tx_id', v_s.lump_id, 'lump_amount', v_s.lump,
                      'offset_date', LEAST(GREATEST(p_line_date, v_s.period_start, v_s.prev_last_reconciled_at + 1,
                                                    v_acct.opening_balance_date + 1), v_s.period_end));
@@ -97,6 +92,22 @@ BEGIN
     ORDER BY t.transaction_date DESC, t.id DESC LIMIT 1;
     RETURN v_possible;
 END;
+$$;
+
+-- fn_statement_lump_other (READ, STABLE): was im Rest eines Auszugs weder offene Zeile noch Vormerkung ist: blockierte Zeilen (erkannte, aber nicht buchbare
+--   eigene Uebertraege) und Fremdbuchungen, als Netto-Summe. other = Rest - unmatched_in - unmatched_out - export_gap; anders als das Rueckgabefeld rest_other
+--   nie Vormerkungen. Gegenlaeufiges hebt sich darin auf. Einzelzeilen speichert der Auszug nicht.
+--   Eingabe: p_statement_id. Rueckgabe: (lump_tx_id, lump_amount, other), die ersten beiden NULL ohne Rest-Buchung; unbekannter Auszug: keine Zeile.
+--   Konsumenten: fn_statement_partner_lump, fn_balance_order_findings. Tests: tests/db/finance/test_fn_statement_partner_lump.sql
+CREATE OR REPLACE FUNCTION finance.fn_statement_lump_other(p_statement_id int)
+RETURNS TABLE(lump_tx_id int, lump_amount numeric, other numeric) LANGUAGE sql STABLE AS $$
+    SELECT l.id, l.amount, COALESCE(l.amount, 0) - s.unmatched_in - s.unmatched_out - COALESCE(s.export_gap, 0)
+      FROM finance.bank_statements s
+      LEFT JOIN LATERAL (SELECT t.id, t.amount FROM finance.transactions t
+                          WHERE t.bank_statement_id = s.id AND t.account_id = s.account_id
+                            AND t.category::text = 'reconciliation' AND t.transaction_date = s.period_end
+                          ORDER BY t.id DESC LIMIT 1) l ON true
+     WHERE s.id = p_statement_id;
 $$;
 
 -- fn_statement_lump_used (READ, IMMUTABLE): merkt eine Verrechnung in p_used vor (Eingabe p_used von fn_statement_partner_lump), damit

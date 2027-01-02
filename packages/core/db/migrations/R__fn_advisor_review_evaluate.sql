@@ -84,9 +84,12 @@ BEGIN
 
     -- Bewusst so entschiedene Empfehlungen fallen vor dem Merker aus dem Satz; ein alter Merker raeumt der Reconcile.
     PERFORM core.fn_advisor_accepted_refresh(p_domain, p_person_id, v_alerts);
-    -- own_message: nur ein schon gesetzter Merker bleibt, solange die Lage besteht (nur Punkte ohne latch_keys, deren Merker heisst wie der Punkt).
+    -- own_message: nur ein schon gesetzter Merker bleibt, solange die Lage besteht, sonst kaeme dieselbe Warnung danach noch einmal.
     SELECT COALESCE(jsonb_agg(a ORDER BY ord) FILTER (WHERE (a->>'own_message')::boolean IS NOT TRUE), '[]'::jsonb),
-           COALESCE(array_agg(a->>'metric_key') FILTER (WHERE (a->>'own_message')::boolean AND a ? 'metric_key'), '{}') INTO v_alerts, v_own
+           COALESCE(array_agg(a->>'metric_key') FILTER (WHERE (a->>'own_message')::boolean AND a ? 'metric_key'), '{}')
+             || COALESCE((SELECT array_agg((o->>'metric_key') || '#' || s) FROM jsonb_array_elements(v_alerts) o,
+                                 jsonb_array_elements_text(CASE WHEN jsonb_typeof(o->'latch_keys') = 'array' THEN o->'latch_keys' ELSE '[]'::jsonb END) s
+                           WHERE (o->>'own_message')::boolean AND o ? 'metric_key'), '{}') INTO v_alerts, v_own
       FROM jsonb_array_elements(v_alerts) WITH ORDINALITY t(a, ord)
      WHERE core.fn_advisor_alert_accepted(p_domain, p_person_id, a) IS NULL;
 

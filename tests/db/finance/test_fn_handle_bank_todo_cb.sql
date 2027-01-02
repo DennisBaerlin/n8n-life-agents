@@ -1,5 +1,6 @@
 -- tests/db/finance/test_fn_handle_bank_todo_cb.sql
--- Knopf "bei dieser Bank erledigt": Rechte, Doppeltipp, bis max-id, erster Punkt geloescht; Ausgangs-Zeile (edit).
+-- Knopf "bei dieser Bank erledigt": Rechte, Doppeltipp, von der ersten bis max-id, erster Punkt geloescht; Ausgangs-Zeile (edit).
+-- Dazu „Noch nicht“ (later) und „Als Text zeigen“ (text).
 BEGIN;
 -- Katalog-Fixture: Text = Sprach-Marker + Key (+ {bank}), damit die Ausgangs-Zeile pruefbar ist.
 INSERT INTO core.ui_texts (key, lang, text, package)
@@ -7,6 +8,19 @@ SELECT k, l, upper(l) || ':' || k || CASE WHEN k LIKE '%_generic' THEN '' ELSE '
   FROM unnest(ARRAY['finance.bank_todo.done_line', 'finance.bank_todo.done_line_generic']) k
  CROSS JOIN (VALUES ('de'), ('en'), ('ko')) ls(l)
 ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+  ('finance.bank_todo.later_line', 'de', 'Gut, ich frage am {date} noch einmal.', 'finance'), ('finance.bank_todo.later_last', 'de', 'Gut, ich frage nicht noch einmal. Du findest es weiter unter „Was ist offen?“.', 'finance'),
+  ('finance.bank_todo.ask_setup', 'de', 'Schon bei {bank}{holder} eingerichtet?', 'finance'), ('core.prompt.show_text_done', 'de', 'Als Text gezeigt', 'core'),
+  ('core.fmt.day_month', 'de', '{day}.{month}', 'core'), ('core.fmt.day_month_year', 'de', '{day}.{month}', 'core')
+ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+INSERT INTO core.ui_texts (key, lang, text, package) SELECT 'core.fmt.month_' || m, 'de', m::text, 'core' FROM generate_series(1, 12) m
+ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+INSERT INTO core.cron_labels (cron_key, package, scope, default_enabled) VALUES ('remind_bank_todo', 'finance', 'household', TRUE), ('remind_bank_todo_person', 'finance', 'person', TRUE)
+ON CONFLICT (cron_key) DO UPDATE SET scope = excluded.scope, default_enabled = excluded.default_enabled;
+INSERT INTO core.config (package, category, key, value) VALUES
+  ('finance', 'cron_enable', 'remind_bank_todo', 'true'), ('finance', 'cron_enable', 'remind_bank_todo_person', 'true'),
+  ('finance', 'finance', 'bank_todo_nudge_days', '7,21'), ('finance', 'finance', 'bank_todo_lead_days', '2')
+ON CONFLICT (category, key) DO UPDATE SET value = excluded.value;
 CREATE FUNCTION pg_temp.mk(p_name text, p_acct int, p_tgt int) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE v int; BEGIN
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
@@ -17,11 +31,15 @@ END $$;
 CREATE FUNCTION pg_temp.cb(a int, b int, chat text) RETURNS jsonb LANGUAGE sql AS $$
   SELECT finance.fn_handle_bank_todo_cb(jsonb_build_object('data', 'btodo:' || a || ':' || b, 'chat_id', chat, 'chat_type', 'private'));
 $$;
+CREATE FUNCTION pg_temp.cb(a int, b int, chat text, p_end text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT finance.fn_handle_bank_todo_cb(jsonb_build_object('data', 'btodo:' || a || ':' || b || ':' || p_end, 'chat_id', chat, 'chat_type', 'private'));
+$$;
+CREATE FUNCTION pg_temp.day(d date) RETURNS text LANGUAGE sql AS $$ SELECT extract(day FROM d)::int || '.' || extract(month FROM d)::int; $$;
 
 INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
 VALUES ('family', 'bt', NULL, 'lazy', 'x', jsonb_build_object('managed_by', 'agent', 'facts', jsonb_build_object('persons', jsonb_build_array(
-    jsonb_build_object('person_id','__cb_o__','first_name','Olli','last_name','Muster','role','owner','birth_date','1980-01-01','telegram_user_id',7601,'as_of','2026-10-23'),
-    jsonb_build_object('person_id','__cb_p__','first_name','Petra','last_name','Muster','role','partner','birth_date','1982-01-01','telegram_user_id',7602,'as_of','2026-10-23'),
+    jsonb_build_object('person_id','__cb_o__','first_name','Olli','last_name','Muster','role','owner','birth_date','1980-01-01','telegram_user_id',7601,'language','de','as_of','2026-10-23'),
+    jsonb_build_object('person_id','__cb_p__','first_name','Petra','last_name','Muster','role','partner','birth_date','1982-01-01','telegram_user_id',7602,'language','de','as_of','2026-10-23'),
     jsonb_build_object('person_id','__cb_k__','first_name','Kim','last_name','Muster','role','child','birth_date','2012-01-01','telegram_user_id',7603,'as_of','2026-10-23')))))
 ON CONFLICT (name) DO UPDATE SET metadata = excluded.metadata;
 
@@ -44,6 +62,11 @@ BEGIN
   IF (r->>'ok')::boolean OR r->>'reason' <> 'not_allowed' THEN RAISE EXCEPTION 'FAIL [Partner fremd]: %', r; END IF;
   r := pg_temp.cb(e, e, '7602');
   IF NOT (r->>'ok')::boolean OR (r->>'closed')::int <> 1 THEN RAISE EXCEPTION 'FAIL [Partner eigen]: %', r; END IF;
+
+  -- von der ersten id an: aeltere Punkte derselben Bank haben ihren eigenen Knopf
+  r := pg_temp.cb(c, c, '7601');
+  IF (r->>'closed')::int IS DISTINCT FROM 1 OR EXISTS (SELECT 1 FROM finance.bank_todos WHERE id IN (a, b) AND status <> 'open') THEN RAISE EXCEPTION 'FAIL [aeltere Punkte bleiben offen]: %', r; END IF;
+  UPDATE finance.bank_todos SET status = 'open', closed_at = NULL WHERE id = c;
 
   -- bis max-id, nur gleiche Bank und Inhaber
   r := pg_temp.cb(a, b, '7601');
@@ -102,6 +125,41 @@ BEGIN
     r := pg_temp.cb(v_f, v_s, '7601');
     IF NOT (r->>'ok')::boolean OR (r->>'closed')::int <> 1 OR (SELECT status FROM finance.bank_todos WHERE id = v_s) <> 'done' THEN
       RAISE EXCEPTION 'FAIL [erster schon gebucht]: %', r; END IF;
+  END;
+
+  -- „Noch nicht“ und „Als Text zeigen“ (gilt ab Tag 10, gerade gemeldet: gefragt wird an Tag 7 und Tag 21)
+  DECLARE v_x int; v_acc int; t date := core.fn_today(); BEGIN
+    INSERT INTO finance.accounts (name, account_type, currency, status, bank, owner_person_id) VALUES ('__cb_l__','cash','EUR','active','Lindenbank','__cb_p__') RETURNING id INTO v_acc;
+    v_x := pg_temp.mk('l', v_acc, v_t);
+    PERFORM finance.fn_bank_todo_told((SELECT head_id FROM finance.bank_todos WHERE id = v_x), 'de', '__cb_p__');
+    r := pg_temp.cb(v_x, v_x, '7601', 'later');
+    IF (r->>'ok')::boolean IS NOT TRUE OR r->'edit' IS DISTINCT FROM jsonb_build_object('keep_text', true, 'append', 'Gut, ich frage am ' || pg_temp.day(t + 7) || ' noch einmal.') THEN RAISE EXCEPTION 'FAIL [Noch nicht]: %', r; END IF;
+    IF (SELECT status FROM finance.bank_todos WHERE id = v_x) <> 'open' THEN RAISE EXCEPTION 'FAIL [Noch nicht speichert nichts]'; END IF;
+    PERFORM core.fn_should_notify('finance:bank_todo', v_x || ':r1:owner');
+    r := pg_temp.cb(v_x, v_x, '7601', 'later');
+    IF r->'edit'->>'append' IS DISTINCT FROM 'Gut, ich frage am ' || pg_temp.day(t + 21) || ' noch einmal.' THEN RAISE EXCEPTION 'FAIL [Noch nicht, zweite Runde]: %', r; END IF;
+    -- jeder Empfaenger hat seine eigenen Runden
+    r := pg_temp.cb(v_x, v_x, '7602', 'later');
+    IF r->'edit'->>'append' IS DISTINCT FROM 'Gut, ich frage am ' || pg_temp.day(t + 7) || ' noch einmal.' THEN RAISE EXCEPTION 'FAIL [Noch nicht, Mitglied]: %', r; END IF;
+    PERFORM core.fn_should_notify('finance:bank_todo', v_x || ':r2:owner');
+    r := pg_temp.cb(v_x, v_x, '7601', 'later');
+    IF r->'edit'->>'append' IS DISTINCT FROM 'Gut, ich frage nicht noch einmal. Du findest es weiter unter „Was ist offen?“.' THEN RAISE EXCEPTION 'FAIL [Noch nicht, letzte]: %', r; END IF;
+    -- Erinnerung aus: beide Saetze waeren falsch -> nur die Auswahl-Zeile des Diensts
+    UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'remind_bank_todo';
+    r := pg_temp.cb(v_x, v_x, '7601', 'later');
+    IF (r->>'ok')::boolean IS NOT TRUE OR r->'edit' ? 'append' THEN RAISE EXCEPTION 'FAIL [Noch nicht, abgeschaltet]: %', r; END IF;
+    UPDATE core.config SET value = 'true' WHERE category = 'cron_enable' AND key = 'remind_bank_todo';
+
+    r := pg_temp.cb(v_x, v_x, '7601', 'text');
+    IF (r->>'ok')::boolean IS NOT TRUE OR r->'edit' IS DISTINCT FROM '{"keep_text": true, "mode": "replace", "append": "Als Text gezeigt"}'::jsonb OR r->'reply' ? 'picture'
+       OR r->'reply'->>'text' NOT LIKE '%Schon bei Lindenbank (Petra) eingerichtet?' OR r->'reply'->'buttons'->0->1->>'data' IS DISTINCT FROM format('btodo:%1$s:%1$s:later', v_x) THEN RAISE EXCEPTION 'FAIL [Als Text]: %', r; END IF;
+    -- fremd, unbekannte Endung, schon erledigt
+    IF pg_temp.cb(v_x, v_x, '7603', 'text')->>'reason' IS DISTINCT FROM 'not_allowed' OR pg_temp.cb(n, n, '7602', 'later')->>'reason' IS DISTINCT FROM 'not_allowed'
+       OR pg_temp.cb(v_x, v_x, '7601', 'x')->>'reason' IS DISTINCT FROM 'unknown' OR pg_temp.cb(v_x, v_x, '7601', 'later:text')->>'reason' IS DISTINCT FROM 'unknown' THEN RAISE EXCEPTION 'FAIL [Endung oder Recht]'; END IF;
+    PERFORM pg_temp.cb(v_x, v_x, '7602');
+    FOREACH r IN ARRAY ARRAY[pg_temp.cb(v_x, v_x, '7601', 'later'), pg_temp.cb(v_x, v_x, '7601', 'text')] LOOP
+      IF r->>'reason' IS DISTINCT FROM 'nothing_open' OR r ? 'reply' OR r->'edit'->>'append' IS DISTINCT FROM v_ol || ':finance.bank_todo.done_line:Lindenbank' THEN RAISE EXCEPTION 'FAIL [schon erledigt]: %', r; END IF;
+    END LOOP;
   END;
 
   -- kaputte Daten

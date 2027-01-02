@@ -1,5 +1,5 @@
 -- tests/db/finance/test_fn_notice_ask.sql
--- Bausteine der Morgen-Fragen mit Merker-Zeile (fn_notice_items, _prompt, _ask, _due, _next_count): je Meldung eine lebende Frage, jeder Zaehlerstand
+-- Bausteine der Morgen-Fragen mit Merker-Zeile (fn_notice_items, _prompt, _ask, _due, _next_count, _follow): je Meldung eine lebende Frage, jeder Zaehlerstand
 -- einmal gemeldet, zwei Arten mit derselben Nummer kommen sich nicht in die Quere. Werte erfunden.
 BEGIN;
 INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
@@ -41,11 +41,18 @@ BEGIN
   UPDATE agent.chat_prompts SET status = 'superseded', decided_at = now() WHERE id = q.id;
   IF finance.fn_notice_due('7631', 'debit_day', '[{"id": 990001, "ask_count": 3}]') <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [4 geschlossen]'; END IF;
 
+  -- (4b) Folgefrage aus einer Antwort: gleiche Art, gleicher Chat, gleiche Meldung; die Marken der getippten Frage erbt sie nicht
+  PERFORM finance.fn_notice_follow(jsonb_build_object('chat_id', '7631', 'prompt', to_jsonb(q)), card || '{"options": [{"key": "keep", "label_key": "finance.debit_day.btn_keep"}]}',
+                                   q.payload || '{"parked_at": "x", "photo": "true", "text_shown_at": "x", "view": "calc"}');
+  IF NOT EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = '7631' AND c.status = 'queued' AND c.kind = 'debit_day' AND c.person_id IS NOT DISTINCT FROM q.person_id AND c.options->0->>'key' = 'keep'
+                   AND c.payload @> jsonb_build_object('notice_id', 990001, 'view', 'calc', 'asked_from', q.id::text, 'recall_due', true) AND NOT c.payload ?| ARRAY['prepared', 'parked_at', 'photo', 'text_shown_at']) THEN
+    RAISE EXCEPTION 'FAIL [4b Folgefrage]: %', (SELECT jsonb_agg(to_jsonb(c)) FROM agent.chat_prompts c WHERE c.chat_id = '7631'); END IF;
+
   -- (5) keine der fns ist fuer alle ausfuehrbar
   FOREACH f IN ARRAY ARRAY['fn_notice_items(jsonb, text)', 'fn_notice_prompt(text, text, int)', 'fn_notice_ask(text, text, int, jsonb, jsonb, text)', 'fn_notice_due(text, text, jsonb)',
-                           'fn_notice_next_count(text, int, int)'] LOOP
+                           'fn_notice_next_count(text, int, int)', 'fn_notice_follow(jsonb, jsonb, jsonb)'] LOOP
     IF has_function_privilege('public', 'finance.' || f, 'EXECUTE') THEN RAISE EXCEPTION 'FAIL [5 Rechte]: %', f; END IF;
   END LOOP;
-  RAISE NOTICE 'PASS fn_notice_* [Auswahl, Frage, dran, Zaehler, geschlossen, Rechte]';
+  RAISE NOTICE 'PASS fn_notice_* [Auswahl, Frage, dran, Zaehler, geschlossen, Folgefrage, Rechte]';
 END $$;
 ROLLBACK;

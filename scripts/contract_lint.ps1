@@ -80,7 +80,7 @@
 #       Label + Namens-Vorsatz je Dienst, externe Volumes = LA_STATE_VOLUMES. Selbst-Asserts.
 #   (34) RAND-PFADE: eine Liste oeffentlicher Pfade (common.sh LA_PUBLIC_PATHS) fuer CLI und Rand, keine zweite; Editor/Wizard aus
 #       dem eigenen Namensraum gesperrt, `admin off` in jeder Caddy-Konfiguration. Selbst-Asserts.
-#   (35) KNOPF-STUFE: ein Registry-Prefix bzw. eine Prompt-Art, die per Knopf ohne HITL-Gate schreibt (rsug, price_up, debit_day), bleibt
+#   (35) KNOPF-STUFE: ein Registry-Prefix bzw. eine Prompt-Art, die per Knopf ohne HITL-Gate schreibt (rsug, price_up, debit_day, balance_order), bleibt
 #       an die Freigabe-Stufe (approval_matrix) der gekoppelten Einzel-Werkzeuge gebunden. Selbst-Asserts.
 #   (37) APP-BEFEHLE EXISTIEREN: jeder `lifeagents <verb> <sub>` der Start-App (provisioning/desktop/**/*.rs) existiert im CLI-Dispatcher (lifeagents.tpl + *_cli.sh). Selbst-Asserts.
 #   (39) Telegram nur ueber die Helfer: Bot-API-URLs in provisioning/ nur in tg_api_curl/_tg_post; Ausnahmeliste scripts/build/telegram_direct_allowlist.json (Ratchet). Selbst-Asserts.
@@ -2137,13 +2137,13 @@ foreach ($sa in @(
 #     spaetere Verschaerfung der Stufe der Einzel-Werkzeuge nicht still umgehen. Solange ein Paket den Prefix traegt, muessen
 #     die gekoppelten Werkzeuge im approval_matrix-Block die Stufe haben, die der Knopf-Weg nachbildet (owner_info = der
 #     Owner bekommt bei Mitgliedern einen Hinweis, result.owner_notice). Wird die Stufe verschaerft, muss der Handler mit.
-#     price_up (Prompt-Art der offenen Frage): ein Mitglied uebernimmt per Knopf nur den neuen Betrag einer Zahlung am eigenen
-#     Konto, der Owner bekommt owner_notice; gekoppelt an die heutige Stufe owner_approval von
-#     tool_set_recurring_payment. debit_day genauso fuer den neuen Abbuchungstag, card_bill fuer Zahlungen ueber die Kreditkarte: aendert sich die Stufe, muss die
-#     answer_fn mit (docs/reference/packages.md *Knopf statt Karte*). Selbst-Asserts.
+#     Prompt-Arten: ein Mitglied uebernimmt per Knopf nur Aenderungen am eigenen Konto (price_up Betrag, debit_day Abbuchungstag, card_bill Kreditkarte), der
+#     Owner bekommt owner_notice, obwohl tool_set_recurring_payment auf owner_approval steht; balance_order aendert oder legt an, je Weg eine Kopplung (docs/reference/packages.md *Knopf statt Karte*). Selbst-Asserts.
 # ---------------------------------------------------------------
-$knopfKopplung = @{ 'rsug' = @{ tier = 'owner_info'; tools = @('tool_create_recurring_payment', 'tool_create_recurring_transfer') }
-                   'price_up' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') }; 'debit_day' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') }; 'card_bill' = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') } }
+$knopfSetzen = @{ tier = 'owner_approval'; tools = @('tool_set_recurring_payment') }
+$knopfKopplung = @{ 'rsug' = @(@{ tier = 'owner_info'; tools = @('tool_create_recurring_payment', 'tool_create_recurring_transfer') })
+                   'price_up' = @($knopfSetzen); 'debit_day' = @($knopfSetzen); 'card_bill' = @($knopfSetzen)
+                   'balance_order' = @($knopfSetzen, @{ tier = 'owner_info'; tools = @('tool_create_recurring_transfer') }) }
 function Get-ButtonTierIssues($Manifest, [string]$Pkg, [hashtable]$Coupling) {
     $iss = New-Object System.Collections.Generic.List[string]
     $cb = $Manifest.callback_handlers
@@ -2151,14 +2151,12 @@ function Get-ButtonTierIssues($Manifest, [string]$Pkg, [hashtable]$Coupling) {
     foreach ($prefix in $Coupling.Keys) {
         $has = ($null -ne $cb -and $cb.PSObject.Properties[$prefix]) -or ($null -ne $pk -and $pk.PSObject.Properties[$prefix])
         if (-not $has) { continue }
-        foreach ($tool in $Coupling[$prefix].tools) {
+        foreach ($c in $Coupling[$prefix]) { foreach ($tool in $c.tools) {
             $wf = "agent.$Pkg.$tool"
             $e = if ($Manifest.approval_matrix) { $Manifest.approval_matrix.PSObject.Properties[$wf] } else { $null }
             $tier = if ($e) { "$($e.Value.tier)" } else { '' }
-            if ($tier -ne $Coupling[$prefix].tier) {
-                $iss.Add("${Pkg}: Prefix '$prefix' legt per Knopf an, aber $wf hat Stufe '$tier' (erwartet '$($Coupling[$prefix].tier)') -- Handler und Stufe gemeinsam aendern.")
-            }
-        }
+            if ($tier -ne $c.tier) { $iss.Add("${Pkg}: Prefix '$prefix' schreibt per Knopf, aber $wf hat Stufe '$tier' (erwartet '$($c.tier)') -- Handler und Stufe gemeinsam aendern.") }
+        } }
     }
     return , $iss
 }
@@ -2173,7 +2171,9 @@ foreach ($sa in @(
     @{ n = 'ohne Prefix'; m = ('{"callback_handlers":{},"approval_matrix":{}}' | ConvertFrom-Json); want = 0 },
     @{ n = 'Stufe fehlt'; m = ('{"callback_handlers":{"rsug":{}},"approval_matrix":{}}' | ConvertFrom-Json); want = 2 },
     @{ n = 'Prompt-Art gueltig'; m = ('{"prompt_kinds":{"price_up":{}},"approval_matrix":{"agent.x.tool_set_recurring_payment":{"tier":"owner_approval"}}}' | ConvertFrom-Json); want = 0 },
-    @{ n = 'Prompt-Art Stufe geaendert'; m = ('{"prompt_kinds":{"price_up":{}},"approval_matrix":{"agent.x.tool_set_recurring_payment":{"tier":"owner_only"}}}' | ConvertFrom-Json); want = 1 })) {
+    @{ n = 'Prompt-Art Stufe geaendert'; m = ('{"prompt_kinds":{"price_up":{}},"approval_matrix":{"agent.x.tool_set_recurring_payment":{"tier":"owner_only"}}}' | ConvertFrom-Json); want = 1 },
+    @{ n = 'zwei Kopplungen gueltig'; m = ('{"prompt_kinds":{"balance_order":{}},"approval_matrix":{"agent.x.tool_set_recurring_payment":{"tier":"owner_approval"},"agent.x.tool_create_recurring_transfer":{"tier":"owner_info"}}}' | ConvertFrom-Json); want = 0 },
+    @{ n = 'zweite Kopplung verschaerft'; m = ('{"prompt_kinds":{"balance_order":{}},"approval_matrix":{"agent.x.tool_set_recurring_payment":{"tier":"owner_approval"},"agent.x.tool_create_recurring_transfer":{"tier":"owner_approval"}}}' | ConvertFrom-Json); want = 1 })) {
     $got = (Get-ButtonTierIssues $sa.m 'x' $knopfKopplung).Count
     if ($got -ne $sa.want) { $errors.Add("KNOPF-STUFE SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 35 ist defekt.") }
 }

@@ -45,10 +45,7 @@ BEGIN
     END IF;
     IF p->>'key' = 'book' AND to_jsonb(v_now.amount) IS DISTINCT FROM v_pl->'amount' THEN
         q := finance.fn_interest_prompt(to_jsonb(v_now));
-        -- recall_due: core.fn_next_chat_prompt schickt eine schon offene Paket-Frage nur mit diesem Vermerk
-        INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)
-        VALUES (p->>'chat_id', p->'prompt'->>'person_id', q->>'agent', q->>'kind', q->'card', q->'options',
-                (q->'payload') || jsonb_build_object('asked_from', p->'prompt'->>'id', 'recall_due', true, 'recalled_at', clock_timestamp()));
+        PERFORM finance.fn_notice_follow(p, q, q->'payload');
         RETURN jsonb_build_object('ok', true, 'then', 'next', 'append', core.fn_ui_text('finance.interest.append_changed', v_lang));
     END IF;
     BEGIN

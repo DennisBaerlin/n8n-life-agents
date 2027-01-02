@@ -96,6 +96,27 @@ export function objectPicture(summary: CardSummary, r: Renderer, opts: PictureOp
   return { candidates };
 }
 
+// Vorlage notice, eine Karte auf einem oder mehreren Bildern: Die Zahlungszeilen am Anfang verteilen sich gleichmäßig. Alles ab dem ersten anderen
+// Eintrag (Abschnitt), der Hinweis im Fuß und die Streifen stehen nur auf dem letzten, neben Frage und Knöpfen; Titel, Konten, Summe und Stand auf
+// jedem. Ob geteilt wird, entscheidet der Maler (pickPictures); was über cards.max_images liegt, lässt sendPictures weg.
+export function noticePictures({ template, data, caption }: PictureSpec, texts: { tag: string; caption: string }): PictureCandidate[] {
+  const entries = (Array.isArray(data.body) ? data.body : []) as JsonObject[];
+  const other = entries.findIndex((e) => !e?.row);
+  const rows = other < 0 ? entries.length : other;
+  const { hint, warn, alert, more, ...shared } = data;
+  const candidates: PictureCandidate[] = [[{ template, data, caption }]];
+  for (let n = 2; n <= rows; n++) {
+    const per = Math.ceil(rows / n);
+    if (per * (n - 1) >= rows) continue;
+    candidates.push(Array.from({ length: n }, (_, k) => {
+      const last = k === n - 1;
+      return { template, caption: last ? caption : texts.caption,
+        data: { ...(last ? data : shared), body: entries.slice(k * per, last ? undefined : (k + 1) * per), part: texts.tag.replace('{i}', String(k + 1)).replace('{n}', String(n)) } };
+    }));
+  }
+  return candidates;
+}
+
 export type PaintResult = { ok: true; png: Buffer } | { ok: false; reason: string };
 
 // Erst alle Bilder eines Kandidaten, dann senden (nie eine halbe Folge). too_tall -> nächster Kandidat, jeder andere Grund -> Text.

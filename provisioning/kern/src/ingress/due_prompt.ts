@@ -2,6 +2,7 @@
 // Auswahl. Welche dran ist, entscheidet core.fn_next_chat_prompt.
 import { cardHtml, escapeHtml } from '../../../../packages/core/kern/lib/card_html.ts';
 import type { Card } from '../../../../packages/core/kern/lib/card_html.ts';
+import { noticePictures } from '../card_picture.ts';
 import { sendPictures } from '../pictures.ts';
 import type { PictureDeps } from '../pictures.ts';
 import type { InlineButton, JsonObject, Lang, TelegramOut } from '../types.ts';
@@ -24,12 +25,14 @@ export interface DuePrompt {
   noteText?: string;
 }
 
-interface Picture { template: string; lang: string; data: JsonObject; caption: string; rows: InlineButton[][] }
-// text_only = nur an der Text-Fassung, nie am Bild (core.fn_render_prompt, card.extra_buttons und beside_text).
+// part = Texte für eine Karte auf mehreren Bildern (nur Vorlage notice).
+interface Picture { template: string; lang: string; data: JsonObject; caption: string; rows: InlineButton[][]; part?: { tag: string; caption: string } }
+// text_only = nur an der Text-Fassung, nie am Bild (core.fn_render_prompt, card.extra_buttons).
 type PromptButton = InlineButton & { text_only?: boolean };
 interface NextPrompt {
-  send?: boolean; prompt_id?: string | number; card?: Card; buttons?: PromptButton[][];
-  picture?: { template?: string; lang?: string; data?: JsonObject; caption?: string; buttons_extra?: InlineButton[][] };
+  // fixed_rows = buttons und picture.rows sind fertige Reihen und gehen unverändert hinaus.
+  send?: boolean; prompt_id?: string | number; card?: Card; buttons?: PromptButton[][]; fixed_rows?: boolean;
+  picture?: { template?: string; lang?: string; data?: JsonObject; caption?: string; buttons_extra?: InlineButton[][]; rows?: InlineButton[][]; part?: Picture['part'] };
   stale?: { message_id?: string | number; card?: Card; photo?: boolean; caption?: string; own?: boolean }[];
 }
 export interface BuiltPrompt {
@@ -43,20 +46,25 @@ const SHAPES = ['1', '2', '3', '1+1', '1+1+1'];
 const plain = (b: Partial<InlineButton>): Button => ({ text: String(b.text || '?'), data: String(b.data || '').slice(0, 64) });
 const filledRows = (rows: InlineButton[][] | undefined): Button[][] => (rows ?? []).filter((r) => r.length).map((r) => r.map(plain));
 
-// Mehr als drei Knöpfe hat keine Frage; Zusatz-Knöpfe stehen hinten und fallen zuerst weg.
+// Mehr als drei Knöpfe hat keine Frage ohne feste Reihen; Zusatz-Knöpfe stehen hinten und fallen zuerst weg.
 function fitting(all: PromptButton[][] | undefined): Button[][] {
   const rows = filledRows(all);
-  // „Einzeln wählen“ unter zwei Antworten behält seine Reihe: Am Bild steht es neben „Als Text zeigen“.
-  if (rows.map((x) => x.length).join('+') === '2+1' && all!.at(-1)![0]!.text_only) return rows;
   return rows.length && !SHAPES.includes(rows.map((x) => x.length).join('+')) ? rows.flat().slice(0, 3).map((b) => [b]) : rows;
 }
 
-function pictureOf(p: NextPrompt['picture'], buttons: Button[]): Picture | null {
-  if (!p?.template || !p.data) return null;
+function rowsOnPicture(p: NextPrompt): Button[][] {
+  if (p.fixed_rows) return filledRows(p.picture?.rows);
+  const buttons = fitting(p.buttons?.map((row) => row.filter((b) => !b.text_only))).flat();
   const off = (b: { data: string }): boolean => b.data.startsWith('cron_off:');
   const answers = buttons.filter((b) => !off(b));
-  const rows = [...Array.from({ length: Math.ceil(answers.length / 2) }, (_, i) => answers.slice(i * 2, i * 2 + 2)), ...filledRows(p.buttons_extra), ...buttons.filter(off).map((b) => [b])];
-  return rows.length > 4 ? null : { template: p.template, lang: p.lang || 'en', data: p.data, caption: p.caption || '', rows };
+  return [...Array.from({ length: Math.ceil(answers.length / 2) }, (_, i) => answers.slice(i * 2, i * 2 + 2)), ...filledRows(p.picture?.buttons_extra), ...buttons.filter(off).map((b) => [b])];
+}
+
+function pictureOf(next: NextPrompt): Picture | null {
+  const p = next.picture;
+  if (!p?.template || !p.data) return null;
+  const rows = rowsOnPicture(next);
+  return rows.length > 4 ? null : { template: p.template, lang: p.lang || 'en', data: p.data, caption: p.caption || '', rows, ...(p.part ? { part: p.part } : {}) };
 }
 
 export function buildPrompt(r: JsonObject, choice?: DuePrompt['choice'] | JsonObject): BuiltPrompt {
@@ -65,9 +73,8 @@ export function buildPrompt(r: JsonObject, choice?: DuePrompt['choice'] | JsonOb
   const text = own?.prompt_id ? own.text.trim() : '';
   const send = text ? { id: own!.prompt_id, html: escapeHtml(text), rows: own!.buttons }
     : next.send === true && next.prompt_id && next.card ? { id: next.prompt_id, html: cardHtml(next.card), rows: next.buttons } : null;
-  const onPicture = next.buttons?.map((row) => row.filter((b) => !b.text_only));
   return {
-    card: send && { id: String(send.id), html: send.html, buttons: fitting(send.rows), picture: choice ? null : pictureOf(next.picture, fitting(onPicture).flat()) },
+    card: send && { id: String(send.id), html: send.html, buttons: !text && next.fixed_rows ? filledRows(send.rows) : fitting(send.rows), picture: choice ? null : pictureOf(next) },
     stale: (next.stale ?? []).filter((x) => x.message_id && (x.photo ? x.caption : x.card))
       .map((x) => ({ message_id: String(x.message_id), photo: !!x.photo, html: x.photo ? escapeHtml(x.caption!) : cardHtml(x.card), ...(x.own ? { own: true as const } : {}) })),
   };
@@ -84,7 +91,8 @@ export async function sendDuePrompt(chatId: string, p: DuePrompt, d: PromptDeps)
   let id: number | null = null;
   if (card) {
     const { picture } = card;
-    const photo = picture && (await sendPictures(d, { chatId, lang: picture.lang as Lang, candidates: [[picture]], buttons: picture.rows }))?.ids[0];
+    // Gemerkt wird das letzte Bild: Dort hängen Frage und Knöpfe.
+    const photo = picture && (await sendPictures(d, { chatId, lang: picture.lang as Lang, candidates: picture.part ? noticePictures(picture, picture.part) : [[picture]], buttons: picture.rows }))?.ids.at(-1);
     id = photo ?? (await orLog(d, 'due_prompt_send', d.tg.sendText(chatId, card.html, { html: true, buttons: card.buttons })))?.at(-1) ?? null;
     // Auch ohne Nummer: Dann darf ein neuer Tipp sofort noch einmal senden.
     await orLog(d, 'due_prompt_sent', host.fn('core.fn_chat_prompt_sent', { prompt_id: card.id, message_id: id ? String(id) : '', photo: typeof photo === 'number' ? 'true' : 'false' }));

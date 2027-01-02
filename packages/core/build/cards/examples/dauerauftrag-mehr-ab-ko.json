@@ -1,0 +1,11 @@
+{ "template": "notice", "lang": "ko", "data": {
+  "title": "자동이체 없음",
+  "accounts": [{"symbol": "💶", "name": "Girokonto에서", "detail": "Lindenbank"}, {"symbol": "🏦", "name": "Haushaltskonto(으)로", "detail": "Musterbank"}],
+  "body": [
+    {"single": {"label": "금액", "value": "€1,550.00"}},
+    {"fact": {"name": "적용 시작일", "value": "2월 1일"}},
+    {"fact": {"name": "이체일", "value": "매월 1일"}}
+  ],
+  "hint": "Lindenbank에서 자동이체를 직접 설정해 주세요.",
+  "warn": "그러면 Girokonto에서 매달 들어오는 돈보다 €50.00 더 나가요.",
+  "stamp": "2027. 01. 12. 기준" }, "theme": "light" }

@@ -335,7 +335,7 @@ BEGIN
         change_summary      = v_changes->>'text',
         change_summary_lang = v_lang,
         check_findings = v_findings,
-        check_passes   = v_passes
+        check_passes   = v_passes, draft_steps = NULL
     WHERE id = v_plan_id;
     UPDATE agent.chat_prompts SET status = 'superseded', decided_at = clock_timestamp() WHERE plan_id = v_plan_id AND kind = 'topic' AND status IN ('open', 'queued');
 

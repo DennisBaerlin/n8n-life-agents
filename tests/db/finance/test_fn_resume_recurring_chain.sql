@@ -508,4 +508,21 @@ BEGIN
   RAISE NOTICE 'PASS [R19: Neustart mit anderem Tag vorziehen]';
 END $$;
 
+-- [R20] naechster offener Termin liest nur die eigene Kette, auch wenn PostgreSQL die Tabelle fuer leer haelt (geleert, aufgeraeumt, neu
+--       gefuellt): sonst kostet jeder Aufruf so viele Zugriffe wie der Haushalt Zahlungen hat. Zugriffe statt Zeit, damit Last nicht stoert
+DO $$
+DECLARE v_id int; v_before bigint; v_reads bigint; v_d date;
+BEGIN
+  v_id := pg_temp.mk('__rc_plan__', -5);
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    SELECT '__rc_fill__', r.account_id, -1, 'month', 1, pg_temp.m(-5), pg_temp.m(-5) FROM finance.recurring_payments r, generate_series(1, 60) WHERE r.id = v_id;
+  UPDATE pg_class SET reltuples = 0, relpages = 26 WHERE oid = 'finance.recurring_payments'::regclass;
+  SELECT seq_scan + idx_scan INTO v_before FROM pg_stat_xact_user_tables WHERE relid = 'finance.recurring_payments'::regclass;
+  v_d := finance.fn_recurring_next_open(v_id, pg_temp.m(1));
+  SELECT seq_scan + idx_scan - v_before INTO v_reads FROM pg_stat_xact_user_tables WHERE relid = 'finance.recurring_payments'::regclass;
+  IF v_d IS DISTINCT FROM pg_temp.m(1) + 4 OR v_reads NOT BETWEEN 1 AND 20 THEN
+    RAISE EXCEPTION 'FAIL [R20]: Termin %, % Zugriffe auf recurring_payments', v_d, v_reads; END IF;
+  RAISE NOTICE 'PASS [R20: nur die eigene Kette] % Zugriffe', v_reads;
+END $$;
+
 ROLLBACK;

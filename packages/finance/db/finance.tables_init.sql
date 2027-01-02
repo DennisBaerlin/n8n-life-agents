@@ -1410,16 +1410,22 @@ $$;
 
 -- fn_recurring_lineage_head: der Kopf (neuestes Glied, ohne Nachfolger) der Kette von p_rp_id — die rp, auf die
 -- Besitzer-Entitaeten zeigen (Richtung alt -> neu). Unbekannte id -> NULL. Im Init aus demselben Grund wie oben.
+-- plpgsql mit festem Plan, ebenso fn_recurring_is_single, _effective, _last_valid_day und _owner: eine SQL-fn, die PostgreSQL nicht
+-- einbettet, plant es bei jeder umgebenden Abfrage neu (drei Viertel ihrer Laufzeit), und Vorschau und Karten rufen sie je Kette.
+-- fn_recurring_lineage bleibt SQL: im FROM wird sie eingebettet. Hoechstens eine Zeile wegen finance_recurring_payments_predecessor_uq.
 CREATE OR REPLACE FUNCTION finance.fn_recurring_lineage_head(p_rp_id int)
-RETURNS int LANGUAGE sql STABLE AS $$
-    WITH RECURSIVE down AS (
-        SELECT id FROM finance.recurring_payments WHERE id = p_rp_id
-        UNION ALL
-        SELECT r.id
-        FROM finance.recurring_payments r JOIN down ON r.predecessor_id = down.id
-    )
-    SELECT d.id FROM down d
-    WHERE NOT EXISTS (SELECT 1 FROM finance.recurring_payments s WHERE s.predecessor_id = d.id);
+RETURNS int LANGUAGE plpgsql STABLE SET plan_cache_mode = force_generic_plan AS $$
+BEGIN
+    RETURN (
+        WITH RECURSIVE down AS (
+            SELECT id FROM finance.recurring_payments WHERE id = p_rp_id
+            UNION ALL
+            SELECT r.id
+            FROM finance.recurring_payments r JOIN down ON r.predecessor_id = down.id
+        )
+        SELECT d.id FROM down d
+        WHERE NOT EXISTS (SELECT 1 FROM finance.recurring_payments s WHERE s.predecessor_id = d.id));
+END;
 $$;
 
 -- fn_recurring_current: das am Tag p_on gueltige Glied der Kette ([valid_from, valid_to)); gilt keines, das naechste
@@ -1470,13 +1476,15 @@ $$;
 --   Unbekannte id -> FALSE. Init, weil die View sie liest (R__finance_views laeuft vor den R__fn_*).
 --   Tests: tests/db/finance/test_fn_recurring_is_single.sql
 CREATE OR REPLACE FUNCTION finance.fn_recurring_is_single(p_rp_id int)
-RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT COALESCE((
+RETURNS boolean LANGUAGE plpgsql STABLE SET plan_cache_mode = force_generic_plan AS $$
+BEGIN
+    RETURN COALESCE((
         SELECT r.valid_to IS NOT NULL AND r.predecessor_id IS NULL
            AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments s WHERE s.predecessor_id = r.id)
            AND (SELECT count(*) FROM finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit,
                     r.schedule_day_of_month, r.schedule_days_of_month, r.valid_from, r.valid_to - 1)) = 1
           FROM finance.recurring_payments r WHERE r.id = p_rp_id), false);
+END;
 $$;
 
 -- fn_recurring_effective (READ, STABLE): das massgebliche Glied einer Raten-Kette fuer „laeuft oder kommt"
@@ -1490,20 +1498,23 @@ $$;
 --   RUECKGABE: recurring_payments.id | NULL (unbekannte id)
 --   Tests: tests/db/finance/test_fn_recurring_effective.sql
 CREATE OR REPLACE FUNCTION finance.fn_recurring_effective(p_rp_id int, p_on date)
-RETURNS int LANGUAGE sql STABLE AS $$
-    WITH l AS (
-        SELECT r.id, r.status, r.valid_from, r.valid_to FROM finance.recurring_payments r
-        WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id))
-          AND (r.valid_to IS NULL OR r.valid_to > r.valid_from)
-    )
-    SELECT COALESCE(
-        (SELECT l.id FROM l WHERE l.status = 'active' AND l.valid_from <= p_on AND (l.valid_to IS NULL OR l.valid_to > p_on)
-          ORDER BY l.valid_from DESC, l.id DESC LIMIT 1),
-        (SELECT l.id FROM l WHERE l.status = 'active' AND l.valid_from > p_on ORDER BY l.valid_from, l.id LIMIT 1),
-        (SELECT l.id FROM l WHERE l.valid_from <= p_on AND (l.valid_to IS NULL OR l.valid_to > p_on)
-          ORDER BY l.valid_from DESC, l.id DESC LIMIT 1),
-        (SELECT l.id FROM l WHERE l.valid_from > p_on ORDER BY l.valid_from, l.id LIMIT 1),
-        finance.fn_recurring_lineage_head(p_rp_id));
+RETURNS int LANGUAGE plpgsql STABLE SET plan_cache_mode = force_generic_plan AS $$
+BEGIN
+    RETURN (
+        WITH l AS (
+            SELECT r.id, r.status, r.valid_from, r.valid_to FROM finance.recurring_payments r
+            WHERE r.id = ANY (ARRAY(SELECT x.id FROM finance.fn_recurring_lineage(p_rp_id) x(id)))
+              AND (r.valid_to IS NULL OR r.valid_to > r.valid_from)
+        )
+        SELECT COALESCE(
+            (SELECT l.id FROM l WHERE l.status = 'active' AND l.valid_from <= p_on AND (l.valid_to IS NULL OR l.valid_to > p_on)
+              ORDER BY l.valid_from DESC, l.id DESC LIMIT 1),
+            (SELECT l.id FROM l WHERE l.status = 'active' AND l.valid_from > p_on ORDER BY l.valid_from, l.id LIMIT 1),
+            (SELECT l.id FROM l WHERE l.valid_from <= p_on AND (l.valid_to IS NULL OR l.valid_to > p_on)
+              ORDER BY l.valid_from DESC, l.id DESC LIMIT 1),
+            (SELECT l.id FROM l WHERE l.valid_from > p_on ORDER BY l.valid_from, l.id LIMIT 1),
+            finance.fn_recurring_lineage_head(p_rp_id)));
+END;
 $$;
 
 -- fn_recurring_last_valid_day (READ, STABLE): der letzte noch gueltige Tag einer Raten-Kette (inklusiv), die eine Adresse
@@ -1514,12 +1525,15 @@ $$;
 --   Das ist nicht der letzte Termin, den liefert fn_recurring_last_due. Init wie fn_recurring_effective: R__finance_views
 --   laeuft vor den R__fn_*. Tests: tests/db/finance/test_fn_recurring_last_valid_day.sql
 CREATE OR REPLACE FUNCTION finance.fn_recurring_last_valid_day(p_rp_id int)
-RETURNS date LANGUAGE sql STABLE AS $$
-    SELECT r.valid_to - 1
-    FROM finance.recurring_payments r
-    WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id))
-    ORDER BY (r.valid_to IS NULL OR r.valid_to > r.valid_from) DESC, r.valid_from DESC, r.id DESC
-    LIMIT 1;
+RETURNS date LANGUAGE plpgsql STABLE SET plan_cache_mode = force_generic_plan AS $$
+BEGIN
+    RETURN (
+        SELECT r.valid_to - 1
+        FROM finance.recurring_payments r
+        WHERE r.id = ANY (ARRAY(SELECT x.id FROM finance.fn_recurring_lineage(p_rp_id) x(id)))
+        ORDER BY (r.valid_to IS NULL OR r.valid_to > r.valid_from) DESC, r.valid_from DESC, r.id DESC
+        LIMIT 1);
+END;
 $$;
 
 -- fn_recurring_planned_changes (READ, STABLE): die geplanten Aenderungen einer Raten-Kette nach p_after: Glieder, die lueckenlos an

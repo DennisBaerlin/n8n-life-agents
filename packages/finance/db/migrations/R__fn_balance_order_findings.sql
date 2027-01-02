@@ -52,13 +52,13 @@
 CREATE OR REPLACE FUNCTION finance.fn_balance_order_orders(p_account_id int, p_from date)
 RETURNS TABLE(head_id int, root_id int, rp_id int, due date, next_on date, day int, amount numeric, source_account_id int, plain boolean)
 LANGUAGE plpgsql STABLE
-SET search_path = pg_catalog, pg_temp
+SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_generic_plan
 AS $$
 BEGIN
     RETURN QUERY
     WITH h AS MATERIALIZED (
         SELECT x.head, finance.fn_recurring_next_open(x.head, p_from) AS due,
-               (SELECT r.id FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(x.head)) AND r.predecessor_id IS NULL) AS root
+               (SELECT r.id FROM finance.fn_recurring_lineage(x.head) y(id) JOIN finance.recurring_payments r ON r.id = y.id WHERE r.predecessor_id IS NULL) AS root
           FROM (SELECT DISTINCT finance.fn_recurring_lineage_head(r.id) AS head FROM finance.recurring_payments r WHERE r.target_account_id = p_account_id) x
          WHERE finance.fn_recurring_owner(x.head) IS NULL AND NOT finance.fn_recurring_is_single(x.head)
     )
@@ -70,8 +70,8 @@ BEGIN
            AND finance.fn_transfer_executed_by(r.id) <> 'manual'
            AND r.schedule_unit = 'month' AND r.schedule_interval = 1 AND r.schedule_days_of_month IS NULL
            AND sa.currency = ta.currency
-           AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments n
-                            WHERE n.id IN (SELECT finance.fn_recurring_lineage(h.head)) AND n.valid_from > h.due AND (n.valid_to IS NULL OR n.valid_to > n.valid_from))
+           AND NOT EXISTS (SELECT 1 FROM finance.fn_recurring_lineage(h.head) z(id) JOIN finance.recurring_payments n ON n.id = z.id
+                            WHERE n.valid_from > h.due AND (n.valid_to IS NULL OR n.valid_to > n.valid_from))
       FROM h
      CROSS JOIN LATERAL finance.fn_recurring_lineage(h.head) y(id)
       JOIN finance.recurring_payments r ON r.id = y.id AND r.status = 'active'
@@ -186,10 +186,12 @@ BEGIN
          WHERE a.account_type = 'cash' AND a.status = 'active' AND (p_account_id IS NULL OR a.id = p_account_id) AND finance.fn_account_has_expenses(a.id)
          ORDER BY a.id
     LOOP
-        CONTINUE WHEN EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from) o WHERE o.due IS NULL);
-        SELECT o.* INTO v_ord FROM finance.fn_balance_order_orders(v_a.id, v_from) o
-         WHERE finance.fn_recurring_starts_within_cycle(o.next_on, 1, 'month', v_from) ORDER BY o.amount DESC, o.root_id LIMIT 1;
-        CONTINUE WHEN NOT v_ord.plain OR (v_ord.head_id IS NULL AND EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from)));
+        WITH o AS MATERIALIZED (SELECT * FROM finance.fn_balance_order_orders(v_a.id, v_from))
+        SELECT s.*, b.* INTO v_ord
+          FROM (SELECT count(*) AS cnt, count(*) FILTER (WHERE o.due IS NULL) AS cnt_paused, count(*) FILTER (WHERE NOT o.plain) AS cnt_other FROM o) s
+          LEFT JOIN LATERAL (SELECT o.* FROM o WHERE finance.fn_recurring_starts_within_cycle(o.next_on, 1, 'month', v_from)
+                              ORDER BY o.amount DESC, o.root_id LIMIT 1) b ON true;
+        CONTINUE WHEN v_ord.cnt_paused > 0 OR NOT v_ord.plain OR (v_ord.head_id IS NULL AND v_ord.cnt > 0);
         v_days := CASE WHEN v_ord.head_id IS NULL THEN ARRAY(SELECT (v_first + make_interval(months => m))::date FROM generate_series(0, 2) m)
                        ELSE ARRAY(SELECT d FROM finance.fn_recurring_link_dates(v_ord.rp_id, v_ord.due) d ORDER BY d LIMIT 3) END;
         SELECT s.id, s.period_start, s.period_end, s.unmatched_in INTO v_stmt
@@ -198,7 +200,7 @@ BEGIN
         v_dir := CASE WHEN v_ord.head_id IS NULL THEN 'new' ELSE 'up' END;
         v_fit := finance.fn_balance_order_amount(v_a.id, v_days, v_ord.head_id, v_ord.amount, p_today, false);
         IF v_fit IS NULL AND v_ord.head_id IS NOT NULL AND NOT v_a.is_kid AND v_stmt.period_end >= p_today - v_stale
-           AND NOT EXISTS (SELECT 1 FROM finance.fn_balance_order_orders(v_a.id, v_from) o WHERE NOT o.plain)
+           AND v_ord.cnt_other = 0
            AND NOT EXISTS (
             SELECT 1 FROM finance.recurring_payments r
              WHERE r.account_id = v_a.id AND r.amount > 0 AND r.status = 'active' AND finance.fn_period_months(r.schedule_interval, r.schedule_unit) <= 1

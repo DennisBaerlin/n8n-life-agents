@@ -355,26 +355,6 @@ END;
 $$;
 
 -- ============================================================
--- fn_recurring_next_open (READ HELPER, STABLE) -- naechster offener Termin der ganzen Zahlung ab einem Tag
---   Erster Termin >= p_from ueber alle aktiven Glieder, nicht gebucht und nicht uebersprungen. Nicht ueber fn_recurring_due_open:
---   Die rechnet jede Zahlung im Bestand durch, nicht nur diese Kette. Anders als
---   fn_recurring_next_due (nur der Kopf, auch pausiert) und fn_recurring_first_due (eine Zeile, auch ueberfaellige Termine).
---   Eingabe: p_rp_id (beliebiges Glied), p_from. Rueckgabe: date; NULL = es kommt kein Termin mehr (Suchfenster je Glied: zwei
---   Perioden und ein Monat ab seinem Beginn bzw. p_from).
---   Tests: tests/db/finance/test_fn_resume_recurring_chain.sql
--- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_recurring_next_open(p_rp_id int, p_from date)
-RETURNS date LANGUAGE sql STABLE AS $$
-    SELECT min(o.d)
-      FROM finance.recurring_payments r
-     CROSS JOIN LATERAL finance.fn_recurring_link_dates(r.id, GREATEST(p_from, r.first_payment_date)) o(d)
-     WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.status = 'active'
-       -- clone-lint: ok fn_recurring_due_open rechnet jede aktive Zahlung durch, hier zaehlt nur diese Kette (rund 1 s statt 1 ms bei 300 Zahlungen)
-       AND NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id = r.id AND t.recurring_due_date = o.d)
-       AND NOT EXISTS (SELECT 1 FROM finance.recurring_payment_skips s WHERE s.recurring_payment_id = r.id AND s.due_date = o.d);
-$$;
-
--- ============================================================
 -- fn_recurring_resume_note (READ HELPER, IMMUTABLE) -- Kartenzeilen beim Fortsetzen
 --   p_skipped = uebersprungene Termine (ISO; ab fuenf die ersten drei und die Zahl der weiteren), p_dropped = Stichtage entfallener
 --   geplanter Aenderungen (eine Zeile, auch bei mehreren), p_amount/p_currency = Betrag, der danach gilt (nur mit p_dropped gelesen).

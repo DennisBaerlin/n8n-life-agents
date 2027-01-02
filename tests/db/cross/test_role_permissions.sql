@@ -2380,14 +2380,14 @@ BEGIN
   v_acc := (finance.fn_create_account('{"name":"__rp_as__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
   PERFORM finance.fn_add_recurring_payment(v_acc, -500, '__rp_as_miete__', 1::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 3, t + 3, NULL, NULL, NULL);
   v_ok := (finance.fn_create_account('{"name":"__rp_as_ok__","account_type":"cash","currency":"EUR","opening_balance":9000}'::jsonb)->>'account_id')::int;
-  PERFORM finance.fn_account_short_told(v_ok);
+  PERFORM finance.fn_account_short_told(v_ok, true);
   v_chat := finance.fn_owner_reminder_chat('remind_account_short')::text;
   IF v_chat IS NULL THEN RAISE EXCEPTION 'Aufbau: kein Owner-Chat'; END IF;
   SET LOCAL ROLE finance_rw;
   v_res := finance.fn_account_short_due(jsonb_build_object('footer_key', 'core.reminders.card_footer'));
   RESET ROLE;
   IF jsonb_array_length(v_res->'items') <> 1 OR v_res->'items'->0->>'chat_id' <> v_chat OR NOT core.fn_notify_told('finance:account_short', 'account_coverage:' || v_acc)
-     OR core.fn_notify_told('finance:account_short', 'account_coverage:' || v_ok) THEN
+     OR core.fn_notify_told('finance:account_short', 'account_coverage:' || v_ok) OR core.fn_notify_told('finance:account_short', 'below_zero:' || v_ok) THEN
     RAISE EXCEPTION 'fn_account_short_due: %', v_res; END IF;
   RAISE NOTICE 'PASS [finance_rw -> Konto wird knapp: Hinweise, Merker, Frage]';
 EXCEPTION WHEN OTHERS THEN

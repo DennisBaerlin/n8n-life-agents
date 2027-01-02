@@ -1,6 +1,6 @@
 { "template": "notice", "lang": "ko", "data": {
   "title": "자동이체 금액 부족",
-  "accounts": [{"symbol": "💶", "name": "Girokonto에서", "detail": "Lindenbank"}, {"symbol": "🏦", "name": "Haushaltskonto로", "detail": "Musterbank"}],
+  "accounts": [{"symbol": "💶", "name": "Girokonto에서", "detail": "Lindenbank"}, {"symbol": "🏦", "name": "Haushaltskonto(으)로", "detail": "Musterbank"}],
   "body": [
     {"change": {"before": {"label": "변경 전", "value": "€1,400.00"}, "after": {"label": "변경 후", "value": "€1,550.00"}}},
     {"fact": {"name": "적용 시작일", "value": "2월 1일"}},

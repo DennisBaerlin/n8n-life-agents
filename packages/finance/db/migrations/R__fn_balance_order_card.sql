@@ -51,9 +51,7 @@ DECLARE
     v_left   numeric := (p_payload->'item'->>'buffer_now')::numeric;
     v_buffer jsonb   := core.fn_ui_money(core.fn_config_require('finance', 'finance', 'balance_order_buffer')::numeric, v_cur);
     v_start  jsonb   := core.fn_ui_day((p_payload->'item'->>'on_date')::date);
-    v_when   jsonb   := CASE WHEN (p_payload->'item'->>'day')::int > 0 AND core.fn_ui_month_day((p_payload->'item'->>'day')::int) <> core.fn_ui_month_day(-1)
-                             THEN core.fn_ui_tpl('finance.balance_order.when_day', jsonb_build_object('n', p_payload->'item'->>'day'))
-                             ELSE core.fn_ui_month_day((p_payload->'item'->>'day')::int) END;
+    v_when   jsonb   := finance.fn_card_month_day((p_payload->'item'->>'day')::int);
     v_need   jsonb;
     v_have   numeric;
     v_in     jsonb;
@@ -129,25 +127,24 @@ BEGIN
     ELSE
         v_lines := jsonb_build_array('{"kind": "text"}'::jsonb || v_say)
             || CASE WHEN v_view = 'accounts' THEN '[]'::jsonb ELSE jsonb_build_array(jsonb_build_object('kind', 'row',
-                   'key', CASE WHEN v_from ? 'detail' THEN 'finance.balance_order.line_from_bank' ELSE 'finance.balance_order.line_from' END,
+                   'key', CASE WHEN v_from ? 'detail' THEN 'finance.card.line_from_bank' ELSE 'finance.card.line_from' END,
                    'params', jsonb_build_object('account', v_from->'name', 'bank', v_from->'detail'))) END
             || jsonb_build_array(
-                jsonb_build_object('kind', 'row', 'key', CASE WHEN v_to ? 'detail' THEN 'finance.balance_order.line_to_bank' ELSE 'finance.balance_order.line_to' END,
+                jsonb_build_object('kind', 'row', 'key', CASE WHEN v_to ? 'detail' THEN 'finance.card.line_to_bank' ELSE 'finance.card.line_to' END,
                     'params', jsonb_build_object('account', v_to->'name', 'bank', v_to->'detail')),
-                CASE WHEN v_new THEN jsonb_build_object('kind', 'row', 'key', 'finance.balance_order.line_amount', 'params', jsonb_build_object('amount', v_amount))
-                     ELSE jsonb_build_object('kind', 'row', 'key', 'finance.balance_order.line_change', 'params', jsonb_build_object('before', v_old, 'after', v_amount)) END,
-                jsonb_build_object('kind', 'row', 'key', 'finance.balance_order.line_starts', 'params', jsonb_build_object('day', v_start)),
-                jsonb_build_object('kind', 'row', 'key', 'finance.balance_order.line_when', 'params', jsonb_build_object('when', v_when)));
+                CASE WHEN v_new THEN jsonb_build_object('kind', 'row', 'key', 'finance.card.line_amount', 'params', jsonb_build_object('amount', v_amount))
+                     ELSE jsonb_build_object('kind', 'row', 'key', 'finance.card.line_amount_change', 'params', jsonb_build_object('before', v_old, 'after', v_amount)) END,
+                jsonb_build_object('kind', 'row', 'key', 'finance.card.line_effective', 'params', jsonb_build_object('date', v_start)),
+                jsonb_build_object('kind', 'row', 'key', 'finance.card.line_when', 'params', jsonb_build_object('when', v_when)));
         v_data := jsonb_build_object(
             'accounts', CASE WHEN v_view = 'accounts' THEN '[]'::jsonb
-                             ELSE jsonb_build_array(v_from || jsonb_build_object('name', core.fn_ui_tpl('finance.balance_order.from', jsonb_build_object('account', v_from->'name')))) END
-                || jsonb_build_array(v_to || jsonb_build_object('name', core.fn_ui_tpl('finance.balance_order.to', jsonb_build_object('account', v_to->'name')))),
+                             ELSE jsonb_build_array(v_from || jsonb_build_object('name', core.fn_ui_tpl('finance.card.from_account', jsonb_build_object('account', v_from->'name')))) END
+                || jsonb_build_array(v_to || jsonb_build_object('name', core.fn_ui_tpl('finance.card.to_account', jsonb_build_object('account', v_to->'name')))),
             'body', jsonb_build_array(
-                CASE WHEN v_new THEN jsonb_build_object('single', jsonb_build_object('label', core.fn_ui_tpl('finance.balance_order.amount'), 'value', v_amount))
-                     ELSE jsonb_build_object('change', jsonb_build_object('before', jsonb_build_object('label', core.fn_ui_tpl('finance.card.before'), 'value', v_old),
-                                                                          'after', jsonb_build_object('label', core.fn_ui_tpl('finance.card.after'), 'value', v_amount))) END,
-                jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.balance_order.starts'), 'value', v_start)),
-                jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.balance_order.when'), 'value', v_when))));
+                CASE WHEN v_new THEN jsonb_build_object('single', jsonb_build_object('label', core.fn_ui_tpl('finance.card.amount'), 'value', v_amount))
+                     ELSE finance.fn_card_change(v_old, v_amount) END,
+                jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.label.effective_from'), 'value', v_start)),
+                jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.card.when'), 'value', v_when))));
         IF v_view = 'accounts' THEN
             v_opts := (SELECT COALESCE(jsonb_agg(jsonb_build_object('key', 'src_' || q.id, 'label', q.name, 'row', (q.n + 1) / 2) ORDER BY q.n), '[]'::jsonb)
                          || jsonb_build_array((v_yes_no->1) || jsonb_build_object('row', (count(*) + 1) / 2 + 1))

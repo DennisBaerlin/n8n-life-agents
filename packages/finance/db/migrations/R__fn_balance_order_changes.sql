@@ -1,11 +1,12 @@
 -- ============================================================
 -- fn_balance_order_changes (READ, STABLE) -- faellige Fragen "Passt der Dauerauftrag zum Ausgleich?"
 --   Funde aus finance.fn_balance_order_findings ohne die, zu denen der Merker finance.balance_order_notices schweigt: kept sperrt Richtung und Betrag fuer immer,
---   bei new das ganze Konto; taken nur denselben Auftrag und nur, solange es die juengste Antwort zum Konto ist. asked kommt wie beim Preis nach spending_price_reask_days wieder,
+--   bei new das ganze Konto; taken nur denselben Auftrag und nur, solange es die juengste Antwort zum Konto ist, bei new gar nicht: Fehlt er wieder, gibt es den
+--   damals angelegten nicht mehr. asked kommt wie beim Preis nach spending_price_reask_days wieder,
 --   hoechstens spending_price_max_asks Mal; ein Kontowechsel zaehlt nicht neu.
 --   Rueckgabe {ok:true, items:[Fund + recipient_person_id]} nach account_id.
 --   Familie: fn_balance_order_recipient(source_id, target_id) (READ) = Person, die gefragt wird: der Partner, dem das Quellkonto gehoert, wenn auch das Ziel seines
---     oder ein Haushaltskonto ist („So gerechnet“ zeigt dessen Zahlungen), sonst der Owner.
+--     oder ein Haushaltskonto ist („So gerechnet“ zeigt dessen Zahlungen) und er einen Chat hat, sonst der Owner: Ohne Chat erfuehre es niemand.
 --   Familie: fn_balance_order_item(notice_id) (READ) = die Meldung, neu gerechnet: Fund + gewaehlte source_account_id und was dort fehlt (source_short). sources nur, was
 --     die gefragte Person waehlen darf; faellt das gewaehlte Konto weg, ist die Quelle wieder offen. NULL: beantwortet, oder Richtung oder Betrag stimmen heute
 --     nicht mehr.
@@ -22,7 +23,7 @@ LANGUAGE sql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT COALESCE((SELECT hp.person_id FROM finance.accounts s JOIN core.fn_household_persons() hp ON hp.person_id = s.owner_person_id AND hp.role = 'partner'
-                       JOIN finance.accounts t ON t.id = p_target_id AND (t.owner_person_id IS NULL OR t.owner_person_id = s.owner_person_id) WHERE s.id = p_source_id LIMIT 1),
+                       JOIN finance.accounts t ON t.id = p_target_id AND (t.owner_person_id IS NULL OR t.owner_person_id = s.owner_person_id) WHERE s.id = p_source_id AND core.fn_person_chat_id(hp.person_id) IS NOT NULL LIMIT 1),
                     (SELECT hp.person_id FROM core.fn_household_persons() hp WHERE hp.role = 'owner' LIMIT 1));
 $$;
 REVOKE ALL ON FUNCTION finance.fn_balance_order_recipient(int, int) FROM public;
@@ -107,7 +108,7 @@ BEGIN
                             WHERE n.account_id = (f->>'account_id')::int AND n.direction = f->>'direction'
                               AND (n.new_amount = (f->>'new_amount')::numeric OR (n.direction = 'new' AND n.status = 'kept'))
                               AND CASE n.status WHEN 'kept' THEN true
-                                                WHEN 'taken' THEN n.order_root_id IS NOT DISTINCT FROM (f->>'order_root_id')::int
+                                                WHEN 'taken' THEN n.direction <> 'new' AND n.order_root_id IS NOT DISTINCT FROM (f->>'order_root_id')::int
                                                                   AND NOT EXISTS (SELECT 1 FROM finance.balance_order_notices y WHERE y.account_id = n.account_id AND y.answered_at > n.answered_at)
                                                 ELSE n.ask_count >= v_asks OR n.asked_at >= now() - make_interval(days => v_reask) END)), '[]'::jsonb));
 END;

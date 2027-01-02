@@ -165,6 +165,11 @@ BEGIN
       'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | Ratenkauf 150.00 ab 2027-04-15'),
     ('zwei enden: keine eine Ursache', '2027-03-10', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2027-02-28''), pg_temp.pay({H},''Ratenkauf'',-150,15,''2026-01-01'',''2027-03-16''),
        pg_temp.pay({H},''Kurs'',-10,15,''2026-01-01'',''2027-03-16'')', 'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | -'),
+    -- Die Ruecklage entfaellt sofort, der Termin, den es noch gegeben haette, liegt Monate spaeter: kein Monat als Ursache. 1.380,98 + 50 = 1.430,98
+    ('Jahreszahlung endet', '2027-01-12', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.est({H},60,''2026-12-31''); UPDATE finance.recurring_payments SET valid_to = ''2026-12-31'' WHERE account_id = {H} AND name = ''Kfz''',
+      'down 1550.00 > 1450 ab 2027-02-01 | G | - | 169.02 | -'),
+    ('Quartalszahlung endet', '2027-01-12', 'SELECT pg_temp.ord({G},{H},1600), pg_temp.est({H},60,''2026-12-31''), pg_temp.pay({H},''Beitrag'',-300,15,''2025-02-01'',''2026-12-31'',3)',
+      'down 1600.00 > 1550 ab 2027-02-01 | G | - | 134.02 | -'),
     ('Ende erklaert es nicht', '2027-03-10', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.est({H},60,''2027-02-28''), pg_temp.pay({H},''Kurs'',-10,15,''2026-01-01'',''2027-03-16'')',
       'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | -'),
     -- fest geplantes Geld verhindert das Erhoehen (1.515,98 - 300 = 1.215,98), senken darf es erst, wenn es einmal da war

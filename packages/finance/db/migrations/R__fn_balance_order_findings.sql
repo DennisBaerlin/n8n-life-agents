@@ -6,7 +6,7 @@
 --   Neuer Betrag = Bedarf - uebrige Auftraege zur naechsten Ausfuehrung (on_date), auf volle finance.balance_order_step aufgerundet. Verglichen wird er mit dem
 --   Auftrag, nicht das Soll des Kontos mit allen Eingaengen: so ist Vorher nie gleich Nachher. Die zwei Ausfuehrungen danach muessen dazu passen:
 --     up    der Auftrag deckt den Bedarf an keiner der drei, auch mit dem fest geplanten Geld nicht, und danach sinkt der Betrag nicht. Fehlt ihm nur das
---           Aufrunden, ist genug Puffer da. Was nur voruebergehend fehlt, meldet „Geld wird knapp“.
+--           Aufrunden, ist genug Puffer da. Was nur voruebergehend fehlt, meldet „Geld wird knapp“ (fn_account_short_due).
 --     down  er liegt an allen dreien mindestens einen Schritt darueber, allein mit Geld, das schon einmal da war (p_proven = p_today), und danach steigt der Betrag
 --           nicht. Er muss auch den geschaetzten Alltag decken. Nie bei unbekanntem Alltag, am Kinderkonto oder wenn der juengste Auszug (period_end) aelter ist als
 --           finance.statement_stale_days. Nicht last_reconciled_at wie fn_account_low_state: ein Kontostand aus dem Chat macht die Schaetzung nicht frischer.
@@ -18,8 +18,11 @@
 --   mehr, ist die Frage ueberholt.
 --   Kein Fund: neuer Betrag unter einem Schritt; der verglichene Auftrag laesst sich nicht so aendern (fn_balance_order_orders.plain); irgendeiner ist pausiert;
 --   ein Kurs fehlt, am Konto oder an der Quelle.
---   Bewusste Grenzen, still, auch wenn Geld fehlt (einen Engpass meldet „Geld wird knapp“): eine Zahlung setzt planmaessig in jedem dritten Monat aus; jeden Monat kommt eine
---   befristete dazu; der einzige Auftrag beginnt erst spaeter; der verglichene traegt schon eine geplante Aenderung. Gehalt je Quartal ist kein regelmaessiges Geld.
+--   Bewusste Grenzen, still, auch wenn Geld fehlt: Der gerundete Betrag sinkt an einer der zwei folgenden Ausfuehrungen, und sei es um einen Schritt, weil eine kleine
+--   Zahlung auslaeuft (die Frage kommt erst, wenn sie aus den drei Ausfuehrungen faellt, bis dahin fehlt womoeglich jeden Monat viel mehr); eine Zahlung setzt planmaessig
+--   in jedem dritten Monat aus; der einzige Auftrag beginnt erst spaeter; der verglichene traegt schon eine geplante Aenderung. Gehalt je Quartal ist kein regelmaessiges Geld.
+--   „Geld wird knapp“ faengt das nicht immer auf: Seine Vorschau endet am naechsten groessten Eingang, oft dem Auftrag selbst (was kurz danach abgeht, sieht sie erst
+--   an dem Tag), und bei einem Auszug aelter als finance.statement_stale_days kommt nur der Hinweis auf den alten Auszug.
 --   Kein „new“, weil sonst ein zweiter Dauerauftrag entstuende: Das Konto gleicht selbst ein anderes aus; ein Vorschlag fuer einen Uebertrag hierher ist offen; der
 --   juengste Auszug zeigt einen Uebertrag ohne geplante Zahlung (bis zum Tag danach, dort bucht der Auszug des anderen Kontos), oder ab einem Schritt
 --   ungeklaerten Eingang oder nicht buchbare eigene Uebertraege (fn_statement_lump_other). Eine einmalige Erstattung schweigt so mit, bis zum naechsten Auszug.
@@ -30,8 +33,8 @@
 --   day (Monatstag, -1 letzter, -2 vorletzter), old_amount|null, new_amount,
 --   order_root_id|null, order_head_id|null, source_account_id|null, source_short|null (fehlt dort danach im Monat; nur bei up), sources (nur bei new: alle
 --   erlaubten, das mit dem meisten Rest zuerst; fn_balance_order_source), outflow, inflow (alle Eingaenge samt Auftraegen), buffer_now = inflow - outflow,
---   cause|null {head_id, name, monthly, from}}]} nach account_id. cause nur bei down: genau eine Zahlung endet vor on_date, und mit ihr waere der Auftrag nicht
---   zu hoch.
+--   cause|null {head_id, name, monthly, from}}]} nach account_id. cause nur bei down: genau eine mindestens monatliche Zahlung endet vor on_date, und mit ihr waere
+--   der Auftrag nicht zu hoch. Endet eine Jahreszahlung, entfaellt ihre Ruecklage sofort, from laege aber bis zu ein Jahr spaeter.
 --   Familie: fn_balance_order_orders(account_id, p_from) (READ) = die Uebertraege auf das Konto ohne Besitzer und nicht einmalig, mit einem offenen Termin ab p_from, je Kette das
 --   Glied dieses Termins: (head_id, root_id, rp_id, due, next_on (naechster Termin, auch erledigt), day, amount, source_account_id, plain). plain = der Betrag laesst sich als
 --   Dauerauftrag aendern: aktiv, unbefristet, nicht von Hand, jeden Monat an einem Tag, gleiche Waehrung, keine Aenderung und kein Neustart danach. Pausierte stehen mit due
@@ -214,7 +217,8 @@ BEGIN
         IF v_dir = 'down' THEN
             CONTINUE WHEN v_n->>'everyday_source' NOT IN ('account', 'estimate') OR v_new < (v_fit->>'exact')::numeric - (v_n->>'buffer')::numeric + (v_n->>'everyday_estimate')::numeric;
             SELECT e INTO v_cause FROM jsonb_array_elements(v_n->'ended') e
-             WHERE jsonb_array_length(v_n->'ended') = 1 AND ceil(((v_fit->>'exact')::numeric + (e->>'monthly')::numeric) / v_step) * v_step > v_ord.amount - v_step;
+             WHERE jsonb_array_length(v_n->'ended') = 1 AND (SELECT finance.fn_period_months(r.schedule_interval, r.schedule_unit) <= 1 FROM finance.recurring_payments r WHERE r.id = (e->>'head_id')::int)
+               AND ceil(((v_fit->>'exact')::numeric + (e->>'monthly')::numeric) / v_step) * v_step > v_ord.amount - v_step;
         ELSIF v_dir = 'up' THEN
             v_src := finance.fn_balance_order_source(v_source, v_days, v_new, v_ord.amount, p_today);
             CONTINUE WHEN v_src IS NULL;

@@ -32,10 +32,8 @@ BEGIN
     SELECT * INTO r FROM finance.recurring_payments WHERE id = p_rp_id;
     IF cardinality(r.schedule_days_of_month) > 0 THEN
         RETURN core.fn_ui_text('finance.bank_todo.rhythm_days', p_lang, jsonb_build_object('days', array_to_string(r.schedule_days_of_month, ', ')));
-    ELSIF r.schedule_unit = 'month' AND COALESCE(r.schedule_interval, 1) = 1 AND r.schedule_day_of_month > 0 THEN
-        RETURN core.fn_ui_text('finance.card.every_month_day', p_lang, jsonb_build_object('day', r.schedule_day_of_month::text));
-    ELSIF r.schedule_unit = 'month' AND COALESCE(r.schedule_interval, 1) = 1 AND r.schedule_day_of_month < 0 THEN
-        RETURN core.fn_ui_render_values(core.fn_ui_month_day(r.schedule_day_of_month), p_lang) #>> '{}';
+    ELSIF r.schedule_unit = 'month' AND COALESCE(r.schedule_interval, 1) = 1 THEN
+        RETURN core.fn_ui_render_values(finance.fn_card_month_day(COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date))::int), p_lang) #>> '{}';
     END IF;
     RETURN finance.fn_recurring_rhythm_text(r.schedule_unit, r.schedule_interval, r.schedule_day_of_month, p_lang);
 END;
@@ -117,9 +115,9 @@ BEGIN
                     v_from || jsonb_build_object('name', core.fn_ui_tpl('finance.card.from_account', jsonb_build_object('account', v_from->>'name'))),
                     v_to || jsonb_build_object('name', core.fn_ui_tpl('finance.card.to_account', jsonb_build_object('account', v_to->>'name')))),
                 'body', (SELECT jsonb_agg(x.e ORDER BY x.o) FROM (VALUES
-                    (1, CASE WHEN v_old IS NOT NULL THEN finance.fn_bank_todo_change(v_old, v_sum)
+                    (1, CASE WHEN v_old IS NOT NULL THEN finance.fn_card_change(to_jsonb(v_old), to_jsonb(v_sum))
                              WHEN v_was IS NULL THEN jsonb_build_object('single', jsonb_build_object('label', core.fn_ui_tpl('finance.card.amount'), 'value', v_sum)) END),
-                    (2, CASE WHEN v_was IS NOT NULL THEN finance.fn_bank_todo_change(v_was, v_when) END),
+                    (2, CASE WHEN v_was IS NOT NULL THEN finance.fn_card_change(to_jsonb(v_was), to_jsonb(v_when)) END),
                     (3, CASE WHEN v_old IS NULL AND v_was IS NOT NULL THEN jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.card.amount'), 'value', v_sum)) END),
                     (4, jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.label.effective_from'), 'value', v_ab))),
                     (5, CASE WHEN v_was IS NULL THEN jsonb_build_object('fact', jsonb_build_object('name', core.fn_ui_tpl('finance.card.when'), 'value', v_when)) END)) x(o, e)
@@ -129,15 +127,3 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_bank_todo_reply(jsonb, text, boolean, text) FROM public;
-
--- Vorher/Nachher-Paar der Karten-Vorlage notice
-CREATE OR REPLACE FUNCTION finance.fn_bank_todo_change(p_before text, p_after text)
-RETURNS jsonb
-LANGUAGE sql STABLE
-SET search_path = pg_catalog, pg_temp
-AS $$
-    SELECT jsonb_build_object('change', jsonb_build_object(
-        'before', jsonb_build_object('label', core.fn_ui_tpl('finance.card.before'), 'value', p_before),
-        'after', jsonb_build_object('label', core.fn_ui_tpl('finance.card.after'), 'value', p_after)));
-$$;
-REVOKE ALL ON FUNCTION finance.fn_bank_todo_change(text, text) FROM public;

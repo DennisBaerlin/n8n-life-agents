@@ -213,6 +213,12 @@ BEGIN
   PERFORM pg_temp.is(r->>'text', E'Richte den Dauerauftrag bei deiner Bank selbst ein.\n\nVon: Girokonto\nAuf: Haushaltskonto\nBetrag: ' || v_eur2 || E'\nGilt ab: ' || v_ab
       || E'\nWann: am Monatsende\n\nHast du den Dauerauftrag bei deiner Bank schon eingerichtet?', 'Text einrichten ohne Bank');
   UPDATE finance.accounts SET bank = CASE id WHEN v_a THEN 'Lindenbank' ELSE 'Musterbank' END WHERE id IN (v_a, v_h);
+  -- ohne festen Monatstag zaehlt der Anker, wie auf der Karte der Frage
+  FOR r IN SELECT jsonb_build_array('2026-01-15', 'am 15. jedes Monats') UNION ALL SELECT jsonb_build_array('2026-01-31', 'am Monatsende') LOOP
+    UPDATE finance.recurring_payments SET schedule_day_of_month = NULL, first_payment_date = (r->>0)::date WHERE id = v_new;
+    PERFORM pg_temp.is(pg_temp.shown(v_id)->'picture'->'data'->'body'->2->'fact'->>'value', r->>1, 'Anker ' || (r->>0));
+  END LOOP;
+  UPDATE finance.recurring_payments SET first_payment_date = f WHERE id = v_new;
   UPDATE finance.recurring_payments SET schedule_day_of_month = NULL, schedule_days_of_month = ARRAY[1, 15] WHERE id = v_new;
   PERFORM pg_temp.is(pg_temp.shown(v_id)->'picture'->'data'->'body'->2->'fact'->>'value', 'monatlich am 1, 15.', 'mehrere Tage im Monat');
   UPDATE finance.recurring_payments SET schedule_day_of_month = 1, schedule_days_of_month = NULL WHERE id = v_new;

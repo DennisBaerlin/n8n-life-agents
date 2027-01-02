@@ -450,7 +450,7 @@ BEGIN
     -- die Antwort sagt es gleich (report): dieselbe Lage kommt nicht noch einmal als eigene Meldung (finance.fn_account_short_due).
     -- Nur wenn der Owner sie liest: schickt ein Mitglied den Auszug, bekommt der Owner seine Warnung trotzdem.
     IF (v_outlook->>'shortfall')::numeric > 0 AND p->>'chat_id' = finance.fn_owner_reminder_chat('remind_account_short')::text THEN
-        PERFORM finance.fn_account_short_told(v_acct);
+        PERFORM finance.fn_account_short_told(v_acct, (v_outlook->>'min_projected')::numeric < 0);
     END IF;
 
     RETURN jsonb_build_object('ok', true,

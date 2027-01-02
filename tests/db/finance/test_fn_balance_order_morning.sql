@@ -191,6 +191,16 @@ BEGIN
     PERFORM pg_temp.eq(pg_temp.morning(), NULL, '5 fehlt, ganzes Konto');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  -- Ja zu „fehlt“: still, solange der neue Auftrag laeuft; gibt es ihn nicht mehr, fehlt er wieder
+  BEGIN
+    h := pg_temp.haus(); g := pg_temp.giro();
+    PERFORM pg_temp.morning(); PERFORM pg_temp.tap('yes'); PERFORM pg_temp.later(1);
+    PERFORM pg_temp.eq((SELECT status FROM finance.balance_order_notices), 'taken', '5 fehlt, Ja');
+    PERFORM pg_temp.eq(pg_temp.morning(), NULL, '5 fehlt, Ja, Auftrag laeuft');
+    DELETE FROM finance.recurring_payments WHERE target_account_id = h;
+    PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto new 1550 #1', '5 fehlt, Ja, Auftrag weg');
+    PERFORM pg_temp.back();
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 
   -- (6) Empfaenger: der Partner nur mit eigenem Quellkonto und Ziel im Haushalt oder eigenem; Kinder nie; er hat eine Fusszeile statt des Knopfs
   FOR c IN SELECT * FROM (VALUES ('__bo_p__', NULL, '__bo_p__'), ('__bo_p__', '__bo_p__', '__bo_p__'), ('__bo_p__', '__bo_o__', '__bo_o__'), ('__bo_p__', '__bo_k__', '__bo_o__'),
@@ -201,6 +211,17 @@ BEGIN
       PERFORM pg_temp.eq(pg_temp.morning(CASE c.want WHEN '__bo_o__' THEN '__bo_p__' ELSE '__bo_o__' END), NULL, format('6 %s -> %s, der andere', c.src, c.target));
       PERFORM pg_temp.eq((SELECT bool_or(l->>'key' = 'core.reminders.card_footer')::text FROM jsonb_array_elements((pg_temp.q(core.fn_person_chat_id(c.want)::text)).card->'lines') l),
                          (c.want = '__bo_p__')::text, format('6 %s Fusszeile', c.want));
+      PERFORM pg_temp.back();
+    EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
+  END LOOP;
+  -- Partner ohne verbundenen Chat: die Frage geht an den Owner, auch bei „fehlt“; sein Ja gilt
+  FOR c IN SELECT * FROM (VALUES (true, 'Haushaltskonto up 1550 #1'), (false, 'Haushaltskonto new 1550 #1')) v(has, want) LOOP
+    BEGIN
+      UPDATE agent.core_contexts SET metadata = metadata #- '{facts,persons,1,telegram_user_id}' WHERE name = 'family';
+      IF core.fn_person_chat_id('__bo_p__') IS NOT NULL THEN RAISE EXCEPTION 'FAIL [6 Aufbau: Partner hat einen Chat]'; END IF;
+      h := pg_temp.haus(); g := pg_temp.giro(2800, 'Girokonto', 'Lindenbank', '__bo_p__'); IF c.has THEN PERFORM pg_temp.ord(g, h, 1400); END IF;
+      PERFORM pg_temp.eq(pg_temp.morning(), c.want, '6 Partner ohne Chat');
+      PERFORM pg_temp.eq(pg_temp.tap('yes')->>'ok', 'true', '6 Partner ohne Chat, Ja');
       PERFORM pg_temp.back();
     EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   END LOOP;

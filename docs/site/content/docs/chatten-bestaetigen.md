@@ -90,7 +90,7 @@ Was dein Assistent dir von sich aus sagen möchte und was nicht eilt, sammelt er
 - Bis zu drei Sachen stehen in der Nachricht, den Rest holst du mit einem Knopf.
 - Schreibst du gerade mit dem Assistenten, wartet er, bis eine halbe Stunde Ruhe ist. War dein Server um 10 Uhr aus, kommt die Nachricht später, spätestens bis 20 Uhr.
 - In der Nachricht stehen fehlende Kontoauszüge und Renteninformationen, Aufgaben bei deiner Bank, gestiegene Preise, ein neuer Abbuchungstag, eine Frage zur Kreditkarte, ein [Dauerauftrag zum Ausgleich](monats-check.html#dauerauftrag-zum-ausgleich), der nicht mehr passt, ein Kredit, der bald endet, eine angefangene Einrichtung oder Beratung, Zinsen zum Eintragen, fehlende Kurse, Hinweise zu deinem Plan und sein nächster Schritt, fehlende Vorsorge-Dokumente, neue Stellen, Vorschläge, was sich der Assistent merken könnte, Neues zu Haushaltsmitgliedern und Fehler, die nicht eilen.
-- Dieselbe Sache kommt frühestens nach einer Woche wieder.
+- Dieselbe Sache kommt frühestens nach einer Woche wieder. Nur an eine Aufgabe bei deiner Bank erinnert er früher, wenn sie bald gelten soll.
 - Dringendes wartet nicht darauf, zum Beispiel „Konto wird knapp“ oder eine Frist.
 
 Einzelne Erinnerungen abschalten oder alles pausieren geht mit `/reminders`.

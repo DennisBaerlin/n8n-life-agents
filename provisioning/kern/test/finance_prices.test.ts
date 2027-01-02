@@ -55,10 +55,11 @@ beforeEach(async () => {
   b.alerts.length = 0;
   b.log.length = 0;
   for (const table of ['market_prices', 'fx_rates', 'depot_holdings']) await b.admin.many(`DELETE FROM finance.${table}`);
+  // Die Sortierung vergibt die Nummern wie in den aufgezeichneten Antworten; ohne sie entscheidet die Tabellen-Statistik.
   await b.admin.many(`INSERT INTO finance.depot_holdings (account_id, isin, symbol, name, shares, average_purchase_price, currency, provider_symbol)
     SELECT a.id, v.isin, v.symbol, v.name, v.shares, v.avg, 'EUR', v.feed FROM finance.accounts a JOIN (VALUES
       ('Kern Depot', 'IE00TEST0001', 'KERNA', 'Fonds A', 2, 50, 'KERNA.DE'), ('Kern Depot', 'IE00TEST0002', 'KERNB', 'Fonds B', 3, 40, NULL), ('Kern Krypto', NULL, 'KERNC', 'Testcoin', 1.5, 20, NULL)
-    ) v(account, isin, symbol, name, shares, avg, feed) ON v.account = a.name`);
+    ) v(account, isin, symbol, name, shares, avg, feed) ON v.account = a.name ORDER BY v.account, v.symbol DESC`);
   await b.admin.many("INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of, source) VALUES ('EUR', 'USD', 1.25, current_date - 5, 'ecb')");
   await c.reset();
 });

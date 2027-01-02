@@ -130,13 +130,13 @@ END;
 $$;
 
 -- agent.fn_advisor_carry(p_obj, p_blocks, p_shift): Thema oder Abschnitt in Uebernahme-Form: carried, ohne die genannten Bloecke,
--- offene Punkte um p_shift verschoben; Marken eines frueheren Entwurfs (was, gone, gone_at) fallen weg.
+-- offene Punkte um p_shift verschoben; Marken eines frueheren Entwurfs (was, gone, gone_at, change_reason) fallen weg.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_carry(p_obj jsonb, p_blocks text[], p_shift int)
 RETURNS jsonb
 LANGUAGE sql IMMUTABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT (p_obj - 'was' - 'gone' - 'gone_at' - 'data' - 'open_points') || '{"carried": true}'::jsonb
+    SELECT (p_obj - 'was' - 'gone' - 'gone_at' - 'change_reason' - 'data' - 'open_points') || '{"carried": true}'::jsonb
         || CASE WHEN jsonb_typeof(p_obj->'data') = 'object' AND (p_obj->'data') - p_blocks <> '{}'::jsonb
                 THEN jsonb_build_object('data', (p_obj->'data') - p_blocks) ELSE '{}'::jsonb END
         || CASE WHEN jsonb_typeof(p_obj->'open_points') = 'array'
@@ -271,7 +271,7 @@ $$;
 -- agent.fn_advisor_save_tasks(p) -> jsonb (Ids der neuen): vereinbarte Aufgaben eines Saves (WRITE, nur aus
 -- agent.fn_advisor_save_section nach allen Pruefungen). Eingabe: plan_id (Entwurf), base (base_plan_id oder NULL), domain, package,
 -- person_id, section_key, topic, was, replaces (alte Bezeichnung), remove, restored (gestrichenes Thema kommt zurueck), given (Liste
--- angegeben), topics (des Abschnitts nach dem Save), tasks, checked (Vorpruefung je Aufgabe), open_points (des Ziels). Ohne base (erster Plan) ersetzt eine angegebene Liste die offenen.
+-- angegeben), topics (des Abschnitts nach dem Save), tasks, checked (Vorpruefung je Aufgabe), open_points (des Ziels), at (nur beim Abspielen eines Schritts: sein Zeitpunkt; was seither einzeln gestrichen wurde, entsteht nicht neu). Ohne base (erster Plan) ersetzt eine angegebene Liste die offenen.
 -- Mit base zaehlt bis zum Publish nur der gueltige Plan: neue entstehen als planned, geloescht und umbenannt werden nur eigene
 -- planned; die des gueltigen Plans (auch beanspruchte) bekommen replaced_by_plan_id und bleiben bis dahin eintragbar.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_save_tasks(p jsonb)
@@ -321,13 +321,16 @@ BEGIN
     END IF;
     WITH ins AS (
         INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, topic, kind, payload, text, why, wanted,
-                                         status, blocked_code, open_point_id)
+                                         status, blocked_code, open_point_id, created_at)
         SELECT v_domain, p->>'package', v_person, v_key, v_topic, t->>'kind', COALESCE(NULLIF(t->'payload', 'null'::jsonb), '{}'::jsonb),
                btrim(t->>'text'), NULLIF(btrim(COALESCE(t->>'why', '')), ''), NULLIF(c->'wanted', 'null'::jsonb),
                CASE WHEN v_based THEN 'planned' WHEN c->>'blocked_code' IS NOT NULL THEN 'deferred' ELSE 'open' END, c->>'blocked_code',
                (SELECT (o->>'id')::int FROM jsonb_array_elements(p->'open_points') o
-                 WHERE NOT o ? 'resolved_at' AND core.fn_text_same(o->>'text', t->>'rest') LIMIT 1)
-        FROM jsonb_array_elements(p->'tasks') WITH ORDINALITY AS x(t, i), LATERAL (SELECT p->'checked'->(i::int - 1)) AS k(c) ORDER BY i
+                 WHERE NOT o ? 'resolved_at' AND core.fn_text_same(o->>'text', t->>'rest') LIMIT 1), COALESCE((p->>'at')::timestamptz, now())
+        FROM jsonb_array_elements(p->'tasks') WITH ORDINALITY AS x(t, i), LATERAL (SELECT p->'checked'->(i::int - 1)) AS k(c)
+       WHERE NOT EXISTS (SELECT 1 FROM agent.handoff_tasks d WHERE d.domain = v_domain AND d.section_key = v_key AND d.person_id IS NOT DISTINCT FROM v_person
+                            AND d.status = 'cancelled' AND d.created_at = (p->>'at')::timestamptz AND d.kind = t->>'kind' AND d.text = btrim(t->>'text')
+                            AND d.payload = COALESCE(NULLIF(t->'payload', 'null'::jsonb), '{}'::jsonb)) ORDER BY i
         RETURNING id
     )
     SELECT COALESCE(jsonb_agg(id ORDER BY id), '[]'::jsonb) INTO v_ids FROM ins;

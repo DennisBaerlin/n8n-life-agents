@@ -158,6 +158,29 @@ describe('propose_plan_topics', () => {
     assert.deepEqual(await kinds(), ['topic'], 'auf Wunsch der ganze Plan, Teil für Teil');
   });
 
+  test('Kleine Änderung über zwei Teile: ein Aufruf, eine Frage, der Grund steht beim mitgenommenen Thema; zu lang wird er mit Nummer abgelehnt', async () => {
+    await save('targets', 'Rolle', 'Teamleitung im Gartenbau.');
+    await save('path', 'Kurs', 'Erst der Kurs für Gartenbau-Leitung.');
+    await publishNow();
+    const reason = 'weil die neue Rolle einen anderen Abschluss verlangt';
+    const both = (why: string) => propose('targets', [{ topic: 'Rolle', content: 'Leitung einer Baumschule.' }, { section_key: 'path', topic: 'Kurs', content: 'Erst der Meisterkurs.', reason: why }]);
+    assert.match(String((await both('x'.repeat(121))).error), /^Not proposed \(reason_too_long\), topic 2: /);
+    assert.deepEqual(await prompts(), []);
+    assert.equal((await both(reason)).cards, 1);
+    const asked = (await prompts()).filter((p) => ['open', 'queued'].includes(p.status));
+    assert.equal(asked.length, 1);
+    const shown = JSON.stringify(asked[0]!.card.lines);
+    assert.ok(shown.includes(`Kurs (${reason})`), shown);
+    assert.ok(!shown.includes('Rolle ('), 'das gewünschte Thema trägt keinen Grund');
+
+    const long = await propose('path', [{ topic: 'Kurs', content: 'Lang. '.repeat(700) }]);
+    assert.match(String(long.error), /^Not proposed \(too_long\): .* have \d+ characters, the one card takes \d+: /, 'der Berater erfährt beide Zahlen');
+    assert.match(String((await propose('path', [{ topic: 'Ort', restore: true }])).error), /^Not proposed \(unknown_topic\), topic 1: .*Changed there: Kurs\./);
+    assert.equal((await propose('path', [{ topic: 'Kurs', restore: true }])).cards, 1);
+    const left = JSON.stringify((await prompts()).filter((p) => ['open', 'queued'].includes(p.status)).map((p) => p.card.lines));
+    assert.ok(left.includes('Leitung einer Baumschule.') && !left.includes('Meisterkurs'), left);
+  });
+
   test('Streichen: eigene Kartenzeile, gespeichert bleiben nur vier Schlüssel', async () => {
     await save('targets', 'Rolle', 'Teamleitung im Gartenbau.', { open_points: ['Gehalt klären'] });
     await save('targets', 'Ort', 'Nur in Leipzig.');

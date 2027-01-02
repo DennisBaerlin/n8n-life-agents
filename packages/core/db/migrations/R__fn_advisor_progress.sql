@@ -193,7 +193,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'mode', v_mode, 'phase', v_phase, 'scope', CASE WHEN v_whole THEN 'whole' ELSE 'change' END,
         'changes', CASE WHEN v_change AND v_draft.base_plan_id IS NOT NULL
-                        THEN agent.fn_advisor_plan_changes(v_draft.id) - 'first' - 'text' END,
+                        THEN agent.fn_advisor_plan_changes(v_draft.id) - 'first' - 'text' - 'lines' - 'items' END,
         'parts_total', jsonb_array_length(v_parts), 'parts_done', jsonb_array_length(v_done),
         'current_key', v_cur->>'section_key',
         'open_points', (SELECT count(*) FROM core.fn_plan_open_points(v_state) o WHERE NOT o.resolved),

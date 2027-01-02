@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS agent.advisor_plans (
     status          text NOT NULL DEFAULT 'draft'
                         CHECK (status IN ('draft', 'active', 'superseded')),
     version         int  NOT NULL DEFAULT 1 CHECK (version >= 1),
-    interview_state jsonb NOT NULL DEFAULT '{}'::jsonb,   -- { "<section_key>": {content | topics[{topic,content,data,saved_at}] + legacy_content/legacy_data, data, saved_at}, ... }; Marken carried/was im Entwurf: agent.fn_advisor_fill_draft
+    interview_state jsonb NOT NULL DEFAULT '{}'::jsonb,   -- { "<section_key>": {content | topics[{topic,content,data,saved_at}] + legacy_content/legacy_data, data, saved_at}, ... }; Marken carried/was/change_reason im Entwurf: agent.fn_advisor_fill_draft
     plan_md         text,                                  -- publizierter Voll-Plan (Markdown); NULL solange draft
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()
@@ -131,8 +131,15 @@ ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS change_summary_lang tex
 -- aufgefuellt (Entwurf von vor dieser Spalte). Gesetzt nur von agent.fn_advisor_save_section und agent.fn_advisor_fill_draft.
 ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS base_plan_id int REFERENCES agent.advisor_plans(id) ON DELETE SET NULL;
 
--- Ganzer Durchgang eines neuen Entwurfs zu einem gueltigen Plan, nur auf ausdruecklichen Wunsch des Nutzers; sonst gilt der Entwurf als
--- kleine Aenderung (core.fn_advisor_progress, Phase change). Gesetzt nur von agent.fn_prompt_answer_topic.
+-- Die angenommenen Speicher-Aufrufe dieses Entwurfs in Reihenfolge (Provenienz, Ausnahme (c)): der Endstand sagt nicht, welche Aenderung worauf
+-- aufbaut; agent.fn_advisor_undo_topics nimmt eine zurueck, indem es die uebrigen auf dem gueltigen Plan neu abspielt. Je Schritt die Eingabe von
+-- agent.fn_advisor_save_section und was beim Vereinbaren feststand: was (Bezeichnung des Ziel-Themas im gueltigen Plan), data (aufgeloeste Zahlen),
+-- checked (Vorpruefung), person, at, refs (geklaerte Punkte). NULL = kein Protokoll (erster Plan, Entwurf von vor dieser Spalte, veroeffentlicht) und
+-- bleibt es: ein halbes verloere beim Abspielen die aelteren Aenderungen. Gesetzt nur von agent.fn_advisor_save_step und agent.fn_advisor_undo_topics.
+ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS draft_steps jsonb;
+
+-- Ganzer Durchgang eines neuen Entwurfs zu einem gueltigen Plan, nur auf Wunsch des Nutzers oder mit seinem Ja zur Empfehlung
+-- des Beraters; sonst gilt der Entwurf als kleine Aenderung (core.fn_advisor_progress, Phase change). Gesetzt nur von agent.fn_prompt_answer_topic.
 ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS full_review boolean NOT NULL DEFAULT FALSE;
 
 -- Gesamtcheck vor dem Veroeffentlichen (Provenienz der Version, Ausnahme (c)): die Funde, die der Berater mit dem Nutzer

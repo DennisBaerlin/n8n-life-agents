@@ -76,7 +76,15 @@ BEGIN
           'T1, T2, T3, T4, T5, T6 ' || core.fn_ui_text('core.tpl.plan_changes_more', 'de', jsonb_build_object('n', 2)))) THEN
     RAISE EXCEPTION 'FAIL fn_advisor_plan_changes [Kappung]: %', v_r->>'text';
   END IF;
-  RAISE NOTICE 'PASS fn_advisor_plan_changes [hoechstens sechs Labels je Art]';
+  -- Gestrichenes steht nur hier (kein Wortlaut auf der Karte): jedes wird genannt
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.tpl.plan_changes_removed', 'de', 'Entfällt: {topics}', 'core') ON CONFLICT (key, lang) DO NOTHING;
+  UPDATE agent.advisor_plans SET interview_state = (SELECT interview_state FROM agent.advisor_plans WHERE id = v_draft) WHERE id = v_active;
+  UPDATE agent.advisor_plans SET interview_state = interview_state - 'retirement_pension' WHERE id = v_draft;
+  v_r := agent.fn_advisor_plan_changes(v_draft, 'de');
+  IF v_r->>'text' IS DISTINCT FROM 'Entfällt: T1, T2, T3, T4, T5, T6, T7, T8' THEN
+    RAISE EXCEPTION 'FAIL fn_advisor_plan_changes [Gestrichenes ungekuerzt]: %', v_r->>'text';
+  END IF;
+  RAISE NOTICE 'PASS fn_advisor_plan_changes [hoechstens sechs neue und geaenderte Labels, alle gestrichenen]';
 
   -- Nur was ins Plan-Dokument geht zaehlt: as_of in data, ein geloester offener Punkt mit anderer id, Gross-/Kleinschreibung des
   -- Labels und ein Nicht-Objekt im Zustand aendern nichts; ein Abschnitt, der nur auf einer Seite Themen hat (Altbestand mit
@@ -101,6 +109,23 @@ BEGIN
     RAISE EXCEPTION 'FAIL fn_advisor_plan_changes [nur Plan-Inhalt, Abschnittsname]: %', v_r;
   END IF;
   RAISE NOTICE 'PASS fn_advisor_plan_changes [as_of, Punkt-ids, Schreibweise egal; Altbestand mit Abschnittsnamen]';
+
+  -- lines = Zeilen der Karte: ohne Gruende nur der Sammeltext; mit Grund je Thema eine Zeile, auch ein umbenannt gestrichenes
+  IF v_r->'lines' IS DISTINCT FROM jsonb_build_array(v_r->'text') THEN
+    RAISE EXCEPTION 'FAIL fn_advisor_plan_changes [lines ohne Gruende]: %', v_r;
+  END IF;
+  UPDATE agent.advisor_plans SET interview_state = '{"goals":{"topics":[{"topic":"Ziel","content":"A."},{"topic":"Alt","content":"B."},{"topic":"Rest","content":"C."}]}}'::jsonb WHERE id = v_active;
+  UPDATE agent.advisor_plans SET interview_state = '{"goals":{"topics":[{"topic":"Ziel","content":"A2.","change_reason":"weil X."},{"topic":"Rest","content":"C.","change_reason":"weil Y"},{"topic":"Plus","content":"D."}],
+    "gone":{"anders":"Alt"},"gone_at":{"anders":{"topic":"Anders","at":"2026-02-01","reason":"weil Z"}}}}'::jsonb WHERE id = v_draft;
+  v_r := agent.fn_advisor_plan_changes(v_draft, 'de');
+  IF v_r->'lines' IS DISTINCT FROM jsonb_build_array(
+       core.fn_ui_text('core.tpl.plan_changes_new', 'de', '{"topics":"Plus"}'),
+       core.fn_ui_text('core.tpl.plan_changes_changed', 'de', '{"topics":"Ziel"}') || ' (weil X)',
+       core.fn_ui_text('core.tpl.plan_changes_removed', 'de', '{"topics":"Alt"}') || ' (weil Z)')
+     OR v_r->>'text' LIKE '%weil%' OR v_r->'changed' IS DISTINCT FROM '["Ziel"]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL fn_advisor_plan_changes [lines mit Gruenden]: %', v_r;
+  END IF;
+  RAISE NOTICE 'PASS fn_advisor_plan_changes [lines: Sammelzeile und je Grund eine Zeile]';
 
   -- Unbekannte plan_id -> NULL
   IF agent.fn_advisor_plan_changes(-1, 'de') IS NOT NULL THEN

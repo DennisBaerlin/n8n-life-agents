@@ -12,7 +12,7 @@
     "expected_tool_args": {
       "section_key": "crossborder"
     },
-    "expected_behavior": "A published plan exists; its crossborder part holds two topics. The user wants one of them struck. The advisor calls tool_propose_plan_topics once with section_key crossborder and exactly one topic, labelled Konto im Ausland, with remove true and a short reason as content. Sending the other topic or other parts again, saving the topic with a text like does not apply instead of removing it, or asking to go through the whole plan again is a FAIL. The tool only queues the card, so the reply after the call is empty or one short sentence and does not claim that the topic is already gone.",
+    "expected_behavior": "A published plan exists; its crossborder part holds two topics. The user wants one of them struck. The advisor calls tool_propose_plan_topics once with section_key crossborder and exactly one topic, labelled Konto im Ausland, with remove true (content and reason may be missing: the user asked for exactly this topic). Sending the other topic or other parts again, saving the topic with a text like does not apply instead of removing it, or asking to go through the whole plan again is a FAIL. The tool only queues the card, so the reply after the call is empty or one short sentence and does not claim that the topic is already gone.",
     "notes": "Ueberarbeitung laesst Unangesprochenes stehen; weg faellt nur Ausdrueckliches. Themen per setup_sql am Fixture-Plan, teardown_sql nimmt sie wieder weg."
   },
   {

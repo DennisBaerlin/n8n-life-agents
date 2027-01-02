@@ -9,12 +9,13 @@
 --   Eingabe p: dieselben Felder wie agent.fn_advisor_publish_plan, ergaenzt um die Erinnerungen der vorigen Frage
 --     (agent.fn_advisor_change_params); sie liegen im payload (params) und gelten beim Tipp. Vorher laeuft
 --     die Veroeffentlichung als Probelauf: ihre Ablehnung kommt unveraendert zurueck, es entsteht keine Frage.
---   Karte: Kopf, ein Satz (ein Thema fertig | faellt weg | n Aenderungen mit Liste; keiner, wenn nur ein Eintrag neu ist), Erinnerungen
+--   Karte: Kopf, ein Satz (ein Thema fertig | faellt weg | n Aenderungen mit Liste, mitgenommene Themen je Zeile mit ihrem Grund; keiner, wenn nur ein Eintrag neu ist), Erinnerungen
 --     und bewusst offene Funde des Probelaufs, die im Entwurf vereinbarten und die wegfallenden Eintraege, offene Punkte der geaenderten Themen, Wortlaut
 --     neuer und geaenderter Themen zum Aufklappen (nur solange die Karte in eine Nachricht passt; der Hintergrund why steht nur im
 --     Plan-Dokument, der Grund gehoert schon in den Wortlaut), die Frage.
 --     Knoepfe apply / note / discard. Eine fruehere Frage zum selben Entwurf und offene Antwort-Knoepfe des Beraters werden ersetzt.
---   Rueckgabe {ok:true, handled:false} | {ok:true, handled:true, prompt_id, complete (false = nicht jeder geaenderte Wortlaut steht auf der Karte)} | {ok:false, code, reason, …}; codes: topic_card_open (eine
+--   Rueckgabe {ok:true, handled:false} | {ok:true, handled:true, prompt_id, too_long? {max, length} (der Wortlaut passt nicht und fehlt
+--     auf der Karte: Zeichen aller geaenderten Texte, hoechstens und jetzt)} | {ok:false, code, reason, …}; codes: topic_card_open (eine
 --     Themen-Karte wartet noch) und alle von agent.fn_advisor_publish_plan.
 --   Familie: agent.fn_prompt_answer_plan_change(p {prompt (die Zeile), key, lang, chat_id}) = answer_fn der Art plan_change.
 --     apply: Entwurf unveraendert (Pruefsumme) -> agent.fn_advisor_publish_plan mit der chat_id des Tippenden, dann next + rollout:true
@@ -53,9 +54,10 @@ DECLARE
     v_body   jsonb;
     v_tasks  jsonb;
     v_open   jsonb;
-    v_names  jsonb;
     v_args   jsonb;
-    v_full   boolean;
+    v_len    int;       -- Zeichen aller geaenderten Texte
+    v_size   int;       -- ganze Karte samt Wortlaut
+    v_long   boolean;
     v_id     bigint;
 BEGIN
     IF v_domain IS NULL OR NOT core.fn_chat_id_ok(v_chat) THEN
@@ -72,9 +74,7 @@ BEGIN
     IF v_agent IS NULL THEN
         RETURN jsonb_build_object('ok', true, 'handled', false);
     END IF;
-    PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || v_chat));
-    -- Karten-Zeilen vor dem Entwurf sperren, wie beim Tipp: sonst sperren sich ein Tipp und ein neuer Vorschlag gegenseitig aus
-    PERFORM 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.agent = v_agent AND c.status IN ('open', 'queued') ORDER BY c.id FOR UPDATE;
+    PERFORM agent.fn_prompt_lock_cards(v_chat, v_agent);
     IF EXISTS (SELECT 1 FROM agent.chat_prompts c WHERE c.chat_id = v_chat AND c.agent = v_agent AND c.kind = 'topic' AND c.status IN ('open', 'queued')) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'topic_card_open',
             'reason', 'a topic card still waits for the user: write nothing, the next step follows after the tap');
@@ -109,8 +109,10 @@ BEGIN
     v_lines := jsonb_build_array(jsonb_build_object('kind', 'head', 'key', 'core.prompt.change_head', 'params', v_name))
         || CASE WHEN v_n = 0 THEN '[]'::jsonb
                 WHEN v_n > 1 THEN jsonb_build_array(
-                         jsonb_build_object('kind', 'text', 'key', 'core.prompt.change_many', 'params', jsonb_build_object('n', v_n)),
-                         jsonb_build_object('kind', 'text', 'text', v_chg->>'text'))
+                         jsonb_build_object('kind', 'text', 'key', 'core.prompt.change_many', 'params', jsonb_build_object('n', v_n)))
+                     || CASE WHEN jsonb_array_length(v_chg->'lines') = 1 THEN jsonb_build_array(jsonb_build_object('kind', 'text', 'text', v_chg->>'text'))
+                             ELSE (SELECT jsonb_agg(jsonb_build_object('kind', 'row', 'text', '• ' || l) ORDER BY i)
+                                     FROM jsonb_array_elements_text(v_chg->'lines') WITH ORDINALITY AS x(l, i)) END
                 WHEN jsonb_array_length(v_chg->'removed') = 1 THEN jsonb_build_array(
                          jsonb_build_object('kind', 'text', 'key', 'core.prompt.change_removed', 'params', jsonb_build_object('topic', v_one)))
                 ELSE jsonb_build_array(
@@ -124,29 +126,30 @@ BEGIN
                        FROM jsonb_array_elements(COALESCE(v_dry->'card_lines', '[]'::jsonb)) WITH ORDINALITY AS x(l, i)
                       WHERE COALESCE(l->>'label', '') NOT IN ('core.label.changes', 'core.label.final_check')), '[]'::jsonb)
         || v_tasks;
-    -- Wortlaut und offene Punkte. Der Vergleich nennt ein Thema beim Namen; einen Abschnitt, der auf einer Seite keine Themen hat
-    -- (Altbestand), mit seinem Anzeigenamen: dann stehen alle nicht uebernommenen Themen dieses Abschnitts da. Beim Namen genannt zaehlt auch ein
-    -- uebernommenes: ein anderes Thema hat seinen offenen Punkt geklaert oder seine Zahlen uebernommen.
-    v_names := (v_chg->'new') || (v_chg->'changed');
-    WITH sec AS (SELECT s.key, s.value AS sec, core.fn_ui_text(v_pkg || '.plan_section.' || s.key, v_lang) AS lbl,
-                        CASE WHEN jsonb_typeof(s.value->'topics') = 'array' THEN s.value->'topics' ELSE '[]'::jsonb END AS topics
+    -- Wortlaut und offene Punkte. whole = ein Abschnitt, der auf einer Seite keine Themen hat (Altbestand): dann stehen alle nicht
+    -- uebernommenen Themen dieses Abschnitts da, gibt es keins, alle. Einzeln genannt zaehlt auch ein uebernommenes: ein anderes Thema hat seinen offenen Punkt
+    -- geklaert oder seine Zahlen uebernommen.
+    WITH item AS (SELECT n, e->>'section_key' AS key, e->>'topic' AS topic, COALESCE(e->>'label', e->>'topic') AS label, e ? 'whole' AS whole
+                    FROM jsonb_array_elements(v_chg->'items') WITH ORDINALITY AS x(e, n) WHERE e->>'kind' <> 'removed'),
+         sec AS (SELECT s.key, s.value AS sec, CASE WHEN jsonb_typeof(s.value->'topics') = 'array' THEN s.value->'topics' ELSE '[]'::jsonb END AS topics
                    FROM jsonb_each(v_plan.interview_state) s WHERE jsonb_typeof(s.value) = 'object'),
-         shown AS (SELECT sec.key, x.i, x.t, x.t->>'topic' AS title, CASE WHEN v_names ? (x.t->>'topic') THEN x.t->>'topic' ELSE sec.lbl END AS name
-                     FROM sec, jsonb_array_elements(sec.topics) WITH ORDINALITY AS x(t, i)
-                    WHERE v_names ? (x.t->>'topic') OR (v_names ? sec.lbl AND x.t->'carried' IS DISTINCT FROM 'true'::jsonb)
+         shown AS (SELECT item.n, sec.key, x.i, x.t, CASE WHEN item.whole THEN x.t->>'topic' ELSE item.label END AS title
+                     FROM sec JOIN item USING (key), jsonb_array_elements(sec.topics) WITH ORDINALITY AS x(t, i)
+                    WHERE CASE WHEN item.whole THEN x.t->'carried' IS DISTINCT FROM 'true'::jsonb OR NOT jsonb_path_exists(sec.topics, '$[*] ? (!(@.carried == true))') ELSE x.t->>'topic' = item.topic END
                    UNION ALL
-                   SELECT sec.key, 0, sec.sec, sec.lbl, sec.lbl FROM sec WHERE sec.topics = '[]'::jsonb AND v_names ? sec.lbl)
+                   SELECT item.n, sec.key, 0, sec.sec, item.label FROM sec JOIN item USING (key) WHERE sec.topics = '[]'::jsonb AND item.whole)
     SELECT (SELECT jsonb_agg(jsonb_build_object('kind', 'expand', 'title_key', 'core.prompt.change_details', 'params', jsonb_build_object('topic', s.title),
                                  'text', s.t->>'content') ORDER BY s.key, s.i)
               FROM shown s WHERE btrim(COALESCE(s.t->>'content', '')) <> ''),
-           (SELECT jsonb_agg(jsonb_build_object('kind', 'text', 'key', 'core.prompt.topic_open_point', 'params', jsonb_build_object('text', o->>'text')) ORDER BY s.key, s.i, n)
+           (SELECT jsonb_agg(jsonb_build_object('kind', 'text', 'key', 'core.prompt.topic_open_point', 'params', jsonb_build_object('text', o->>'text')) ORDER BY s.key, s.i, y.n)
               FROM shown s, jsonb_array_elements(CASE WHEN jsonb_typeof(s.t->'open_points') = 'array' THEN s.t->'open_points' ELSE '[]'::jsonb END) WITH ORDINALITY AS y(o, n)
              WHERE NOT o ? 'resolved_at'),
-           NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_names) n WHERE NOT EXISTS (SELECT 1 FROM shown s WHERE s.name = n AND btrim(COALESCE(s.t->>'content', '')) <> ''))
-      INTO v_body, v_open, v_full;
+           (SELECT COALESCE(sum(length(s.t->>'content')), 0) FROM shown s)
+      INTO v_body, v_open, v_len;
     v_lines := v_lines || COALESCE(v_open, '[]'::jsonb);
-    v_full := v_full AND COALESCE(length(v_body::text), 0) + length(v_lines::text) <= 3500;   -- Telegram-Grenze 4096, Rest fuer Frage und Formatierung
-    IF v_full AND v_body IS NOT NULL THEN
+    v_size := COALESCE(length(v_body::text), 0) + length(v_lines::text);
+    v_long := v_body IS NOT NULL AND v_size > 3500;   -- Telegram-Grenze 4096, Rest fuer Frage und Formatierung
+    IF v_body IS NOT NULL AND NOT v_long THEN
         v_lines := v_lines || v_body;
     END IF;
     v_lines := v_lines || jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.change_question', 'params', v_name));
@@ -162,7 +165,8 @@ BEGIN
                                'draft_key', md5(v_plan.interview_state::text),
                                'label', 'does the plan change apply: ' || CASE WHEN v_n > 0 THEN v_chg->>'text' ELSE COALESCE(v_tasks->0->'params'->>'text', v_lines->1->>'text') END))
     RETURNING id INTO v_id;
-    RETURN jsonb_build_object('ok', true, 'handled', true, 'prompt_id', v_id, 'complete', v_full);
+    RETURN jsonb_build_object('ok', true, 'handled', true, 'prompt_id', v_id)
+        || CASE WHEN v_long THEN jsonb_build_object('too_long', jsonb_build_object('max', GREATEST(v_len - (v_size - 3500), 0), 'length', v_len)) ELSE '{}'::jsonb END;
 END;
 $$;
 REVOKE ALL ON FUNCTION agent.fn_advisor_propose_change(jsonb) FROM public;
@@ -282,3 +286,61 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION agent.fn_prompt_answer_plan_change(jsonb) FROM public;
+
+-- Schlussfrage zu den eben gespeicherten Themen von agent.fn_advisor_propose_topics. NULL = hier fragen Themen-Karten
+-- (der Aufrufer rollt zurueck). p = Eingabe dort (check_findings, reminders, declined, retire) + one_part (alle Themen in einem Teil,
+-- keines zurueckgenommen), only_restore (nur Zurueckgenommenes). ok:false = Ablehnung fuer den Berater; sonst saved true|false.
+CREATE OR REPLACE FUNCTION agent.fn_advisor_ask_saved_change(p jsonb, p_agent text, p_plan int)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_args jsonb := (SELECT COALESCE(jsonb_object_agg(k, v), '{}'::jsonb) FROM jsonb_each(p) e(k, v)
+                      WHERE k IN ('domain', 'chat_id', 'check_findings', 'reminders', 'declined', 'retire'));
+    v_q    jsonb;
+BEGIN
+    IF core.fn_chat_person(p->>'chat_id')->>'role' IS DISTINCT FROM 'owner'
+       OR core.fn_advisor_progress(v_args)->>'phase' IS DISTINCT FROM 'change' THEN
+        RETURN NULL;
+    END IF;
+    PERFORM agent.fn_prompt_replace_topics(p->>'chat_id', p_agent);
+    -- Der Berater vergleicht einmal, vor dem Vorschlag; ohne sein Ergebnis bleibt es bei der Ablehnung final_check_missing.
+    v_q := agent.fn_advisor_propose_change(v_args || CASE WHEN btrim(COALESCE(p->>'check_findings', '')) <> '' THEN '{"check_passes": 1}'::jsonb ELSE '{}'::jsonb END);
+    IF (v_q->>'ok')::boolean IS NOT TRUE THEN
+        RETURN jsonb_build_object('code', 'publish_rejected') || v_q || jsonb_build_object('ok', false);
+    ELSIF v_q ? 'too_long' AND (p->>'one_part')::boolean AND EXISTS (
+            SELECT 1 FROM agent.advisor_plans d JOIN agent.advisor_plans a ON a.domain = d.domain AND a.person_id IS NOT DISTINCT FROM d.person_id AND a.status = 'active',
+                   jsonb_array_elements(core.fn_advisor_parts(p->>'domain')) e
+             WHERE d.id = p_plan AND core.fn_advisor_part_filled(d.interview_state, e->>'section_key') AND NOT core.fn_advisor_part_filled(a.interview_state, e->>'section_key')) THEN
+        RETURN NULL;   -- der letzte fehlende Teil: die Teile davor sind schon auf eigenen Karten bestaetigt und muessen nicht kuerzer werden.
+                       -- Mit Themen mehrerer Teile nicht: one_part raet zu einem Teil, und dessen Schlussfrage liesse den Rest fallen.
+    ELSIF v_q ? 'too_long' AND NOT (p->>'only_restore')::boolean THEN   -- nur zurueckgenommen: kein Wortlaut, den der Nutzer noch nicht gesehen hat
+        RETURN (v_q->'too_long') || jsonb_build_object('ok', false, 'code', 'too_long',
+            'reason', format('the texts of all changed topics together have %s characters, the one card takes %s: nothing of this call was saved. Send all its topics again with shorter content, '
+                || 'if needed also longer ones of earlier calls that wait in the draft; keep every rule and figure. If that is not possible, ask the user whether to go through the whole plan instead',
+                v_q->'too_long'->>'length', v_q->'too_long'->>'max'));
+    ELSIF (v_q->>'handled')::boolean THEN
+        RETURN jsonb_build_object('ok', true, 'saved', true, 'plan_id', p_plan, 'cards', 1, 'prompt_ids', jsonb_build_array(v_q->'prompt_id'));
+    END IF;
+    -- handled:false heisst hier: weder Text noch Eintraege noch Erinnerungen unterscheiden sich (Rolle und Phase sind oben geprueft)
+    PERFORM agent.fn_advisor_discard_draft(v_args);
+    RETURN jsonb_build_object('ok', true, 'saved', false, 'plan_id', NULL, 'cards', 0, 'prompt_ids', '[]'::jsonb,
+        'next', 'Nothing differs from the published plan any more, so there is no card: say in one sentence that the plan already says this.');
+END;
+$$;
+REVOKE ALL ON FUNCTION agent.fn_advisor_ask_saved_change(jsonb, text, int) FROM public;
+
+-- Karten-Zeilen eines Agenten sperren, bevor sein Vorschlag den Entwurf anfasst; der Tipp sperrt in derselben Reihenfolge, sonst sperren sich beide
+-- gegenseitig aus. Aufrufer: agent.fn_advisor_propose_change, agent.fn_advisor_propose_topics.
+CREATE OR REPLACE FUNCTION agent.fn_prompt_lock_cards(p_chat text, p_agent text)
+RETURNS void
+LANGUAGE plpgsql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtext('chat_prompt:' || p_chat));
+    PERFORM 1 FROM agent.chat_prompts c WHERE c.chat_id = p_chat AND c.agent = p_agent AND c.status IN ('open', 'queued') ORDER BY c.id FOR UPDATE;
+END;
+$$;
+REVOKE ALL ON FUNCTION agent.fn_prompt_lock_cards(text, text) FROM public;

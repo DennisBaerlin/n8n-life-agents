@@ -56,10 +56,10 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.ask', 'de', '{reason} {ask}', 'finance'),
   ('finance.balance_order.reason_short', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: {out} gehen jeden Monat {outflow} ab, das sind {gap} mehr, als ankommen.', 'finance'),
   ('finance.balance_order.reason_tight', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: {on} bleiben jeden Monat nur {left} Puffer, geplant sind {buffer}.', 'finance'),
-  ('finance.balance_order.reason_short_soon', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr. {amount} reichen bald für die regelmäßigen Zahlungen, bis dahin kann noch Geld fehlen.', 'finance'),
-  ('finance.balance_order.reason_tight_soon', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp. {amount} reichen bald für die regelmäßigen Zahlungen, bis dahin kann noch Geld fehlen.', 'finance'),
-  ('finance.balance_order.reason_missing_soon', 'de', 'Zum Ausgleich fehlt ein Dauerauftrag. {amount} reichen bald für die regelmäßigen Zahlungen, bis dahin kann noch Geld fehlen.', 'finance'),
-  ('finance.balance_order.title_calc_from', 'de', 'Regelmäßige Zahlungen ab {day}', 'finance'),
+  ('finance.balance_order.reason_short_soon', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: Mit {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
+  ('finance.balance_order.reason_tight_soon', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: Mit {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
+  ('finance.balance_order.reason_missing_soon', 'de', 'Zum Ausgleich fehlt ein Dauerauftrag: {amount} reichen auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
+  ('finance.balance_order.title_calc_from', 'de', 'Zahlungen ab {day}', 'finance'),
   ('finance.balance_order.reason_high', 'de', 'Der Dauerauftrag zum Ausgleich ist zu hoch: {out} gehen jeden Monat {outflow} ab, es kommen {inflow} an.', 'finance'),
   ('finance.balance_order.reason_high_cause', 'de', 'Der Dauerauftrag zum Ausgleich ist bald zu hoch: Ab {month} fällt „{name}“ mit {amount} im Monat weg.', 'finance'),
   ('finance.balance_order.reason_missing', 'de', 'Zum Ausgleich fehlt ein Dauerauftrag: {out} gehen jeden Monat {outflow} ab, es kommt aber weniger an.', 'finance'),
@@ -102,9 +102,9 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.append_tap_setup', 'de', 'Tippe hier, sobald der Dauerauftrag {where} eingerichtet ist.', 'finance'),
   ('finance.balance_order.append_keep', 'de', 'Der Dauerauftrag bleibt, wie er ist. Zu diesem Betrag frage ich nicht noch einmal.', 'finance'),
   ('finance.balance_order.append_none', 'de', 'Gut, kein Dauerauftrag. Für dieses Konto frage ich nicht noch einmal.', 'finance'),
-  ('finance.balance_order.toast_outdated', 'de', 'Die nächsten Zahlungen passen nicht mehr zu diesem Vorschlag. Passt der Dauerauftrag noch nicht, frage ich neu.', 'finance'),
-  ('finance.balance_order.owner_notice', 'de', '{member} hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.', 'finance'),
-  ('finance.balance_order.owner_notice_anon', 'de', 'Jemand aus dem Haushalt hat den Dauerauftrag {onto} bestätigt: Ab {day} rechne ich mit {amount}.', 'finance'),
+  ('finance.balance_order.toast_outdated', 'de', 'Dieser Vorschlag ist veraltet, es ist nichts geändert. Wenn nötig, frage ich neu.', 'finance'),
+  ('finance.balance_order.owner_notice', 'de', '{member} kümmert sich um den Dauerauftrag {onto}: Ab {day} rechne ich mit {amount}.', 'finance'),
+  ('finance.balance_order.owner_notice_anon', 'de', 'Jemand aus dem Haushalt kümmert sich um den Dauerauftrag {onto}: Ab {day} rechne ich mit {amount}.', 'finance'),
   ('finance.open.balance_order_change', 'de', 'Dauerauftrag auf {amount} ändern?', 'finance'),
   ('finance.open.balance_order_setup', 'de', 'Dauerauftrag über {amount} einrichten?', 'finance'),
   ('finance.open.btn_balance_order', 'de', 'Dauerauftrag prüfen', 'finance'),
@@ -338,7 +338,7 @@ BEGIN
       h := pg_temp.haus(); g := pg_temp.giro(3500); o := pg_temp.ord(g, h, 1400); PERFORM pg_temp.morning(); v_id := (pg_temp.q()).id;
       PERFORM pg_temp.pay(h, 'Anderes', c.amount, 2);
       r := pg_temp.tap('yes');
-      PERFORM pg_temp.eq((r->>'reason') || ': ' || (r->>'toast'), 'stale: Die nächsten Zahlungen passen nicht mehr zu diesem Vorschlag. Passt der Dauerauftrag noch nicht, frage ich neu.', '6 Ablehnung');
+      PERFORM pg_temp.eq((r->>'reason') || ': ' || (r->>'toast'), 'stale: Dieser Vorschlag ist veraltet, es ist nichts geändert. Wenn nötig, frage ich neu.', '6 Ablehnung');
       PERFORM pg_temp.eq((SELECT status FROM agent.chat_prompts WHERE id = v_id) || ' ' || pg_temp.plan(h) || ' ' || (SELECT count(*) FROM finance.bank_todos), 'superseded 1400 ab frueher 0', '6 nichts geschrieben');
       PERFORM pg_temp.later(1);
       PERFORM pg_temp.eq(pg_temp.morning(), c.want, '6 naechster Morgen');
@@ -347,8 +347,8 @@ BEGIN
   END LOOP;
 
   -- (7) Partner: Ja am eigenen Quellkonto, der Owner erfaehrt es; fremdes Quell- oder Zielkonto und Kinder: abgelehnt, nichts geschrieben
-  FOR c IN SELECT * FROM (VALUES ('Jonas Muster', 'Haushaltskonto', 'Jonas hat den Dauerauftrag auf das Haushaltskonto bestätigt: Ab ' || d || ' rechne ich mit 1.550,00 €.'),
-                                 ('', 'Reisekasse', 'Jemand aus dem Haushalt hat den Dauerauftrag auf das Konto Reisekasse bestätigt: Ab ' || d || ' rechne ich mit 1.550,00 €.')) v(who, acct, want) LOOP
+  FOR c IN SELECT * FROM (VALUES ('Jonas Muster', 'Haushaltskonto', 'Jonas kümmert sich um den Dauerauftrag auf das Haushaltskonto: Ab ' || d || ' rechne ich mit 1.550,00 €.'),
+                                 ('', 'Reisekasse', 'Jemand aus dem Haushalt kümmert sich um den Dauerauftrag auf das Konto Reisekasse: Ab ' || d || ' rechne ich mit 1.550,00 €.')) v(who, acct, want) LOOP
     BEGIN
       UPDATE agent.persons SET full_name = c.who WHERE person_id = '__bo_p__';
       h := pg_temp.haus(c.acct); g := pg_temp.giro(2800, 'Girokonto', 'Lindenbank', '__bo_p__'); o := pg_temp.ord(g, h, 1400); PERFORM pg_temp.morning('__bo_p__');

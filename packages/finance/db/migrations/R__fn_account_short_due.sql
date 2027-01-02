@@ -7,7 +7,8 @@
 --   ins Minus liefe; er wird nur verlaengert, solange das gilt. Solange die Lage dringend ist, verlaengert ihn jeder Lauf um finance.account_short_quiet_days; ist die Erinnerung laenger abgeschaltet,
 --   verfaellt er, sonst schwiege er zu einer neuen Lage und mit ihm der Plan-Waechter (told_keys). Still nur, wenn der eigene Merker
 --   steht (auch aus der Antwort an den Owner nach dem Kontoauszug, finance.fn_apply_bank_statement) oder „spaeter“ gesagt wurde
---   ('advisor_hint'): zur Kontowarnung gilt es fuer das ganze Konto, zur Sparplan-Sicht nur fuer sie (Dringenderes deckt Milderes ab). Den Merker des Plan-Waechters liest sie bewusst nicht: seine fruehe, milde Meldung darf die
+--   ('advisor_hint'): zur Kontowarnung gilt es fuer das ganze Konto, zur Sparplan-Sicht nur fuer sie (Dringenderes deckt Milderes ab); die eine
+--   Warnung vor dem Minus nach einer nur zum Puffer haelt es nicht auf. Den Merker des Plan-Waechters liest sie bewusst nicht: seine fruehe, milde Meldung darf die
 --   dringende nicht unterdruecken (Richtung wie Alertmanager-Inhibition), umgekehrt schweigt er ueber told_keys.
 --   Nie am selben Tag wie die Frage zum Dauerauftrag desselben Kontos (finance.fn_balance_order_told), sie kommt dann morgen.
 --   Abgeschaltet (core.fn_reminder_allowed remind_account_short) oder Owner ohne Chat -> nichts. Chat beschaeftigt -> kein Merker, der
@@ -18,8 +19,8 @@
 --   Familie: finance.fn_account_short_card(p_hint, p_footer) = {card, options, payload}: Bild, Text-Fassung aus denselben Saetzen (Warnung,
 --   Alltagsausgaben), Knoepfe Lösungen zeigen, Alltagsausgaben aendern (nicht beim Sparkonto), Abschalten.
 --   Familie: finance.fn_account_short_hits(p_all) = die Hinweise daraus, die warnen: je Konto einer mit acc und below_zero (tiefster Stand unter 0).
---   Familie: finance.fn_account_short_pending(p_all) (READ) = was als Warnung noch hinausgehen kann: davon die, die in ihrer Stufe weder gemeldet noch
---   „spaeter“ sind; leer ohne Chat oder bei abgeschalteter Erinnerung. p_all = schon gerechnete finance.fn_advisor_hints('finance') (teuer), NULL = selbst rechnen.
+--   Familie: finance.fn_account_short_pending(p_all) (READ) = was als Warnung noch hinausgehen kann: davon die, die in ihrer Stufe noch nicht gemeldet und
+--   nicht auf „spaeter“ gestellt sind; leer ohne Chat oder bei abgeschalteter Erinnerung. p_all = schon gerechnete finance.fn_advisor_hints('finance') (teuer), NULL = selbst rechnen.
 --   Familie: finance.fn_account_short_told(p_account, p_below_zero) setzt den Merker, mit p_below_zero auch den fuer das Minus (WRITE).
 --   Tests: tests/db/finance/test_fn_account_short_due.sql
 -- ============================================================
@@ -73,9 +74,10 @@ BEGIN
     IF finance.fn_owner_reminder_chat('remind_account_short') IS NULL THEN RETURN '[]'::jsonb; END IF;
     RETURN (SELECT COALESCE(jsonb_agg(e ORDER BY (e->>'acc')::int), '[]'::jsonb)
               FROM jsonb_array_elements(finance.fn_account_short_hits(COALESCE(p_all, finance.fn_advisor_hints('finance')))) e
-             WHERE ((NOT core.fn_notify_told('finance:account_short', 'account_coverage:' || (e->>'acc')) AND NOT core.fn_notify_told('finance:account_short', 'savings_funding:' || (e->>'acc')))
-                    OR ((e->>'below_zero')::boolean AND NOT core.fn_notify_told('finance:account_short', 'below_zero:' || (e->>'acc'))))
-               AND NOT core.fn_notify_told('advisor_hint', 'finance:' || (e->>'key')));
+             WHERE (NOT core.fn_notify_told('finance:account_short', 'account_coverage:' || (e->>'acc')) AND NOT core.fn_notify_told('finance:account_short', 'savings_funding:' || (e->>'acc'))
+                    AND NOT core.fn_notify_told('advisor_hint', 'finance:' || (e->>'key')))
+                OR ((e->>'below_zero')::boolean AND core.fn_notify_told('finance:account_short', 'account_coverage:' || (e->>'acc'))
+                    AND NOT core.fn_notify_told('finance:account_short', 'below_zero:' || (e->>'acc'))));
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_account_short_pending(jsonb) FROM public;

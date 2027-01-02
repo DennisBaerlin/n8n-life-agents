@@ -52,7 +52,7 @@ BEGIN
     PERFORM core.fn_should_notify('finance:bank_todo', v_id || ':' || k);
   END LOOP;
   UPDATE core.notification_state SET last_fired_at = now() - interval '22 days' WHERE source = 'finance:bank_todo';
-  r := finance.fn_bank_todo_told(v_old, 'de');
+  r := finance.fn_bank_todo_told(v_old, 'de', '__tt_p__');
   IF r IS DISTINCT FROM jsonb_build_object('id', v_id, 'event', 'change', 'bank', 'Lindenbank',
        'buttons', jsonb_build_array(jsonb_build_array(jsonb_build_object('text', 'Bei Lindenbank erledigt', 'data', 'btodo:' || v_id || ':' || v_id)))) THEN
     RAISE EXCEPTION 'FAIL [Rueckgabe]: %', r; END IF;
@@ -67,6 +67,13 @@ BEGIN
   IF NOT m @> jsonb_build_array(jsonb_build_object('recipient', 'owner', 'latches', jsonb_build_array(jsonb_build_object('key', v_id || ':r1:owner'))),
                                 jsonb_build_object('recipient', '__tt_p__', 'latches', jsonb_build_array(jsonb_build_object('key', v_id || ':r1:__tt_p__')))) THEN
     RAISE EXCEPTION 'FAIL [Nachfrage beginnt neu]: %', m; END IF;
+
+  -- Der Owner hat getippt, das Konto gehoert der Partnerin: Sie hoert davon am naechsten Morgen, er nicht noch einmal.
+  PERFORM finance.fn_bank_todo_told(v_old, 'de', '__tt_o__');
+  IF pg_temp.marks(v_id) IS DISTINCT FROM 'r0:owner' THEN RAISE EXCEPTION 'FAIL [Owner hat getippt]: %', pg_temp.marks(v_id); END IF;
+  m := pg_temp.morning(core.fn_today() + 1);
+  IF jsonb_array_length(m) <> 1 OR NOT m @> jsonb_build_array(jsonb_build_object('recipient', '__tt_p__', 'latches', jsonb_build_array(jsonb_build_object('key', v_id || ':r0:__tt_p__')))) THEN
+    RAISE EXCEPTION 'FAIL [Partnerin erfaehrt es am naechsten Morgen]: %', m; END IF;
 
   -- Haushaltskonto ohne Bank: nur der Owner, allgemeiner Knopf; eine angefangene Meldung wird fest; der Nachbar-Punkt bleibt unberuehrt.
   v_rp := pg_temp.mk('Ausgleich neu', v_h, v_t, core.fn_today() + 14);

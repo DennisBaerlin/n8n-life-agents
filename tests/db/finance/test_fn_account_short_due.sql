@@ -325,6 +325,9 @@ BEGIN
     END IF;
     PERFORM pg_temp.balance(v_e, 510);
     IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [13 Tief 10, dieselbe Stufe]'; END IF;
+    -- „spaeter“ zur milden Warnung haelt die vor dem Minus nicht auf
+    PERFORM core.fn_should_notify('advisor_hint', 'finance:account_coverage:' || v_e);
+    IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [13 spaeter, dieselbe Stufe]'; END IF;
     -- 510 - 500 - 604 = -594; die Frage zum Dauerauftrag wartet an dem Tag
     PERFORM finance.fn_add_recurring_payment(v_e, -604, '__as_e_rate_' || c.by_statement, 12::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 8, t + 8, NULL, NULL, NULL);
     IF NOT finance.fn_account_short_pending() @> jsonb_build_array(jsonb_build_object('acc', v_e)) THEN RAISE EXCEPTION 'FAIL [13 Minus steht nicht an]: %', finance.fn_account_short_pending(); END IF;

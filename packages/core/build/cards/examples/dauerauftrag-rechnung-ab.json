@@ -1,5 +1,5 @@
 { "template": "notice", "lang": "de", "data": {
-  "title": "Regelmäßige Zahlungen ab 1. April",
+  "title": "Zahlungen ab 1. April",
   "part": "Bild 1 von 2",
   "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
   "total": {"value": "1.465,98 €", "note": "insgesamt im Monat"},

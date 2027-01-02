@@ -43,7 +43,7 @@ BEGIN
               PERFORM core.fn_should_notify('finance:bank_todo', v_id || ':' || k || ':' || w) FROM unnest(ARRAY['owner', '__pt_p__']) w;
             END LOOP;
           END IF;
-          IF (finance.fn_bank_todo_told(v_rp)->>'id')::int IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL Punkt % % %', v_gap, v_past, v_ev; END IF;
+          IF (finance.fn_bank_todo_told(v_rp, NULL, v_who)->>'id')::int IS DISTINCT FROM v_id THEN RAISE EXCEPTION 'FAIL Punkt % % %', v_gap, v_past, v_ev; END IF;
           v_days := NULL;
           FOR d IN 0..24 LOOP
             IF finance.fn_bank_todo_morning(jsonb_build_object('person_id', CASE v_who WHEN 'owner' THEN '__pt_o__' ELSE v_who END,

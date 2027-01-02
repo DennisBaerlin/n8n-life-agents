@@ -9,7 +9,7 @@ SELECT k, l, upper(l) || ':' || k || CASE WHEN k LIKE '%_generic' THEN '' ELSE '
  CROSS JOIN (VALUES ('de'), ('en'), ('ko')) ls(l)
 ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
 INSERT INTO core.ui_texts (key, lang, text, package) VALUES
-  ('finance.bank_todo.later_line', 'de', 'Gut, ich frage am {date} noch einmal.', 'finance'), ('finance.bank_todo.later_last', 'de', 'Gut. Unter „Was ist offen?“ steht er weiter.', 'finance'),
+  ('finance.bank_todo.later_line', 'de', 'Gut, ich frage am {date} noch einmal.', 'finance'), ('finance.bank_todo.later_last', 'de', 'Gut, ich frage nicht noch einmal. Du findest es weiter unter „Was ist offen?“.', 'finance'),
   ('finance.bank_todo.ask_setup', 'de', 'Schon bei {bank}{holder} eingerichtet?', 'finance'), ('core.prompt.show_text_done', 'de', 'Als Text gezeigt', 'core'),
   ('core.fmt.day_month', 'de', '{day}.{month}', 'core'), ('core.fmt.day_month_year', 'de', '{day}.{month}', 'core')
 ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
@@ -131,7 +131,7 @@ BEGIN
   DECLARE v_x int; v_acc int; t date := core.fn_today(); BEGIN
     INSERT INTO finance.accounts (name, account_type, currency, status, bank, owner_person_id) VALUES ('__cb_l__','cash','EUR','active','Lindenbank','__cb_p__') RETURNING id INTO v_acc;
     v_x := pg_temp.mk('l', v_acc, v_t);
-    PERFORM finance.fn_bank_todo_told((SELECT head_id FROM finance.bank_todos WHERE id = v_x), 'de');
+    PERFORM finance.fn_bank_todo_told((SELECT head_id FROM finance.bank_todos WHERE id = v_x), 'de', '__cb_p__');
     r := pg_temp.cb(v_x, v_x, '7601', 'later');
     IF (r->>'ok')::boolean IS NOT TRUE OR r->'edit' IS DISTINCT FROM jsonb_build_object('keep_text', true, 'append', 'Gut, ich frage am ' || pg_temp.day(t + 7) || ' noch einmal.') THEN RAISE EXCEPTION 'FAIL [Noch nicht]: %', r; END IF;
     IF (SELECT status FROM finance.bank_todos WHERE id = v_x) <> 'open' THEN RAISE EXCEPTION 'FAIL [Noch nicht speichert nichts]'; END IF;
@@ -143,7 +143,7 @@ BEGIN
     IF r->'edit'->>'append' IS DISTINCT FROM 'Gut, ich frage am ' || pg_temp.day(t + 7) || ' noch einmal.' THEN RAISE EXCEPTION 'FAIL [Noch nicht, Mitglied]: %', r; END IF;
     PERFORM core.fn_should_notify('finance:bank_todo', v_x || ':r2:owner');
     r := pg_temp.cb(v_x, v_x, '7601', 'later');
-    IF r->'edit'->>'append' IS DISTINCT FROM 'Gut. Unter „Was ist offen?“ steht er weiter.' THEN RAISE EXCEPTION 'FAIL [Noch nicht, letzte]: %', r; END IF;
+    IF r->'edit'->>'append' IS DISTINCT FROM 'Gut, ich frage nicht noch einmal. Du findest es weiter unter „Was ist offen?“.' THEN RAISE EXCEPTION 'FAIL [Noch nicht, letzte]: %', r; END IF;
     -- Erinnerung aus: beide Saetze waeren falsch -> nur die Auswahl-Zeile des Diensts
     UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key = 'remind_bank_todo';
     r := pg_temp.cb(v_x, v_x, '7601', 'later');

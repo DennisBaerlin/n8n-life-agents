@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createPainter } from '../../provisioning/card_renderer/painter.mjs';
+import { noticePictures, pickPictures } from '../../provisioning/kern/src/card_picture.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CARDS = path.join(ROOT, 'packages', 'core', 'build', 'cards');
@@ -114,7 +115,7 @@ test('notice: Texte stehen in der Reihenfolge Titel, Konto, Angaben, Stand', () 
   const flagged = notice('dauerauftrag-fehlt');
   Object.assign(flagged.body[1].fact, { flag: { text: 'ins Minus', tone: 'alert' } });
   flagged.body.push({ section: { label: 'DARIN', note: '2 Posten' } });
-  assert.deepEqual(words(flagged).slice(7), ['Betrag', '1.550,00 €', 'Gilt ab', '1. Februar', 'ins Minus', 'Wann', 'am 1. jedes Monats', 'DARIN', '2 Posten', 'Stand 12.01.2027']);
+  assert.deepEqual(words(flagged).slice(7), ['Betrag', '1.550,00 €', 'Gilt ab', '1. Februar', 'ins Minus', 'Wann', 'am 1. jedes Monats', 'DARIN', '2 Posten', 'Richte den Dauerauftrag bei Lindenbank selbst ein.', 'Stand 12.01.2027']);
 });
 
 test('notice: die Vorlage selbst enthaelt kein Wort', () => {
@@ -169,6 +170,48 @@ test('notice: unbekannter, doppelter oder unvollstaendiger Eintrag -> bad_data s
     [{ fact: { name: 'Betrag', value: { kind: 'money', value: 5 } } }]];
   for (const body of broken) await assert.rejects(paintNotice({ ...notice('abbuchungstag'), body }), (e) => e.reason === 'bad_data', JSON.stringify(body));
   for (const gone of ['title', 'body']) await assert.rejects(paintNotice({ ...notice('abbuchungstag'), [gone]: undefined }), (e) => e.reason === 'bad_data', gone);
+});
+
+test('notice: Streifen stehen blau, gelb, rot unter den Angaben, jeder mit eigenem Punkt und eigener Flaeche', () => {
+  const data = { ...notice('dauerauftrag-kontowahl'), alert: 'Rot.', warn: 'Gelb.', hint: 'Blau.' };
+  assert.deepEqual(words(data).slice(-4), ['Blau.', 'Gelb.', 'Rot.', 'Stand 12.01.2027']);
+  for (const theme of ['light', 'dark']) {
+    const T = TOKENS[theme];
+    const strips = nodes(noticeTemplate.render(T, data, { lang: 'de' })).filter((n) => [].concat(n.props.children ?? []).some((c) => /^(Blau|Gelb|Rot)\.$/.test(c?.props?.children)));
+    assert.deepEqual(strips.map((n) => [n.props.children[0].props.style.backgroundColor, n.props.style.backgroundColor]), [[T.accent, T['bg-soft']], [T.warn, T['warn-wash']], [T.alert, T['alert-wash']]]);
+  }
+  assert.ok(!words(notice('dauerauftrag-kontowahl')).includes(''), 'ohne Feld kein leerer Streifen');
+});
+
+test('notice: leerer oder falscher Text in Streifen und Marke -> bad_data, nie eine Karte, der etwas fehlt', async () => {
+  for (const field of ['hint', 'warn', 'alert', 'part']) for (const bad of ['', null, 5, { kind: 'tpl' }]) {
+    await assert.rejects(paintNotice({ ...notice('dauerauftrag-kontowahl'), [field]: bad }), (e) => e.reason === 'bad_data', field + ' ' + JSON.stringify(bad));
+  }
+});
+
+test('notice: die Marke steht rechts neben dem Titel, ein langer Streifen bricht um', async () => {
+  assert.deepEqual(words(notice('dauerauftrag-rechnung-1')).slice(0, 3), ['Regelmäßige Zahlungen', 'Bild 1 von 2', '🏦']);
+  const long = { ...notice('dauerauftrag-kontowahl'), warn: 'Vom Gemeinschaftstagesgeldkonto gehen dann jeden Monat 1.234.567,89 € mehr ab, als regelmäßig ankommen, und das gilt bis auf Weiteres.' };
+  assert.ok((await paintNotice(long)).height > (await paintNotice({ ...long, warn: 'Kurz.' })).height + 60);
+});
+
+// Was der Dienst beim Senden teilt, muss der Maler auch fassen (provisioning/kern/src/card_picture.ts noticePictures).
+test('notice: So gerechnet teilt sich wie freigegeben, sieben Zahlungen bleiben ein Bild, sechzig werden Text', async () => {
+  const T = { tag: 'Bild {i} von {n}', caption: 'Geht weiter.' };
+  const split = async (data) => {
+    const begun = Date.now();
+    const all = noticePictures({ template: 'notice', data, caption: 'Frage?' }, T).filter((c) => c.length <= 4);
+    const got = await pickPictures(all, async (s) => { try { return { ok: true, png: (await paintNotice(s.data)).png }; } catch (e) { return { ok: false, reason: e.reason }; } });
+    console.log('Malzeit ' + data.body.length + ' Eintraege: ' + (Date.now() - begun) + ' ms');
+    return got.images ? got.images.length : got.text;
+  };
+  const [first, last] = [notice('dauerauftrag-rechnung-1'), notice('dauerauftrag-rechnung-2')];
+  const { part, ...whole } = { ...last, body: [...first.body, ...last.body] };
+  assert.equal(await split(whole), 2);
+  assert.deepEqual(noticePictures({ template: 'notice', data: whole, caption: 'Frage?' }, T)[1].map((s) => s.data), [first, last]);
+  // zwei Zeilen je Name sind das Hoechste, laengere kuerzt die Zeile
+  const many = (count, name) => ({ ...notice('zahlungen-monat'), body: Array.from({ length: count }, (_, i) => ({ row: { symbol: '💸', name: name + ' ' + (i + 1), value: '1.180,00 €', note: '14.160,00 € im Jahr' } })) });
+  assert.deepEqual([await split(many(7, 'Gemeinsame Hausratversicherung der Familie Beispiel')), await split(many(20, 'Zahlung')), await split(many(60, 'Zahlung'))], [1, 3, 'too_tall']);
 });
 
 test('unbekannte Vorlage -> bad_template, kaputte Daten -> bad_data', async () => {

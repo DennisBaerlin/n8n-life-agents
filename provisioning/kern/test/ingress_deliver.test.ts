@@ -16,7 +16,7 @@ import { replyIn } from '../src/ingress/turn.ts';
 import type { Turn } from '../src/ingress/turn.ts';
 import type { DeliverDeps, ManifestView } from '../src/ingress/types.ts';
 import { KernError } from '../src/types.ts';
-import type { Db, FnName, HttpRequest, InlineButton, JsonObject, Queryable, RunOutcome, RunRequest, SendOptions, StepNote } from '../src/types.ts';
+import type { Db, FnName, HttpRequest, InlineButton, Json, JsonObject, Queryable, RunOutcome, RunRequest, SendOptions, StepNote } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, REPO, runSql, seedRegistries, text } from './helpers.ts';
 import { coreValues } from './tool_bench.ts';
 
@@ -52,7 +52,7 @@ interface Options {
   noReaction?: true;
   menuFails?: true;
   sql?(sql: string): void;
-  http?(req: HttpRequest): { status: number; body: Buffer };
+  http?(req: HttpRequest): { status: number; body: Buffer; json?(): Json };
 }
 const WATCHED: Partial<Record<FnName, (p: JsonObject) => Seen>> = {
   'agent.fn_finish_turn': () => ['finish'], 'agent.fn_set_dispatch_followup': (p) => ['bind', p.agent], 'core.fn_release_handoff_tasks': (p) => ['release', p.task_ids],
@@ -61,6 +61,7 @@ const buttonsOf = (buttons: InlineButton[][] = []) => (buttons.length ? [buttons
 
 function bench(o: Options = {}) {
   const seen: Seen[] = [];
+  let photos = 78;
   const started: RunRequest[] = [];
   const next = [...o.next ?? []];
   // Womit die Datenbank nach der fälligen Karte gefragt wird.
@@ -80,7 +81,7 @@ function bench(o: Options = {}) {
     db: { ...db, as: (role: Parameters<Db['as']>[0]) => watch(db.as(role)) }, log, manifests, ownerChatId: String(OWNER), ...textAccess(db.as('host')), painterUrl: 'http://painter.invalid',
     tg: {
       sendText: async (chat: string, body: string, opts?: SendOptions) => { said(chat, body, opts); return [77]; },
-      sendPhoto: async (_chat: string, png: Buffer, opts: SendOptions & { caption: string }) => { if (o.refuse?.(opts.caption, true)) throw new KernError('telegram', 'tg_400', { status: 400 }); seen.push(['photo', String(png), opts.caption, ...buttonsOf(opts.buttons)]); return 78; },
+      sendPhoto: async (_chat: string, png: Buffer, opts: SendOptions & { caption: string }) => { if (o.refuse?.(opts.caption, true)) throw new KernError('telegram', 'tg_400', { status: 400 }); seen.push(['photo', String(png), opts.caption, ...buttonsOf(opts.buttons)]); return photos++; },
       react: async (_chat: string, id: number, emoji: string) => { seen.push(['react', id, emoji]); return !o.noReaction; },
       editText: async (_chat: string, id: number, html: string) => { seen.push(['edit', id, html]); return true; },
       editCaption: async (_chat: string, id: number, html: string) => { seen.push(['caption', id, html]); return true; },
@@ -519,12 +520,15 @@ test('Nur an der Text-Fassung: ein so markierter Knopf fehlt am Bild, auch bei d
   assert.deepEqual(of([[yes], [no], [textOff], [more]]).picture!.rows, [[yes, no], [more], [btn('q:1:text')]], 'er nimmt am Bild keinem anderen den Platz');
 });
 
-test('Dritte Antwort neben „Als Text zeigen“: am Text behält sie ihre eigene Reihe unter den zwei anderen', () => {
-  const [yes, no, each] = ['q:1:yes', 'q:1:no', 'q:1:each'].map((d) => btn(d)) as [JsonObject, JsonObject, JsonObject];
-  const picture = { template: 'notice', lang: 'de', data: { title: 'x' }, caption: 'Zeile', buttons_extra: [[each, btn('q:1:text')]] };
-  const card = buildPrompt({ send: true, prompt_id: 1, card: { lines: [] }, buttons: [[yes, no], [{ ...each, text_only: true }]], picture }).card!;
-  assert.deepEqual(card.picture!.rows, [[yes, no], [each, btn('q:1:text')]]);
-  assert.deepEqual(card.buttons, [[yes, no], [each]]);
+test('Feste Reihen aus der Datenbank gehen unverändert hinaus, am Bild wie am Text', () => {
+  const r = (...keys: string[]) => keys.map((k) => btn(`q:1:${k}`));
+  const accounts = [r('src_1', 'src_2'), r('src_3', 'src_4'), r('src_5', 'src_6')];
+  const of = (rows: JsonObject[][], onPicture: JsonObject[][]) => buildPrompt({ send: true, prompt_id: 1, card: { lines: [] }, fixed_rows: true, buttons: rows, picture: { template: 'notice', lang: 'de', data: { title: 'x' }, caption: 'Zeile', rows: onPicture } }).card!;
+  const choice = of([...accounts, r('no'), [{ ...btn('cron_off:x'), text_only: true }]], [...accounts, r('no', 'text')]);
+  assert.deepEqual([choice.buttons, choice.picture!.rows], [[...accounts, r('no'), [btn('cron_off:x')]], [...accounts, r('no', 'text')]], 'sieben Antworten, nichts gekürzt');
+  const calc = of([r('yes', 'no'), r('other', 'calc')], [r('yes', 'no'), r('other', 'calc', 'text')]);
+  assert.deepEqual([calc.buttons, calc.picture!.rows], [[r('yes', 'no'), r('other', 'calc')], [r('yes', 'no'), r('other', 'calc', 'text')]]);
+  assert.equal(of(accounts, [...accounts, r('no'), r('text')]).picture, null, 'mehr als vier Reihen hat kein Bild');
 });
 
 const ASK: DuePrompt = { replied: false, runStartedAt: '', sendNext: 'true', agent: '' };
@@ -582,6 +586,33 @@ test('Offene Frage als Bild: Antworten vorn, dann „Als Text zeigen“; ohne Bi
   const asText = bench(paint);
   await sendDuePrompt(String(OWNER), { ...ASK, sendNext: 'text' }, asText.d);
   assert.deepEqual(asText.seen, [CARD]);
+});
+
+test('Zu hohe Karte der Vorlage notice: mehrere Bilder, Knöpfe und gemerkte Nummer am letzten; passt auch das nicht, der Text', async () => {
+  const row = (n: number): JsonObject => ({ row: { symbol: '💸', name: `Zahlung ${n}`, value: '1,00 €' } });
+  const body = [...[1, 2, 3, 4, 5].map(row), { section: { label: 'KOMMT SCHON AN' } }, row(6)];
+  const data = { title: 'Zahlungen', total: { value: '5,00 €' }, warn: 'Achtung', stamp: 'Stand', body };
+  const show = text('core.list.show_text');
+  const names = (d: JsonObject) => (d.body as JsonObject[]).map((e) => ((e.row ?? e.section) as JsonObject).name ?? 'Abschnitt');
+  // fits = so viele Einträge passen auf ein Bild
+  const run = async (fits: number, template = 'notice') => {
+    await admin.many('DELETE FROM agent.chat_prompts');
+    await queue({ lines: [{ kind: 'text', text: DUE }], picture: { template, data, caption: { key: 'core.list.show_text', params: {} } } });
+    const painted: JsonObject[] = [];
+    const b = bench({ http: (req) => { const d = (req.json as JsonObject).data as JsonObject; painted.push(d); const ok = (d.body as Json[]).length <= fits; return { status: ok ? 200 : 422, body: Buffer.from('png'), json: () => ({ reason: 'too_tall' }) }; } });
+    assert.equal((await sendDuePrompt(String(OWNER), ASK, b.d)).sent, true);
+    return { painted, seen: b.seen, row: (await admin.one<{ id: number; photo: boolean }>("SELECT message_id::int AS id, (payload->'photo')::boolean AS photo FROM agent.chat_prompts"))! };
+  };
+  const one = await run(7);
+  assert.deepEqual([one.painted, one.seen, one.row], [[data], [['photo', 'png', show, [['Ja', 'Nein'], [show]]]], { id: 78, photo: true }]);
+  // 5 Zeilen auf zwei Bilder: 3 und 2 samt Abschnitt
+  const two = await run(4);
+  const [first, last] = two.painted.slice(1) as [JsonObject, JsonObject];
+  assert.deepEqual([names(first), names(last)], [['Zahlung 1', 'Zahlung 2', 'Zahlung 3'], ['Zahlung 4', 'Zahlung 5', 'Abschnitt', 'Zahlung 6']]);
+  assert.deepEqual([first, last].map((d) => [d.part, d.title, d.total, d.stamp, d.warn]), [['Bild 1 von 2', 'Zahlungen', data.total, 'Stand', undefined], ['Bild 2 von 2', 'Zahlungen', data.total, 'Stand', 'Achtung']]);
+  assert.deepEqual(two.seen, [['photo', 'png', text('core.hitl.caption_part')], ['photo', 'png', show, [['Ja', 'Nein'], [show]]]]);
+  assert.deepEqual(two.row, { id: 79, photo: true }, 'gemerkt ist die Nachricht mit den Knöpfen');
+  for (const r of [await run(2), await run(4, 'progress')]) assert.deepEqual([r.seen, r.row.photo], [[CARD], false]);
 });
 
 test('Sticker: die Datei des Pakets; ein fremder Name oder eine fehlende Datei kostet nur den Sticker', async () => {

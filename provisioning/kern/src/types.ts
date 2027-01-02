@@ -560,8 +560,9 @@ export interface TelegramOut {
   sendSticker(chatId: string, webp: Buffer): Promise<number>;
   // Anzeige-Aufrufe werfen nie; false = Telegram hat abgelehnt oder war nicht erreichbar.
   react(chatId: string, messageId: number, emoji: string): Promise<boolean>;
-  editText(chatId: string, messageId: number, html: string): Promise<boolean>;
-  editCaption(chatId: string, messageId: number, html: string): Promise<boolean>;
+  // Ohne buttons verschwinden die Knöpfe der Nachricht.
+  editText(chatId: string, messageId: number, html: string, buttons?: InlineButton[][]): Promise<boolean>;
+  editCaption(chatId: string, messageId: number, html: string, buttons?: InlineButton[][]): Promise<boolean>;
   // Tauscht nur die Knöpfe, der Text bleibt.
   editButtons(chatId: string, messageId: number, buttons: InlineButton[][]): Promise<boolean>;
   answerCallback(callbackId: string, text?: string): Promise<boolean>;

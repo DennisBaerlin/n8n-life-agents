@@ -125,7 +125,7 @@ BEGIN
     RETURN jsonb_build_object(
         'options', COALESCE((SELECT jsonb_agg(jsonb_build_object('key', k, 'label_key', 'finance.card_bill.' || (c_opts->>k))
                                               -- die dritte Antwort steht neben „Als Text zeigen“
-                                              || CASE WHEN k = 'each' AND cardinality(v_btns) = 3 THEN '{"beside_text": true}'::jsonb ELSE '{}'::jsonb END ORDER BY n)
+                                              || CASE WHEN k = 'each' AND cardinality(v_btns) = 3 THEN '{"row": 2}'::jsonb ELSE '{}'::jsonb END ORDER BY n)
                                FROM unnest(v_btns) WITH ORDINALITY x(k, n)), '[]'::jsonb),
         'card', jsonb_build_object('lines', jsonb_build_array(jsonb_build_object('kind', 'text', 'key', v_text, 'params', v_vals)))
             || CASE WHEN v_step IS NOT NULL OR v_n > core.fn_config_require('core', 'cards', 'list_max_rows')::int THEN '{}'::jsonb

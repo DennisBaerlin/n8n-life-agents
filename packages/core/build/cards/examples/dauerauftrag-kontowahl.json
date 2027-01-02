@@ -1,0 +1,9 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Dauerauftrag fehlt",
+  "accounts": [{"symbol": "🏦", "name": "auf Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"single": {"label": "Betrag", "value": "1.550,00 €"}},
+    {"fact": {"name": "Gilt ab", "value": "1. Februar"}},
+    {"fact": {"name": "Wann", "value": "am 1. jedes Monats"}}
+  ],
+  "stamp": "Stand 12.01.2027" }, "theme": "light" }

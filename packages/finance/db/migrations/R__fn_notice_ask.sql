@@ -1,5 +1,5 @@
 -- ============================================================
--- fn_notice_ask (WRITE, VOLATILE) -- Bausteine der Morgen-Fragen mit Merker-Zeile je Meldung (price_up, debit_day)
+-- fn_notice_ask (WRITE, VOLATILE) -- Bausteine der Morgen-Fragen mit Merker-Zeile je Meldung (price_up, debit_day, balance_order)
 --   Jede Art hat ihre eigene Tabelle (Zeile mit id, ask_count, person_id, status) und fuehrt sie selbst; was danach gleich laeuft, steht hier.
 --   Ablauf in finance.fn_<art>_morning: fn_notice_items -> Zeile anlegen (ask_count aus fn_notice_next_count) -> fn_notice_prompt (gibt es die Frage schon?) -> fn_notice_ask
 --   -> am Ende fn_notice_due ueber alle noch offenen Meldungen. p_kind = Prompt-Art, zugleich Vorsatz der Schluessel und Merker.
@@ -13,6 +13,8 @@
 --   Familie: fn_notice_due(p_chat, p_kind, p_open jsonb) (WRITE) = was heute dran ist: je offener Meldung [{id, ask_count}] mit lebender Frage, deren
 --     Zaehlerstand noch nicht gemeldet ist, [{key '<art>:<meldung>', latches}]. Merker 'finance:<art>', Key <meldung>:<ask_count>,
 --     reserviert mit core.fn_morning_reserve.
+--   Familie: fn_notice_follow(p, p_card, p_payload) (WRITE) = Folgefrage derselben Art im selben Chat, aus einer answer_fn (p = deren Eingabe {prompt, chat_id}); sie geht mit then:'next'
+--     hinaus. Die Marken der getippten Frage erbt sie nicht: mit prepared gaelte sie am naechsten Morgen als neue Meldung.
 --   INVOKER unter der Host-Rolle (agent.chat_prompts).
 --   Tests: tests/db/finance/test_fn_notice_ask.sql, dazu die Tests der Arten (test_fn_price_up_morning, test_fn_debit_day_morning)
 -- ============================================================
@@ -56,6 +58,20 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_notice_ask(text, text, int, jsonb, jsonb, text) FROM public;
+
+CREATE OR REPLACE FUNCTION finance.fn_notice_follow(p jsonb, p_card jsonb, p_payload jsonb)
+RETURNS void
+LANGUAGE plpgsql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    -- recall_due: core.fn_next_chat_prompt schickt eine schon offene Paket-Frage nur mit diesem Vermerk
+    INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, card, options, payload)
+    VALUES (p->>'chat_id', p->'prompt'->>'person_id', 'agent.finance', p->'prompt'->>'kind', p_card->'card', p_card->'options',
+            (p_payload - ARRAY['prepared', 'parked_at', 'photo', 'text_shown_at']) || jsonb_build_object('asked_from', p->'prompt'->>'id', 'recall_due', true, 'recalled_at', clock_timestamp()));
+END;
+$$;
+REVOKE ALL ON FUNCTION finance.fn_notice_follow(jsonb, jsonb, jsonb) FROM public;
 
 CREATE OR REPLACE FUNCTION finance.fn_notice_due(p_chat text, p_kind text, p_open jsonb)
 RETURNS jsonb

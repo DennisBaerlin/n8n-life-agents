@@ -1,6 +1,7 @@
 #Requires -Version 7.6
 # Gemeinsame Fenster-Mechanik der Hooks enforce_owner_window.ps1 und enforce_app_window.ps1. Laden per Dot-Sourcing.
 # Fehlt diese Datei, bricht sie oder ist sie leer, behandeln beide Hooks das Fenster als zu und jeden Befehl als schreibend (fail-closed).
+# Die Schreib-Erkennung nutzen auch enforce_no_push.ps1 und dev_cycle_guard.ps1 (5).
 # ASCII-only, kein BOM (Hook-Regel).
 
 # Beim Laden: Eine geerbte GIT_*-Variable koennte sonst jeden git-Aufruf des Hooks auf einen fremden Ordner umlenken,
@@ -35,6 +36,37 @@ function Test-ShellWrite([string]$Command) {
   $Command = (Remove-SearchArgument $Command) -replace "(?i)\(\s*(?:$short)(?=\\?\|)", '('
   return ($Command -match '(?i)(\bsed\b[^|;&\n]*\s-[a-z]*i|\bperl\b[^|;&\n]*\s-[a-z0-9]*i|\bdd\b[^|;&\n]*\sof=|\btee\b|\bcp\b|\bmv\b|\brm\b|\bln\b|\bpatch\b|\bgit\s+(apply|checkout|restore|am|cherry-pick)\b|Set-Content|Add-Content|Out-File|OutFile|Copy-Item|Move-Item|Remove-Item|New-Item|Rename-Item|Clear-Content|WriteAll(Text|Lines|Bytes))') -or
          ($Command -match "(?im)(?:^|[;&|(]|\s/c\s+|\s-c\s+|\s-Command\s+)\s*[""']?\s*(?:$short)\b")
+}
+
+# Nimmt Umleitungen heraus, die Ausgaben nur verwerfen oder zusammenlegen, damit ein uebriges '>' eine Datei meint. Nur ausserhalb
+# von Zitaten und Skriptbloecken: dort setzt erst ein zweites Programm das Ziel ein (bash -c "echo x >$null datei"). $null ist nur
+# in PowerShell fest, in Bash eine gewoehnliche Variable. Ist der Aufbau unsicher oder das Werkzeug unbekannt, bleibt alles stehen.
+# Grenze: Befehle, die ihren eigenen Text umbauen und neu ausfuehren (declare -f | sed), erkennt kein Textabgleich.
+function Remove-HarmlessRedirect([string]$Command, [string]$Tool) {
+  if ($Tool -ceq 'Bash') {
+    if ($Command -match '\\[''">]|[`#]|<<|\$''') { return $Command }
+    # Aufgezaehlte Endzeichen statt \s: .NET zaehlt dort auch Zeichen, die fuer bash zum Dateinamen gehoeren.
+    $parts = '''[^'']*''|(?<q>"[^"]*")|(?<r>(?:[0-9&]?>>?[ \t]*/dev/null|[0-9]?>&[12])(?=[ \t\n;|&)]|\z))'
+    # "$(... "x" ...)" und "${v:-"x"}": das innere Zitat verschiebt die Grenzen, sein Text saehe wie ausserhalb aus.
+    if (@([regex]::Matches($Command, $parts) | Where-Object { $_.Groups['q'].Value -match '\$[({]' }).Count) { return $Command }
+    return [regex]::Replace($Command, $parts, {
+      param($m) if ($m.Groups['r'].Success) { ' ' } else { $m.Value }
+    })
+  }
+  if ($Tool -cne 'PowerShell') { return $Command }
+  $errors = $null
+  $ast = [System.Management.Automation.Language.Parser]::ParseInput($Command, [ref]$null, [ref]$errors)
+  if ($errors) { return $Command }
+  $redirects = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.RedirectionAst] }, $true)
+  foreach ($r in @($redirects | Sort-Object { $_.Extent.StartOffset } -Descending)) {
+    $harmless = $r -is [System.Management.Automation.Language.MergingRedirectionAst] -or
+                ($r.Location -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                 [string]::Equals($r.Location.VariablePath.UserPath, 'null', [System.StringComparison]::OrdinalIgnoreCase))   # -eq uebergeht unsichtbare Zeichen im Namen
+    $p = $r.Parent
+    while ($p -and $p -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $p = $p.Parent }
+    if ($harmless -and $p -eq $ast) { $Command = $Command.Remove($r.Extent.StartOffset, $r.Extent.EndOffset - $r.Extent.StartOffset).Insert($r.Extent.StartOffset, ' ') }
+  }
+  return $Command
 }
 
 # Schreibt der Shell-Befehl in die genannte Grant-Datei (Schreib-Operator oder Umleitung)? Blosses Lesen ist frei.

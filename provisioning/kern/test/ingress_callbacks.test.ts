@@ -78,8 +78,8 @@ function bench(o: Options = {}) {
     alert: async (where: string, err: KernError) => { note('alert', where, err.code); },
     tg: {
       answerCallback: async (_id: string, toast?: string) => { note('ack', toast ?? ''); return true; },
-      editText: async (_chat: string, _id: number, html: string) => { note('mark', html); return true; },
-      editCaption: async (_chat: string, _id: number, html: string) => { note('caption', html); return true; },
+      editText: async (_chat: string, _id: number, html: string, buttons?: InlineButton[][]) => { note('mark', html, ...rowsOf(buttons)); return true; },
+      editCaption: async (_chat: string, _id: number, html: string, buttons?: InlineButton[][]) => { note('caption', html, ...rowsOf(buttons)); return true; },
       editButtons: async (_chat: string, _id: number, buttons: InlineButton[][]) => { note('rows', ...rowsOf(buttons)); return true; },
       sendText: async (chat: string, body: string, opts?: SendOptions) => { note(opts?.unasked ? 'still' : 'send', Number(chat), body, ...rowsOf(opts?.buttons)); return [1]; },
     },
@@ -286,6 +286,13 @@ test('Abbuchungstag im fertigen Satz: „am 13.“ bringt seinen Punkt mit, am S
     FROM core.ui_texts WHERE key LIKE 'finance.debit\\_day.%' OR key LIKE 'finance.open.debit\\_day%' ORDER BY key, lang`);
   for (const { key, lang, line } of said) assert.ok(!line.includes('..'), `${key} ${lang}: ${line}`);
   assert.equal(said.find((s) => s.key === 'finance.open.debit_day' && s.lang === 'de')?.line, 'Wird jetzt am 1. statt am 13. abgebucht. Neuen Tag merken?');
+});
+test('Dauerauftrag zum Ausgleich im fertigen Satz: kein doppelter Punkt am Ende, kein stehen gebliebener Platzhalter', async () => {
+  const said = await admin.many<{ key: string; lang: string; line: string }>(`SELECT key, lang, core.fn_ui_text(key, lang,
+      jsonb_build_object('onto', core.fn_ui_tpl('finance.balance_order.onto_konto', '{"account": "Haushaltskonto"}'), 'where', core.fn_ui_tpl('finance.balance_order.where_bank', '{"bank": "Lindenbank"}'), 'member', 'Petra', 'day', core.fn_ui_day('2027-02-01'), 'amount', core.fn_ui_money(1550, 'EUR'))) AS line
+    FROM core.ui_texts WHERE key LIKE 'finance.balance\\_order.append%' OR key LIKE 'finance.balance\\_order.owner%' OR key LIKE 'finance.open.balance\\_order%' ORDER BY key, lang`);
+  assert.equal(said.length, 27);
+  for (const { key, lang, line } of said) assert.ok(!line.includes('..') && !/[{}]/.test(line), `${key} ${lang}: ${line}`);
 });
 test('Hinweis an den Owner ist nur zur Info und sagt nie, dass nichts zu tun ist (er kann eine Warnung tragen): als Zeile neben anderen Sachen und allein, für jedes Paket und jede Sprache', async () => {
   const nothing: Record<string, RegExp> = { de: /nichts tun/i, en: /nothing (for you )?to do|do not (need|have) to do anything/i, ko: /하실 일/ };
@@ -535,7 +542,7 @@ test('Tipp auf eine Antwort: Berater und Fach-Agent mit Knopf-Recht laufen mit d
     if (!node) continue;
     assert.equal(r.requests[0]!.task, await shippedTask(node, `q:${id}:o1`, 'de', { continue: { text: 'Ja, "gern"', as: 'message' } }));
     turnOf(r, { mode: 'advisor', lang: 'de', tap_task: 'Ja, "gern"' });
-    assert.deepEqual((await tap(OWNER, `q:${id}:o1`)).seen, [['ack', text('core.toast.prompt_outdated')], ['mark', 'Frage']], 'zweiter Tipp');
+    assert.deepEqual((await tap(OWNER, `q:${id}:o1`)).seen, [['ack', text('core.toast.prompt_outdated')]], 'zweiter Tipp: Die beantwortete Nachricht bleibt, wie sie ist');
   }
 });
 
@@ -572,6 +579,18 @@ test('Antwort auf eine Frage: fester Auftrag mit Sprach-Satz, auch nach einer Ab
   const [gone] = [await question('open', 'Hinweis'), await question('queued', 'Dritte Frage')];
   await admin.many(`UPDATE agent.chat_prompts SET kind = 'hint', payload = '{"domain": "finance", "key": "kern"}' WHERE id = $1`, [gone]);
   assert.deepEqual((await tap(OWNER, `q:${gone}:yes`)).seen.map((s) => s.slice(0, 3)), [['ack', text('core.toast.prompt_outdated')], ['mark', 'Frage'], ['send', OWNER, 'Dritte Frage']]);
+});
+
+test('Antwort mit neuem Knopf: Satz und Knopf stehen an derselben Nachricht, der schnelle zweite Tipp nimmt beides nicht weg', async () => {
+  const line = 'Gut, ich rechne ab 1. Februar mit 1.550,00 €.';
+  await handler({ ok: true, then: 'none', append: line, mode: 'replace', buttons: [[{ text: 'Bei Lindenbank erledigt', data: 'btodo:4:4' }]] });
+  const key = [['Bei Lindenbank erledigt', 'btodo:4:4']];
+  for (const [message, want] of [[{ text: undefined, caption: 'Änderst du ihn?' }, ['caption', line, key]], [{}, ['mark', `Frage\n\n${line}`, key]]] as [Partial<TgMessage>, Seen][]) {
+    const id = await question('open', 'Änderst du ihn?');
+    assert.deepEqual((await tap(OWNER, `q:${id}:yes`, { message })).seen, [['ack', ''], want]);
+    // Der zweite Tipp trägt noch die alte Nachricht mit den alten Knöpfen.
+    assert.deepEqual((await tap(OWNER, `q:${id}:yes`, { message })).seen, [['ack', text('core.toast.prompt_outdated')]]);
+  }
 });
 
 test('Als Text zeigen: Der Sender bekommt Liste und Chat; kommt nichts an, sagt es der Satz des gebauten Ablaufs', async () => {

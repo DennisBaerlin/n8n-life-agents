@@ -1,0 +1,11 @@
+{ "template": "notice", "lang": "en", "data": {
+  "title": "Standing order missing",
+  "accounts": [{"symbol": "💶", "name": "from Girokonto", "detail": "Lindenbank"}, {"symbol": "🏦", "name": "to Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"single": {"label": "Amount", "value": "€1,550.00"}},
+    {"fact": {"name": "Effective from", "value": "1 February"}},
+    {"fact": {"name": "When", "value": "on day 1 of each month"}}
+  ],
+  "hint": "Set up the standing order at Lindenbank yourself.",
+  "warn": "Each month, €50.00 more will then leave Girokonto than regularly comes in.",
+  "stamp": "as of 12/01/2027" }, "theme": "light" }

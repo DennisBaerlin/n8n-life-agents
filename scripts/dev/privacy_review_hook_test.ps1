@@ -241,6 +241,49 @@ Assert-True 'Sperre beim Stempel-Ordner selbst ohne diesen Hinweis' ((Get-HookOu
 Assert-Case 'Laien-Stempel-Skript frei'       $false '.\scripts\ui_text_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Skript frei'             $false '.\scripts\privacy_review_stamp.ps1 -Ref HEAD'
 Assert-Case 'Stempel-Pruefung frei'           $false '.\scripts\privacy_outgoing.ps1 -Check'
+# Eine Umleitung, die Ausgaben nur verwirft oder zusammenlegt, schreibt keine Datei; jede echte daneben bleibt gesperrt.
+$redirectCases = @(
+    @('Lesen, Fehler verworfen: frei', $false, 'Bash', 'ls -d .local/* 2>/dev/null | head'),
+    @('Lesen, Ausgaben zusammengelegt: frei', $false, 'Bash', 'grep -n x .local/$d/a.md 2>&1 | head'),
+    @('Lesen, alles verworfen: frei', $false, 'Bash', 'cat .local/*.md &>/dev/null; echo ok'),
+    @('Lesen in Klammern: frei', $false, 'Bash', '(ls .local/*.md 2> /dev/null)'),
+    @('PowerShell, Fehler verworfen: frei', $false, 'PowerShell', 'Get-ChildItem .local\*.md 2>$null | Select-Object Name'),
+    @('PowerShell, alles verworfen: frei', $false, 'PowerShell', 'Get-Content .local\$d\a.md *>$null'),
+    @('Umleitung nach verworfenen Fehlern', $true, 'Bash', 'echo {} 2>/dev/null > .local/priv*/a.json'),
+    @('Umleitung vor verworfenen Fehlern', $true, 'Bash', 'echo {} > .local/PRIVAC~1/a.json 2>/dev/null'),
+    @('Umleitung >& in eine Datei', $true, 'Bash', 'echo {} >&.local/$d/a.json'),
+    @('Kopieren mit verworfenen Fehlern', $true, 'Bash', 'cp x.json .local/$d/ 2>/dev/null'),
+    @('Stempel-Ordner lesen, Fehler verworfen', $true, 'Bash', 'ls .local/privacy_review_stamps 2>/dev/null'),
+    @('Bash: $null ist dort eine Variable', $true, 'Bash', 'null=.local/$d/a.json; echo {} >$null'),
+    @('PowerShell startet bash mit eigenem $null', $true, 'PowerShell', 'bash -c ''null=.local/$d/a.json; echo {} >$null'''),
+    @('Ziel geht hinter /dev/null weiter', $true, 'Bash', 'x=/../../.local/$d/a.json; echo {} >/dev/null$x'),
+    @('PowerShell: Variable, die mit null beginnt', $true, 'PowerShell', '$nullx = ".local\$d\a.json"; "{}" >$nullx'),
+    @('PowerShell: Umleitung vor verworfenen Fehlern', $true, 'PowerShell', '"{}" > .local\$d\a.json 2>$null'),
+    # In einem Zitat oder Skriptblock entscheidet erst ein zweites Programm, was das Ziel ist.
+    @('PowerShell leert $null im Zitat fuer bash', $true, 'PowerShell', 'bash -c "echo {} >$null .local/$d/a.json"'),
+    @('PowerShell leert $null im Zitat fuer iex', $true, 'PowerShell', 'iex "''{}'' >$null .local\$d\a.json"'),
+    @('bash kennt den zerlegten Namen', $true, 'PowerShell', 'bash -c ''declare nu\ll=.local/$d/a.json; echo {} >$null'''),
+    @('Skriptblock geht als Text an bash', $true, 'PowerShell', 'bash -c {declare nu\ll=.local/$d/a.json; echo x >$null}'),
+    @('Bash: Zitat wird umgebaut und ausgefuehrt', $true, 'Bash', 'x=''echo {} >/dev/null .local/$d/a.json''; eval "${x/\/dev\/null /}"'),
+    @('Bash: maskiertes Zitat macht die Grenzen unsicher', $true, 'Bash', 'echo \''; x=''echo {} >/dev/null .local/$d/a.json'''),
+    @('Bash: Zitat im Zitat', $true, 'Bash', 'eval "$(printf %s "echo {} >/dev/null .local/$d/a.json" | sed s,/dev/null,,)"'),
+    @('Bash: Heredoc',$true, 'Bash', "sed 's#/dev/null##' <<E | bash`necho {} >/dev/null .local/`$d/a.json`nE"),
+    @('Bash: geschuetztes Leerzeichen gehoert zum Namen', $true, 'Bash', "echo {} >/dev/null$([char]0xA0)/../../.local/`$d/a.json"),
+    @('Bash: maskiertes > ist Text, kein Operator', $true, 'Bash', 'n=1; eval echo x \>>/dev/null .local/probe_$n.txt'),
+    @('Bash: Zitat hinter verschachteltem ${', $true, 'Bash', 'x="${u:-${v}"echo {} >/dev/null .local/$d/a.json"}"; eval "${x/\/dev\/null /}"'),
+    @('Bash: Zitat im Vorgabewert', $true, 'Bash', 'x="${u:-"echo {} >/dev/null .local/$d/a.json"}"; eval "$x"'),
+    @('PowerShell: unsichtbares Zeichen im Namen', $true, 'PowerShell', "`${nu$([char]0x200D)ll} = `".local\`$d\a.json`"; 'x' >`${nu$([char]0x200D)ll}"),
+    @('PowerShell: unlesbarer Befehl bleibt gesperrt', $true, 'PowerShell', 'Get-Content .local\$d\a.md 2>$null; if ('),
+    @('PowerShell, Ausgaben zusammengelegt: frei', $false, 'PowerShell', 'Get-Content .local\$d\a.md 2>&1'),
+    @('Lesen neben einem Zitat: frei',$false, 'Bash', 'grep -n "a b" .local/$d/a.md 2>/dev/null'),
+    @('PowerShell, in if-Block: frei', $false, 'PowerShell', 'if ($x) { Get-ChildItem .local\*.md 2>$null }')
+)
+$redirectDenied = @(Invoke-HookCases -Cases $redirectCases -Context @{ Hook = $hook; Dir = $sandbox } -Run {
+        param($Case, $Context)
+        $payload = @{ tool_name = $Case[2]; tool_input = @{ command = $Case[3] }; cwd = $Context.Dir } | ConvertTo-Json -Compress -Depth 5
+        (Invoke-HookProcess -Hook $Context.Hook -Payload $payload -Tool $Case[2] -WorkingDirectory $Context.Dir) -match '"permissionDecision":"deny"'
+    })
+for ($i = 0; $i -lt $redirectCases.Count; $i++) { Assert-True $redirectCases[$i][0] ($redirectDenied[$i] -eq $redirectCases[$i][1]) }
 function Test-RawDenied([string]$Tool, [string]$Payload) {
     return (Invoke-HookProcess -Hook $hook -Payload $Payload -Tool $Tool -WorkingDirectory $sandbox) -match '"permissionDecision":"deny"'
 }

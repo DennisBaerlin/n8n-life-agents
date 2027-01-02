@@ -5,6 +5,7 @@
 --                            remind_price_up);
 --     debit_day:<meldung>    Frage zum neuen Abbuchungstag: finance.fn_debit_day_open (Schalter remind_debit_day);
 --     card_bill:<konto>      Frage zur Kreditkartenabrechnung: finance.fn_card_bill_open_item (ohne Schalter);
+--     balance_order:<meldung> Frage zum Dauerauftrag zum Ausgleich: finance.fn_balance_order_open_item (Schalter remind_balance_order);
 --     interest:<konto>:<tag> Frage nach faelligen Zinsen, solange finance.fn_interest_to_ask sie stellt (nur Owner, Schalter remind_interest);
 --     recurring_group:<frage> neue regelmaessige Buchungen aus dem Auszug, solange mindestens eine Zeile staged ist;
 --     recurring_single       dieselben Vorschlaege, einzeln geschickt und unbeantwortet (hoechstens 7 Tage alt); der Tipp bringt
@@ -12,7 +13,7 @@
 --     plan_gaps:<frage>      Luecken am Finanzplan, solange finance.fn_advisor_plan_gap_alerts sie meldet (Schalter drift_check);
 --     statements             faellige Kontoauszuege (finance.fn_docs_due_message, nur Owner, Schalter reconcile_accounts), ein Eintrag
 --                            fuer alle Konten; subjects statement:<konto> ersetzt den Hinweis der Konten-Seite;
---     bank_todo:<erste id>   Auftraege, die die Person bei ihrer Bank einstellen muss (finance.fn_bank_todo_groups);
+--     bank_todo:<erste id>   Auftraege, die die Person bei ihrer Bank einstellen muss (finance.fn_bank_todo_groups, Wortlaut finance.fn_bank_todo_reply);
 --     pensions               faellige Renteninformationen (nur Owner, Schalter remind_pension_statement).
 --   Nur auf Nachfrage (p.news, fuer die Morgen-Nachricht; sie warten nicht, darum stehen sie weder in der App noch unter „Was ist offen?“),
 --   finance.fn_open_items_news: bank_end:<kopf> (finance.fn_bank_end_for), loan_end:<kredit> (nur Owner, Schalter remind_loan_end),
@@ -92,6 +93,9 @@ BEGIN
                 core.fn_ui_tpl('finance.open.debit_day', v_what), core.fn_ui_tpl('finance.open.debit_day_banner', v_what), core.fn_ui_tpl('finance.open.btn_debit_day')));
         ELSIF r.kind = 'card_bill' THEN
             v_out := v_out || COALESCE(finance.fn_card_bill_open_item(r.id, r.pl), '[]'::jsonb);
+        ELSIF r.kind = 'balance_order' THEN
+            CONTINUE WHEN NOT core.fn_reminder_allowed('remind_balance_order', v_pid);
+            v_out := v_out || COALESCE(finance.fn_balance_order_open_item(r.id, r.pl), '[]'::jsonb);
         ELSIF r.kind = 'recurring_group' THEN
             SELECT count(*) INTO v_n FROM jsonb_array_elements(COALESCE(r.pl->'items', '[]'::jsonb)) i
               JOIN finance.import_staging s ON s.id = (i->>'id')::int AND s.status = 'staged';
@@ -179,8 +183,7 @@ BEGIN
     IF core.fn_reminder_allowed(v_off, v_pid) THEN
         FOR g IN SELECT e FROM jsonb_array_elements(finance.fn_bank_todo_groups(v_chat)) WITH ORDINALITY x(e, o) ORDER BY o LOOP
             v_n := jsonb_array_length(g->'items');
-            v_bank := jsonb_build_object('bank', COALESCE(g->>'bank', ''),
-                'holder', CASE WHEN v_owner AND g->>'holder_name' IS NOT NULL AND g->>'holder_person_id' IS DISTINCT FROM v_pid THEN ' (' || (g->>'holder_name') || ')' ELSE '' END);
+            v_bank := finance.fn_bank_todo_bank(g, v_pid, v_owner);
             -- ein alter Knopf nennt den damals ersten Auftrag; ist der erledigt, meint er die uebrigen derselben Bank
             v_key := COALESCE((SELECT 'bank_todo:' || t.id FROM jsonb_array_elements_text(COALESCE(p->'news', '[]'::jsonb) || jsonb_build_array(v_for)) k
                                  JOIN finance.bank_todos t ON k = 'bank_todo:' || t.id
@@ -196,18 +199,7 @@ BEGIN
                              ELSE core.fn_ui_tpl('finance.open.bank_todo', jsonb_build_object('n', v_n)) END,
                 'button', core.fn_ui_tpl('finance.open.btn_bank_todo'));
             IF v_for = v_it->>'key' THEN
-                v_it := v_it || jsonb_build_object('reply', jsonb_build_object(
-                    'text', core.fn_ui_text(CASE WHEN g->>'bank' IS NULL THEN 'finance.bank_todo.intro_generic' ELSE 'finance.bank_todo.intro' END, v_lang, v_bank)
-                            || E'\n\n' || (SELECT string_agg(i.o || '. ' || (SELECT string_agg(core.fn_ui_render_values(l.e, v_lang) #>> '{}', ' ' ORDER BY l.o)
-                                                    FROM jsonb_array_elements(i.e->'line') WITH ORDINALITY l(e, o) WHERE jsonb_typeof(l.e) <> 'null'),
-                                                E'\n' ORDER BY i.o)
-                                             FROM jsonb_array_elements(g->'items') WITH ORDINALITY i(e, o))
-                            || E'\n\n' || core.fn_ui_text('finance.bank_todo.howto', v_lang),
-                    'buttons', jsonb_build_array(
-                        jsonb_build_array(jsonb_build_object('data', 'btodo:' || (g->>'first_id') || ':' || (g->>'max_id'), 'text',
-                            core.fn_ui_text(CASE WHEN g->>'bank' IS NULL THEN 'finance.bank_todo.btn_done_generic' ELSE 'finance.bank_todo.btn_done' END, v_lang, v_bank))),
-                        jsonb_build_array(jsonb_build_object('text', core.fn_ui_text('core.reminders.btn_off', v_lang),
-                            'data', CASE WHEN v_owner THEN 'cron_off:remind_bank_todo' ELSE 'rem:off:remind_bank_todo_person' END)))));
+                v_it := v_it || jsonb_build_object('reply', finance.fn_bank_todo_reply(g, v_pid, v_owner, v_lang));
             END IF;
             v_out := v_out || jsonb_build_array(v_it);
         END LOOP;

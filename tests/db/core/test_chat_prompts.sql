@@ -167,7 +167,7 @@ BEGIN
      OR (SELECT decided_at FROM agent.chat_prompts WHERE id = v_c2) IS NULL THEN RAISE EXCEPTION 'FAIL [5 answered]'; END IF;
   r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:o1', v_c2), 'chat_id','111','chat_type','private'));
   IF (r->>'ok')::boolean IS NOT FALSE OR r->>'reason' <> 'outdated' OR r->>'toast' <> 'DE:core.toast.prompt_outdated'
-     OR (r->'edit'->>'keep_text')::boolean IS NOT TRUE THEN
+     OR r ? 'edit' THEN
     RAISE EXCEPTION 'FAIL [5 Doppeltipp]: %', r; END IF;
   RAISE NOTICE 'PASS [5 Tipp]';
 

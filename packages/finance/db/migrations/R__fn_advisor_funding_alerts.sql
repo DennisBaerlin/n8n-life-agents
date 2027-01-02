@@ -10,6 +10,8 @@
 --   latch_keys = [runs_out_on]: dieselbe Lage meldet sich einmal, jede neue Lage (anderes Datum) wieder.
 --   own_message: bald leer meldet finance.fn_account_short_due mit eigenem Schalter; told_keys: hat sie gewarnt, schweigt der
 --   Waechter, bis ihr Merker auslaeuft (finance.account_short_quiet_days nach dem letzten dringenden Tag).
+--   own_message auch, wenn heute schon die Frage zum Dauerauftrag dieses Kontos kam (finance.fn_balance_order_told): Sie behebt dieselbe Luecke. Nicht
+--   told_keys, das hielte die Warnung nach einem Nein fuer immer zurueck.
 --   picture_values {account_id, account_label, currency, min, min_date, runs_out_on} fuer das Bild
 --   (fn_advisor_alert_prompt -> fn_account_short_picture('savings_funding', ...)); min = tiefster freier Stand.
 --   Eingabe: keine. Rueckgabe: jsonb-Array der Punkte (metric_key, kind, label, value, latch_keys, own_message, told_keys, picture_values, msg).
@@ -63,7 +65,7 @@ BEGIN
             'kind',       'savings_funding',
             'label',      'savings_funding',
             -- dieselbe Grenze wie in fn_advisor_hints: ab dann meldet die eigene Warnung
-            'own_message', finance.fn_warning_due_soon(LEAST(v_date, (v_f->>'min_date')::date)),
+            'own_message', finance.fn_warning_due_soon(LEAST(v_date, (v_f->>'min_date')::date)) OR finance.fn_balance_order_told(v_id) IS NOT NULL,
             'value',      v_gap,
             'latch_keys', jsonb_build_array(v_date::text),
             'told_keys',  jsonb_build_array(jsonb_build_object('source', 'finance:account_short', 'key', 'savings_funding:' || v_id)),

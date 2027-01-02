@@ -38,8 +38,8 @@
 --   gerenderte Bildunterschrift) zum Neuzeichnen bzw. Unterschrift-Ersetzen.
 --   Eingabe p: {chat_id (Pflicht), run_started_at (timestamptz; fehlt -> jetzt), replied (bool), agent (optional: der Agent,
 --   der den Lauf beantwortet hat), text_only (bool), notice (bool)}.
---   Rueckgabe {ok:true, send:false, stale_message_ids, stale} | {ok:true, send:true, prompt_id, kind, resend, card, buttons,
---   picture?, stale_message_ids, stale} (card/buttons/picture aus core.fn_render_prompt; picture nie bei text_only) |
+--   Rueckgabe {ok:true, send:false, stale_message_ids, stale} | {ok:true, send:true, prompt_id, kind, resend, card, buttons, fixed_rows?,
+--   picture?, stale_message_ids, stale} (card/buttons/fixed_rows/picture aus core.fn_render_prompt; picture nie bei text_only) |
 --   {ok:false, reason} bei ungueltiger chat_id. Nie RAISE.
 --   Nach dem Senden: core.fn_chat_prompt_sent({prompt_id, message_id, photo}) (Familie dieser Datei).
 --   Familie:
@@ -342,6 +342,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'send', true, 'prompt_id', v_id,
         'kind', (SELECT kind FROM agent.chat_prompts WHERE id = v_id), 'resend', v_resend,
         'card', v_r->'card', 'buttons', v_r->'buttons', 'stale_message_ids', v_stale, 'stale', v_staleo)
+        || CASE WHEN v_r ? 'fixed_rows' THEN jsonb_build_object('fixed_rows', v_r->'fixed_rows') ELSE '{}'::jsonb END
         -- einmal als Text gezeigt (payload.text_shown_at) -> bleibt Text, auch bei einem spaeteren Neusenden (resend)
         || CASE WHEN v_r ? 'picture' AND NOT v_text
                      AND NOT COALESCE((SELECT c.payload ? 'text_shown_at' FROM agent.chat_prompts c WHERE c.id = v_id), false)

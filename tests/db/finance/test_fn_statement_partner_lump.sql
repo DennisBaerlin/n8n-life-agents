@@ -59,6 +59,14 @@ BEGIN
     r := finance.fn_statement_partner_lump(a, pe + 2, 100, '{}'::jsonb);
     IF r IS NOT NULL THEN RAISE EXCEPTION 'FAIL [U4 nach dem Auszugsende kein Treffer]: %', r; END IF;
 
+    -- U4b: fn_statement_lump_other = Rest ohne offene Zeilen und Vormerkung: 1.300 - 50 + 120 + 30 = 1.400; ohne Rest-Buchung 0 - 50 + 120
+    a := pg_temp.mk_acct('__t_pl_u4b__'); s := pg_temp.mk_stmt(a, ps, pe, 50, -120, 1300, -30);
+    IF (SELECT (o.lump_amount, o.other)::text FROM finance.fn_statement_lump_other(s) o) IS DISTINCT FROM '(1300.00,1400.00)' THEN
+        RAISE EXCEPTION 'FAIL [U4b Rest]: %', (SELECT o FROM finance.fn_statement_lump_other(s) o); END IF;
+    a := pg_temp.mk_acct('__t_pl_u4c__'); s := pg_temp.mk_stmt(a, ps, pe, 50, -120, NULL);
+    IF (SELECT (o.lump_tx_id, o.other)::text FROM finance.fn_statement_lump_other(s) o) IS DISTINCT FROM '(,70.00)' THEN
+        RAISE EXCEPTION 'FAIL [U4b ohne Rest-Buchung]: %', (SELECT o FROM finance.fn_statement_lump_other(s) o); END IF;
+
     -- U5: frueher blockierte Zeile steckt nur im Rest (rest_other) -> exact, auch nach dem Auszugsende (Zeile kommt an)
     a := pg_temp.mk_acct('__t_pl_u5__'); PERFORM pg_temp.mk_stmt(a, ps, pe, 0, 0, -100);
     r := finance.fn_statement_partner_lump(a, pe + 2, -100, '{}'::jsonb);

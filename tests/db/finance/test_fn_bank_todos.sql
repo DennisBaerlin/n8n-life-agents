@@ -88,6 +88,28 @@ BEGIN
      OR (SELECT first_sent_at FROM finance.bank_todos WHERE head_id = v_rp AND status = 'open') IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL [gesendet + neue Art = neue Zeile]'; END IF;
 
+  -- einrichten nie gesendet und nie abgehakt, Kette lief, dann geaendert -> eigener Punkt, den die Liste zeigt
+  v_rp := pg_temp.mk('r7', v_a, v_b);
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup');
+  PERFORM pg_temp.tx(v_rp);
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_change');
+  IF pg_temp.ev(v_rp) <> 'change' OR NOT finance.fn_bank_todo_visible(pg_temp.tid(v_rp))
+     OR (SELECT string_agg(event || ' ' || status, ', ' ORDER BY id) FROM finance.bank_todos WHERE head_id = v_rp) <> 'setup done, change open' THEN
+    RAISE EXCEPTION 'FAIL [setup gelaufen + change -> change, sichtbar]: %', pg_temp.ev(v_rp); END IF;
+
+  -- laeuft laut Angabe schon bei der Bank, aber noch ohne Buchung (Vorschlag aus dem Auszug uebernommen): eine Aenderung ist eine Aenderung, und die Liste zeigt sie
+  v_rp := pg_temp.mk('r8', v_a, v_b); UPDATE finance.recurring_payments SET executed_by = 'bank' WHERE id = v_rp;
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_change');
+  IF pg_temp.ev(v_rp) <> 'change' OR NOT finance.fn_bank_todo_visible(pg_temp.tid(v_rp)) THEN
+    RAISE EXCEPTION 'FAIL [bei der Bank ohne Buchung + change -> change, sichtbar]: %', pg_temp.ev(v_rp); END IF;
+  -- die Angabe kam erst nach dem Punkt „einrichten“: er ist erledigt
+  v_rp := pg_temp.mk('r9', v_a, v_b);
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup');
+  UPDATE finance.recurring_payments SET executed_by = 'bank' WHERE id = v_rp;
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_change');
+  IF (SELECT string_agg(event || ' ' || status, ', ' ORDER BY id) FROM finance.bank_todos WHERE head_id = v_rp) IS DISTINCT FROM 'setup done, change open' THEN
+    RAISE EXCEPTION 'FAIL [einrichten, dann Angabe bank + change]: %', pg_temp.ev(v_rp); END IF;
+
   -- leere Notiz legt nichts an; Partial-UNIQUE
   v_rp := (SELECT finance.fn_recurring_lineage_head(id) FROM finance.recurring_payments WHERE name = 'r1');
   DECLARE v_man int; BEGIN

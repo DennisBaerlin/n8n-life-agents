@@ -7,7 +7,8 @@ import type { Db, InlineButton, Log, TelegramOut } from '../../types.ts';
 import type { TgEntity, TgMessage } from '../types.ts';
 
 // choice = mit Zeile · plain = veralteter Knopf, ohne Zeile · replace = die Zeile ersetzt die Bildunterschrift, bei Text wie choice ·
-// rows = der Text bleibt, nur die Knöpfe wechseln (Liste mit Knöpfen je Nummer).
+// rows = der Text bleibt, nur die Knöpfe wechseln (Liste mit Knöpfen je Nummer). Bei choice und replace kommen mitgegebene Knöpfe zusammen mit
+// der Zeile an die Nachricht („Bei <Bank> erledigt“): In zwei Aufrufen stünde dazwischen die Antwort ohne Knopf da.
 export type MarkMode = 'choice' | 'plain' | 'replace' | 'rows';
 
 const TAGS = new Map(Object.entries({ bold: 'b', italic: 'i', underline: 'u', strikethrough: 's', code: 'code', spoiler: 'tg-spoiler', blockquote: 'blockquote', expandable_blockquote: 'blockquote expandable' }));
@@ -50,5 +51,5 @@ export async function markTapped(p: { message?: TgMessage; data: string; chatId:
   const html = photo && p.mode === 'replace' && line
     ? escapeHtml(line.slice(0, 1000))
     : markedHtml(photo ? 'photo' : 'text', body, line, fromEntities(body, photo ? m.caption_entities : m.entities));
-  if (html) await (photo ? d.tg.editCaption : d.tg.editText)(String(m.chat.id), m.message_id, html);
+  if (html) await (photo ? d.tg.editCaption : d.tg.editText)(String(m.chat.id), m.message_id, html, ...(p.rows?.length ? [p.rows] : []));
 }

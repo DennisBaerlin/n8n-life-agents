@@ -15,6 +15,10 @@ BEGIN
   -- ein Zeichen vorn im Namen ist das Zeichen des Kontos und steht nicht zweimal da
   IF finance.fn_card_account(c) IS DISTINCT FROM '{"symbol": "🐷", "name": "__ca Spar", "detail": "Lindenbank"}'::jsonb THEN RAISE EXCEPTION 'FAIL [Zeichen im Namen]: %', finance.fn_card_account(c); END IF;
   IF finance.fn_card_account(-1) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [unbekannt]'; END IF;
+  -- der 31. ist der Monatsletzte, wie ihn die Terminrechnung nimmt
+  IF (SELECT array_agg(finance.fn_card_month_day(d)->>'value' ORDER BY d) FROM unnest(ARRAY[-2, -1, 1, 30, 31]) d)
+     IS DISTINCT FROM ARRAY['core.fmt.on_second_last_day', 'core.fmt.on_last_day', 'finance.card.every_month_day', 'finance.card.every_month_day', 'core.fmt.on_last_day']
+     OR finance.fn_card_month_day(15)->'params'->>'day' IS DISTINCT FROM '15' OR finance.fn_card_month_day(NULL) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [Monatstag]'; END IF;
   RAISE NOTICE 'PASS fn_card_account';
 END $$;
 ROLLBACK;

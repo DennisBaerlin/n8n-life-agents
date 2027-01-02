@@ -47,12 +47,14 @@ BEGIN
   RAISE NOTICE 'PASS [Erst-Breach -> send + state=fired]';
 
   -- (1c) Punkt mit eigener Meldung: hier weder gesendet noch gemerkt, auch neben einem anderen Punkt; ein Merker von frueher bleibt,
-  --      solange die Lage besteht (sonst kaeme sie einmal doppelt)
-  PERFORM core.fn_should_notify('advisor:__test__', 'own:2');
-  PERFORM set_config('test.alerts', (alert_a::jsonb || '[{"metric_key":"own:1","kind":"own","own_message":true},{"metric_key":"own:2","kind":"own","own_message":true}]'::jsonb)::text, true);
+  --      solange die Lage besteht (sonst kaeme sie einmal doppelt), bei latch_keys je Element
+  PERFORM core.fn_should_notify('advisor:__test__', 'own:2'), core.fn_should_notify('advisor:__test__', 'own:3#a'), core.fn_should_notify('advisor:__test__', 'own:3#weg');
+  PERFORM set_config('test.alerts', (alert_a::jsonb || '[{"metric_key":"own:1","kind":"own","own_message":true},{"metric_key":"own:2","kind":"own","own_message":true},
+    {"metric_key":"own:3","kind":"own","own_message":true,"latch_keys":["a","b"]}]'::jsonb)::text, true);
   r := core.fn_advisor_review_evaluate('__test__');
   IF (r->>'send')::boolean OR EXISTS (SELECT 1 FROM core.notification_state WHERE source='advisor:__test__' AND key='own:1')
-     OR NOT core.fn_notify_told('advisor:__test__', 'own:2') THEN
+     OR NOT core.fn_notify_told('advisor:__test__', 'own:2')
+     OR (SELECT string_agg(key, ',') FROM core.notification_state WHERE source='advisor:__test__' AND key LIKE 'own:3%') IS DISTINCT FROM 'own:3#a' THEN
     RAISE EXCEPTION 'FAIL [1c]: eigene Meldung ueber den Waechter: %', r; END IF;
   RAISE NOTICE 'PASS [own_message -> nie ueber den Waechter]';
 

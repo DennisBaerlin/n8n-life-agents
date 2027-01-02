@@ -8,7 +8,8 @@
 --   der Callback-Registry, Picker-Toast in agent.fn_set_person_language).
 --   Typisierte Werte (core.fn_ui_money/_date/_num/_tpl) rendert die fn selbst in p_lang, damit eine DB-fn
 --   Kartenzeilen ({kind:'note', value:<key>, params}) fertig als Text bauen kann: money -> core.fn_fmt_money (sign:true
---   setzt '+' vor positive Betraege; digits:0 ignoriert, SQL zeigt immer zwei Stellen), date -> core.fn_fmt_date,
+--   setzt '+' vor positive Betraege; digits:0 ignoriert, SQL zeigt immer zwei Stellen;
+--   trim:true laesst leere Nachkommastellen weg, „volle 50 €“), date -> core.fn_fmt_date,
 --   number -> Zahl mit den Nachkommastellen des Werts, Tausender- und Dezimalzeichen wie fn_fmt_money, month -> core.fn_fmt_month
 --   (style long: Monatsname + Jahr), tpl -> verschachtelter Text; NULL-Wert -> '—' (wie der Karten-Renderer). Andere Arten
 --   -> der Rohwert. Strings unveraendert.
@@ -42,7 +43,7 @@ BEGIN
                 WHEN jsonb_typeof(v_v->'value') IS DISTINCT FROM 'string' AND jsonb_typeof(v_v->'value') IS DISTINCT FROM 'number' THEN '—'
                 WHEN v_v->>'kind' = 'money' THEN
                     CASE WHEN (v_v->>'sign')::boolean AND (v_v->>'value')::numeric > 0 THEN '+' ELSE '' END
-                    || core.fn_fmt_money((v_v->>'value')::numeric, v_v->>'currency', p_lang)
+                    || regexp_replace(core.fn_fmt_money((v_v->>'value')::numeric, v_v->>'currency', p_lang), CASE WHEN (v_v->>'trim')::boolean THEN '[.,]00(?!\d)' ELSE '^$' END, '')
                 WHEN v_v->>'kind' = 'date' THEN core.fn_fmt_date((v_v->>'value')::date, p_lang)
                 WHEN v_v->>'kind' = 'month' THEN core.fn_fmt_month(v_v->>'value', p_lang, v_v->>'style' = 'long')
                 WHEN v_v->>'kind' = 'number' THEN

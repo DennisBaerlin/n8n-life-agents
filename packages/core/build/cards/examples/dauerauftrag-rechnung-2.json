@@ -1,0 +1,15 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Regelmäßige Zahlungen",
+  "part": "Bild 2 von 2",
+  "accounts": [{"symbol": "🏦", "name": "Haushaltskonto", "detail": "Musterbank"}],
+  "total": {"value": "1.435,98 €", "note": "insgesamt im Monat"},
+  "body": [
+    {"row": {"symbol": "💸", "name": "Internet", "value": "39,10 €", "note": "469,20 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Beispiel-Streaming", "value": "14,99 €", "note": "179,88 € im Jahr"}},
+    {"row": {"symbol": "💸", "name": "Musik-Abo", "value": "10,99 €", "note": "131,88 € im Jahr"}},
+    {"row": {"symbol": "🛒", "name": "Alltag", "value": "100,00 €", "note": "1.200,00 € im Jahr"}},
+    {"section": {"label": "KOMMT SCHON AN"}},
+    {"row": {"symbol": "💶", "name": "Nebenjob", "value": "500,00 €", "note": "6.000,00 € im Jahr"}},
+    {"row": {"symbol": "💶", "name": "Ausgleich Tagesgeld", "value": "200,00 €", "note": "2.400,00 € im Jahr"}}
+  ],
+  "stamp": "Stand 12.01.2027" }, "theme": "light" }

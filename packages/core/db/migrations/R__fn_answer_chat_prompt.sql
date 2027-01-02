@@ -5,18 +5,21 @@
 --   Regeln (vor jedem Write, Toast in der Sprache des Tippenden):
 --     * nur Privatchat (not_private_chat); bei offener Bestaetigungs-Karte im Chat gilt deren Sperre (card_open);
 --     * Zeile fehlt -> unknown_prompt; Chat der Zeile <> Chat des Tippenden -> not_yours; Zeile weder open noch zurueckgetreten (queued,
---       in Pause oder schon gezeigt: ihre Nachricht steht noch im Chat) -> outdated;
+--       in Pause oder schon gezeigt: ihre Nachricht steht noch im Chat) -> outdated, bei einer beantworteten ohne edit: Ihre Nachricht traegt schon
+--       die Antwort und vielleicht einen neuen Knopf, ein schneller zweiter Tipp naehme beides wieder weg;
 --       Schluessel nicht unter den Optionen -> unknown_option (veraltet/unbekannt: edit {keep_text} nimmt die Knoepfe weg);
 --     * Hinweis (Art hint) -> core.fn_advisor_hint_refresh: der Tipp gilt den heutigen Werten; inzwischen geloest -> outdated mit
 --       then:'next' (die naechste wartende Frage ist dran). Geprueft wird der Schluessel gegen die Knoepfe vor dem Auffrischen;
 --     * reservierter Schluessel text (Foto einer Frage mit Bild, payload.photo): einmal -> {ok, then:'text', edit {mode:'replace',
 --       append core.prompt.show_text_done}}, Zeile bleibt offen, payload.text_shown_at; sonst outdated (Doppeltipp, kein Foto);
 --     * Schluessel note -> force_reply {text, placeholder} (Eingabefeld "Was soll anders sein?"), die Zeile bleibt offen;
---     * sonst answer_fn(jsonb {prompt (Zeile), key, chat_id, lang}) -> {ok, append?, then, continue?, toast?, keep_open?};
+--     * sonst answer_fn(jsonb {prompt (Zeile), key, chat_id, lang}) -> {ok, append?, mode?, buttons?, then, continue?, toast?, keep_open?};
+--       mode 'replace' = append ersetzt die Bildunterschrift (am Text steht er darunter), buttons [[{text, data}]] = neue Knoepfe an derselben
+--       Nachricht, im selben Aufruf (etwa „Bei <Bank> erledigt“, docs/reference/ui.md Karten-Regel 13); ohne buttons verschwinden sie;
 --       ok:false -> deren reason/toast und ggf. then/continue (die answer_fn setzt ihre Zeile dann selbst auf superseded, z. B.
 --       Speichern beim Tipp abgelehnt); ok:true -> answered (answer_key, decided_at), es sei denn keep_open. Wirft die
 --       answer_fn, gilt das als save_failed (nichts geschrieben, Zeile bleibt offen).
---   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?, mode? ('replace': append ersetzt die Bildunterschrift)}, force_reply?, then:'none'|'next'|'continue'|'text', continue?:{agent,
+--   Rueckgabe {ok, toast?, edit?:{keep_text:true, append?, mode? ('replace'), buttons?}, force_reply?, then:'none'|'next'|'continue'|'text', continue?:{agent,
 --   text, as:'message'|'task'}, owner_notice? (Text der answer_fn an den Owner, Registry-Feld wie bei rsug), reply? ({text, buttons} oder ein Array davon: neue Nachrichten an den Tippenden)} | {ok:false, reason, toast[, edit][, then, continue]}; reasons not_private_chat, card_open,
 --   unknown_prompt, not_yours, outdated, unknown_option, answer_fn_missing, save_failed, error. Nie RAISE (Dispatcher-Vertrag).
 --   run {service, args} (aus der answer_fn) = diesen Dienst im Hintergrund starten, seine Antwort kommt als neue Nachricht (provisioning/kern/src/tapped.ts).
@@ -75,8 +78,8 @@ BEGIN
             'toast', core.fn_ui_text('core.toast.prompt_not_yours', v_lang));
     END IF;
     IF v_row.status <> 'open' AND NOT (v_row.status = 'queued' AND (v_row.payload ? 'parked_at' OR v_row.message_id IS NOT NULL)) THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'edit', jsonb_build_object('keep_text', true),
-            'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
+        RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang))
+            || CASE WHEN v_row.status = 'answered' THEN '{}'::jsonb ELSE '{"edit": {"keep_text": true}}'::jsonb END;
     END IF;
     IF NOT core.fn_advisor_hint_refresh(v_row.id, 'tap') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'outdated', 'then', 'next', 'edit', jsonb_build_object('keep_text', true),
@@ -158,7 +161,8 @@ BEGIN
         END IF;
     END IF;
     RETURN jsonb_strip_nulls(jsonb_build_object('ok', true, 'toast', v_res->>'toast',
-        'edit', jsonb_strip_nulls(jsonb_build_object('keep_text', true, 'append', v_res->>'append')),
+        'edit', jsonb_strip_nulls(jsonb_build_object('keep_text', true, 'append', v_res->>'append',
+            'mode', CASE WHEN v_res->>'mode' = 'replace' THEN 'replace' END, 'buttons', CASE WHEN jsonb_typeof(v_res->'buttons') = 'array' THEN v_res->'buttons' END)),
         'then', COALESCE(v_res->>'then', 'next'), 'continue', v_res->'continue', 'rollout', v_res->'rollout', 'run', v_res->'run', 'owner_notice', v_res->>'owner_notice',
         'reply', CASE WHEN jsonb_typeof(v_res->'reply') IN ('object', 'array') THEN v_res->'reply' END));
 EXCEPTION WHEN OTHERS THEN

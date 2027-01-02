@@ -1,0 +1,10 @@
+{ "template": "notice", "lang": "de", "data": {
+  "title": "Dauerauftrag noch offen",
+  "accounts": [{"symbol": "💶", "name": "von Girokonto", "detail": "Lindenbank"}, {"symbol": "🏦", "name": "auf Haushaltskonto", "detail": "Musterbank"}],
+  "body": [
+    {"change": {"before": {"label": "Vorher", "value": "1.400,00 €"}, "after": {"label": "Nachher", "value": "1.550,00 €"}}},
+    {"fact": {"name": "Gilt ab", "value": "1. Februar"}},
+    {"fact": {"name": "Wann", "value": "am 1. jedes Monats"}}
+  ],
+  "hint": "Ändere den Dauerauftrag bei Lindenbank selbst auf 1.550,00 €.",
+  "stamp": "Stand 25.01.2027" }, "theme": "light" }

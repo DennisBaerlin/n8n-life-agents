@@ -130,12 +130,12 @@ BEGIN
 
   -- (6c) der Merker verfaellt, wenn ihn 5 Tage kein Lauf verlaengert (Erinnerung abgeschaltet); jeder Lauf verlaengert ihn
   PERFORM pg_temp.fresh();
-  PERFORM finance.fn_account_short_told(v_b);
-  PERFORM finance.fn_account_short_told(v_a);
+  PERFORM finance.fn_account_short_told(v_b, true);
+  PERFORM finance.fn_account_short_told(v_a, true);
   UPDATE core.notification_state SET expires_at = now() + interval '1 hour' WHERE source = 'finance:account_short';
   r := finance.fn_account_short_due();
   IF jsonb_array_length(r->'items') <> 0
-     OR (SELECT count(*) FROM core.notification_state WHERE source = 'finance:account_short' AND expires_at = now() + interval '5 days') <> 4 THEN
+     OR (SELECT count(*) FROM core.notification_state WHERE source = 'finance:account_short' AND expires_at = now() + interval '5 days') <> 6 THEN
     RAISE EXCEPTION 'FAIL [6c verlaengern]: %', r; END IF;
   UPDATE core.notification_state SET expires_at = now() - interval '1 hour' WHERE source = 'finance:account_short';
   r := finance.fn_account_short_due();
@@ -300,5 +300,55 @@ BEGIN
     IF jsonb_array_length(r->'items') <> (CASE v_who WHEN '7611' THEN 0 ELSE 1 END) THEN RAISE EXCEPTION 'FAIL [12 Auszug von %]: %', v_who, r; END IF;
   END LOOP;
   RAISE NOTICE 'PASS [12 Kontoauszug]';
+END $$;
+
+-- (13) erst nur unter dem Puffer, spaeter im Minus: genau eine zweite Warnung. Pendeln innerhalb einer Stufe und um die Null bleibt still.
+DO $$
+DECLARE t date := core.fn_today(); v_e int; r jsonb; c record; v_first bigint;
+BEGIN
+  FOR c IN SELECT * FROM (VALUES (false), (true)) v(by_statement) LOOP
+    UPDATE finance.accounts SET status = 'closed';
+    PERFORM pg_temp.fresh();
+    v_e := (finance.fn_create_account(jsonb_build_object('name', '__as_e_' || c.by_statement, 'account_type', 'cash', 'currency', 'EUR', 'opening_balance', 530))->>'account_id')::int;
+    UPDATE finance.accounts SET everyday_monthly = 0, min_balance = 250, last_reconciled_at = t - 1 WHERE id = v_e;
+    INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in)
+    VALUES (v_e, t - 30, t - 1, 530, 530, 'EUR', 1, 1, 0, 0);
+    PERFORM finance.fn_add_recurring_payment(v_e, -500, '__as_e_miete_' || c.by_statement, 12::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 5, t + 5, NULL, NULL, NULL);
+    -- Tief 30: gemeldet als eigene Warnung oder als Antwort auf den Auszug
+    IF c.by_statement THEN
+      PERFORM finance.fn_account_short_told(v_e, false);
+    ELSE
+      r := finance.fn_account_short_due();
+      v_first := (r->'items'->0->>'prompt_id')::bigint;
+      IF jsonb_array_length(r->'items') <> 1 OR (SELECT card->'picture'->'data'->'headline' FROM agent.chat_prompts WHERE id = v_first) IS DISTINCT FROM core.fn_ui_money(30, 'EUR') THEN RAISE EXCEPTION 'FAIL [13 Aufbau, Tief 30]: %', r; END IF;
+      UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE chat_id = '7611';
+    END IF;
+    PERFORM pg_temp.balance(v_e, 510);
+    IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [13 Tief 10, dieselbe Stufe]'; END IF;
+    -- „spaeter“ zur milden Warnung haelt die vor dem Minus nicht auf
+    PERFORM core.fn_should_notify('advisor_hint', 'finance:account_coverage:' || v_e);
+    IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [13 spaeter, dieselbe Stufe]'; END IF;
+    -- 510 - 500 - 604 = -594; die Frage zum Dauerauftrag wartet an dem Tag
+    PERFORM finance.fn_add_recurring_payment(v_e, -604, '__as_e_rate_' || c.by_statement, 12::smallint, 'month'::finance.schedule_unit, NULL::smallint, t + 8, t + 8, NULL, NULL, NULL);
+    IF NOT finance.fn_account_short_pending() @> jsonb_build_array(jsonb_build_object('acc', v_e)) THEN RAISE EXCEPTION 'FAIL [13 Minus steht nicht an]: %', finance.fn_account_short_pending(); END IF;
+    r := finance.fn_account_short_due();
+    IF jsonb_array_length(r->'items') <> 1
+       OR (SELECT card->'picture'->'data'->'headline' FROM agent.chat_prompts WHERE id = (r->'items'->0->>'prompt_id')::bigint) IS DISTINCT FROM core.fn_ui_money(-594, 'EUR') THEN
+      RAISE EXCEPTION 'FAIL [13 Minus nach milder Warnung, Auszug %]: %', c.by_statement, r; END IF;
+    UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE chat_id = '7611';
+    -- tiefer, knapp ueber null, wieder ins Minus
+    FOREACH v_first IN ARRAY ARRAY[300, 1120, 900] LOOP
+      PERFORM pg_temp.balance(v_e, v_first);
+      IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [13 dritte Warnung bei %]', v_first; END IF;
+    END LOOP;
+    -- Entwarnung loest beide Stufen, danach genuegt eine Warnung
+    PERFORM pg_temp.balance(v_e, 9000); PERFORM finance.fn_account_short_due();
+    IF EXISTS (SELECT 1 FROM core.notification_state WHERE source = 'finance:account_short' AND key LIKE '%:' || v_e AND state = 'fired') THEN RAISE EXCEPTION 'FAIL [13 Entwarnung]'; END IF;
+    PERFORM pg_temp.balance(v_e, 300);
+    IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 1 THEN RAISE EXCEPTION 'FAIL [13 gleich im Minus]'; END IF;
+    UPDATE agent.chat_prompts SET status = 'answered', answer_key = 'x', decided_at = now() WHERE chat_id = '7611';
+    IF jsonb_array_length(finance.fn_account_short_due()->'items') <> 0 THEN RAISE EXCEPTION 'FAIL [13 gleich im Minus, doppelt]'; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [13 unter Puffer, dann Minus]';
 END $$;
 ROLLBACK;

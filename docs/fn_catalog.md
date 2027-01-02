@@ -3224,6 +3224,7 @@
 ## finance.fn_recurring_next_due
 - `finance.fn_recurring_link_dates(p_rp_id int, p_from date) -> SETOF date`
 - `finance.fn_recurring_next_due(p_rp_id int, p_on date) -> date`
+- `finance.fn_recurring_next_open(p_rp_id int, p_from date) -> date`
 - jsonb-Keys: --
 - fn_recurring_link_dates (READ HELPER, STABLE) -- die naechsten Termine eines einzelnen Glieds ab einem Tag Rasterpunkte (fn_schedule_occurrences) mit max(p_from, valid_from) <= d < valid_to im Suchfenster (zwei Perioden + ein Monat ab diesem Tag); ob sie gebucht sind oder das Glied laeuft, entscheidet der Aufrufer. Ein weiter entfernter Anker zaehlt nur, wenn der Aufrufer ihn in p_from einrechnet. Eingabe: p_rp_id (genau diese Zeile), p_from. Rueckgabe: SETOF date. Gerufen von fn_recurring_next_due, fn_recurring_first_due, fn_recurring_next_open. Tests: tests/db/finance/test_fn_resume_recurring_chain.sql (R13)
 
@@ -3606,7 +3607,6 @@
 - `finance.fn_resume_plan_from(p_rp_id int, p_from date) -> jsonb`
 - `finance.fn_restart_recurring_chain(p_rp_id int, p_from date, p_amount numeric DEFAULT NULL, p_dom smallint DEFAULT NULL) -> jsonb`
 - `finance.fn_resume_recurring_terms(p_rp_id int, p_from date, p_amount numeric, p_dom smallint, p_to date) -> jsonb`
-- `finance.fn_recurring_next_open(p_rp_id int, p_from date) -> date`
 - `finance.fn_recurring_resume_note(p_skipped jsonb, p_dropped jsonb DEFAULT '[]'::jsonb, p_amount numeric DEFAULT NULL, p_currency text DEFAULT NULL) -> jsonb`
 - jsonb-Keys: active_from, code, ok, planned_from, recurring_payment_id, resumed
 - Setzt eine pausierte Zahlung ab p_from (heute) fort. Termine aus der Pause werden nicht nachgefordert: Offene Termine vom Pausenbeginn (recurring_payments.paused_since, der Tag des Pausierens zaehlt mit) bis zum Tag vor p_from kommen in recurring_payment_skips (paused = true). Ein schon vor der Pause offener Termin bleibt offen. Angefasst werden nur pausierte Glieder: alle nicht beendeten, beendete nur aus der jetzigen Pause (gleiches paused_since wie das am Tag p_from gueltige pausierte Glied; ist die Zahlung an p_from beendet, wie der Kopf). So bleibt das Glied einer frueheren Pause pausiert, waehrend eine Pause ueber eine geplante Aenderung hinweg beide Glieder erfasst. Ohne Pausenbeginn (vor dem Feld pausiert) gelten alle offenen Termine nach dem letzten erledigten als Pause. Eingabe: p_rp_id (beliebiges Glied), p_from. Rueckgabe: {resumed (Zahl der fortgesetzten Glieder), skipped [ISO-Daten]}; resumed 0 = es war nichts pausiert, nichts geschrieben. Gerufen von fn_set_recurring_payment, fn_resume_plan_chain und fn_resume_owned_chain. Tests: tests/db/finance/test_fn_resume_recurring_chain.sql

@@ -33,23 +33,26 @@
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_balance_order_proof(p_head_id int, p_day date, p_due date)
 RETURNS int
-LANGUAGE sql STABLE
-SET search_path = pg_catalog, pg_temp
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp SET plan_cache_mode = force_generic_plan
 AS $$
-    WITH o AS (
-        SELECT r.id, d.d, r.schedule_interval, r.schedule_unit, k.due_date IS NOT NULL AS skipped
-          FROM finance.fn_recurring_lineage(p_head_id) x(id)
-          JOIN finance.recurring_payments r ON r.id = x.id
-         CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month, r.schedule_days_of_month,
-                                                            r.valid_from, LEAST(p_due, r.valid_to - 1)) d(d)
-          LEFT JOIN finance.recurring_payment_skips k ON k.recurring_payment_id = r.id AND k.due_date = d.d
-         WHERE r.status = 'active' AND k.paused IS NOT TRUE
-    ), p AS (
-        SELECT o.id, o.d FROM o WHERE o.d <= p_day AND NOT o.skipped ORDER BY o.d DESC LIMIT 1
-    )
-    SELECT p.id FROM p
-     WHERE NOT EXISTS (SELECT 1 FROM (SELECT o.*, lag(o.d) OVER (ORDER BY o.d) AS before FROM o WHERE o.d >= p.d) g
-                        WHERE NOT finance.fn_recurring_starts_within_cycle(g.d, g.schedule_interval, g.schedule_unit, g.before));
+BEGIN
+    RETURN (
+        WITH o AS (
+            SELECT r.id, d.d, r.schedule_interval, r.schedule_unit, k.due_date IS NOT NULL AS skipped
+              FROM finance.fn_recurring_lineage(p_head_id) x(id)
+              JOIN finance.recurring_payments r ON r.id = x.id
+             CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month, r.schedule_days_of_month,
+                                                                r.valid_from, LEAST(p_due, r.valid_to - 1)) d(d)
+              LEFT JOIN finance.recurring_payment_skips k ON k.recurring_payment_id = r.id AND k.due_date = d.d
+             WHERE r.status = 'active' AND k.paused IS NOT TRUE
+        ), p AS (
+            SELECT o.id, o.d FROM o WHERE o.d <= p_day AND NOT o.skipped ORDER BY o.d DESC LIMIT 1
+        )
+        SELECT p.id FROM p
+         WHERE NOT EXISTS (SELECT 1 FROM (SELECT o.*, lag(o.d) OVER (ORDER BY o.d) AS before FROM o WHERE o.d >= p.d) g
+                            WHERE NOT finance.fn_recurring_starts_within_cycle(g.d, g.schedule_interval, g.schedule_unit, g.before)));
+END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_balance_order_proof(int, date, date) FROM public;
 
@@ -102,7 +105,11 @@ BEGIN
          WHERE r.status = 'active' AND (r.valid_to IS NULL OR r.valid_to > r.valid_from)
     ), nxt AS (
         SELECT DISTINCT ON (l.head) l.* FROM l
-         WHERE l.due IS NOT NULL AND finance.fn_recurring_next_open(l.head, p_on) IS NOT NULL
+         WHERE l.due IS NOT NULL
+           -- meist ist schon dieser Termin offen, dann hat die Kette einen: das erspart fast jeden Aufruf
+           AND ((NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id = l.id AND t.recurring_due_date = l.due)
+                 AND NOT EXISTS (SELECT 1 FROM finance.recurring_payment_skips k WHERE k.recurring_payment_id = l.id AND k.due_date = l.due))
+                OR finance.fn_recurring_next_open(l.head, p_on) IS NOT NULL)
          ORDER BY l.head, l.due, l.valid_from DESC
     ), cur AS MATERIALIZED (
         SELECT n.*, finance.fn_recurring_owner(n.head) AS owner, e.last_due,
@@ -117,11 +124,13 @@ BEGIN
     ), money AS MATERIALIZED (
         SELECT c.head, c.name, c.owner, c.account_id, c.target_account_id, c.schedule_interval, c.schedule_unit, m.id, m.monthly, m.yearly
           FROM cur c
+         -- OFFSET 0: sonst setzt PostgreSQL den Aufruf unten zweimal ein, einmal davon je Zeile von l
+         CROSS JOIN LATERAL (SELECT CASE WHEN p_proven IS NOT NULL THEN finance.fn_balance_order_proof(c.head, p_proven, c.due) END AS id OFFSET 0) pr
          CROSS JOIN LATERAL (SELECT x.id, abs(x.monthly_equivalent) * x.rate AS monthly, abs(x.yearly) * x.rate AS yearly
-                               FROM l x WHERE x.id = c.id OR (p_proven IS NOT NULL AND x.id = finance.fn_balance_order_proof(c.head, p_proven, c.due))
+                               FROM l x WHERE x.id = c.id OR x.id = pr.id
                               ORDER BY abs(x.monthly_equivalent), x.id = c.id DESC LIMIT 1) m
          WHERE (c.target_account_id = p_account_id OR c.amount > 0)
-           AND (p_proven IS NULL OR finance.fn_balance_order_proof(c.head, p_proven, c.due) IS NOT NULL)
+           AND (p_proven IS NULL OR pr.id IS NOT NULL)
     ), goal_heads AS MATERIALIZED (
         SELECT DISTINCT l.head, g.id AS goal_id, g.recurring_payment_id AS rate_head
           FROM l
@@ -137,7 +146,7 @@ BEGIN
         SELECT x.goal_id, d.d, x.o,
                CASE WHEN x.o = 2 THEN r.amount
                     WHEN p_proven IS NULL THEN abs(r.amount) * r.rate
-                    ELSE COALESCE((SELECT LEAST(abs(r.amount), abs(q.amount)) * r.rate FROM l q WHERE q.id = finance.fn_balance_order_proof(x.head, p_proven, d.d)), 0) END
+                    ELSE COALESCE((SELECT LEAST(abs(r.amount), abs(q.amount)) * r.rate FROM l q WHERE q.id = (SELECT finance.fn_balance_order_proof(x.head, p_proven, d.d))), 0) END
           FROM (SELECT gh.head, gh.goal_id, 2 AS o FROM goal_heads gh UNION ALL SELECT DISTINCT gh.rate_head, gh.goal_id, 1 FROM goal_heads gh) x
           JOIN l r ON r.head = x.head AND (x.o = 2 OR r.target_account_id = p_account_id)
          CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month, r.schedule_days_of_month,

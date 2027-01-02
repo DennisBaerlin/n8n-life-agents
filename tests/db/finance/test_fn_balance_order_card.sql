@@ -63,7 +63,7 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.ask_account', 'de', 'Von welchem Konto soll das Geld kommen?', 'finance'),
   ('finance.balance_order.calc_all', 'de', 'Dazu kommen {buffer} Puffer, aufgerundet auf volle {step} sind das {amount}.', 'finance'),
   ('finance.balance_order.calc_rest', 'de', 'Davon kommen {have} schon an, für den Rest und {buffer} Puffer reichen aufgerundet {amount}.', 'finance'),
-  ('finance.balance_order.calc_covered', 'de', 'Es kommen schon {have} an, also bleiben nur {left} Puffer: Was bis {buffer} fehlt, deckt aufgerundet ein Dauerauftrag über {amount}.', 'finance'),
+  ('finance.balance_order.calc_covered', 'de', 'Es kommen schon {have} an, davon bleiben aber nur {left} statt {buffer} Puffer: Aufgerundet reicht ein Dauerauftrag über {amount}.', 'finance'),
   ('finance.balance_order.calc_ask_change', 'de', 'Änderst du den Dauerauftrag selbst {where}?', 'finance'),
   ('finance.balance_order.calc_ask_setup', 'de', 'Richtest du den Dauerauftrag selbst {where} ein?', 'finance'),
   ('finance.balance_order.total', 'de', 'insgesamt im Monat', 'finance'),
@@ -319,7 +319,7 @@ BEGIN
     PERFORM pg_temp.eq(r->'picture'->>'caption', 'Zum Ausgleich fehlt ein Dauerauftrag: Auf dem Konto Reisekasse bleiben jeden Monat nur 14,02 € Puffer, geplant sind 50,00 €. Richtest du ihn selbst bei der Bank ein?', '5 Satz');
     PERFORM pg_temp.eq(split_part(pg_temp.lines(r), E'\n', 2), 'row: Von: Girokonto', '5 Text ohne Bank');
     PERFORM pg_temp.eq(pg_temp.render(jsonb_build_object('item', i, 'view', 'calc'))->'picture'->>'caption',
-      'Es kommen schon 1.480,00 € an, also bleiben nur 14,02 € Puffer: Was bis 50,00 € fehlt, deckt aufgerundet ein Dauerauftrag über 50,00 €. Richtest du den Dauerauftrag selbst bei der Bank ein?', '5 Rechnung, schon gedeckt');
+      'Es kommen schon 1.480,00 € an, davon bleiben aber nur 14,02 € statt 50,00 € Puffer: Aufgerundet reicht ein Dauerauftrag über 50,00 €. Richtest du den Dauerauftrag selbst bei der Bank ein?', '5 Rechnung, schon gedeckt');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   BEGIN

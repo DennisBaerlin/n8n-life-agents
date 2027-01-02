@@ -1995,7 +1995,7 @@
   "finance.balance_order.ask_account": "Von welchem Konto soll das Geld kommen?",
   "finance.balance_order.calc_all": "Dazu kommen {buffer} Puffer, aufgerundet auf volle {step} sind das {amount}.",
   "finance.balance_order.calc_rest": "Davon kommen {have} schon an, für den Rest und {buffer} Puffer reichen aufgerundet {amount}.",
-  "finance.balance_order.calc_covered": "Es kommen schon {have} an, also bleiben nur {left} Puffer: Was bis {buffer} fehlt, deckt aufgerundet ein Dauerauftrag über {amount}.",
+  "finance.balance_order.calc_covered": "Es kommen schon {have} an, davon bleiben aber nur {left} statt {buffer} Puffer: Aufgerundet reicht ein Dauerauftrag über {amount}.",
   "finance.balance_order.calc_ask_change": "Änderst du den Dauerauftrag selbst {where}?",
   "finance.balance_order.calc_ask_setup": "Richtest du den Dauerauftrag selbst {where} ein?",
   "finance.balance_order.total": "insgesamt im Monat",

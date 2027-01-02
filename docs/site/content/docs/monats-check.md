@@ -112,7 +112,7 @@ Viele Haushalte zahlen Miete, Strom und Versicherungen von einem eigenen Konto u
 
 **So gerechnet** zeigt dir jede Zahlung, die in dem Betrag steckt. Was nur einmal im Jahr kommt, zählt mit einem Zwölftel.
 
-**Nach „Ja, mache ich“** rechnet der Bot ab dem genannten Tag mit dem neuen Betrag. Bei deiner Bank ändert er nichts, das machst du selbst und tippst danach auf **Bei … erledigt**. Vergisst du das Tippen, fragt er höchstens zweimal nach. Zeigt ein Kontoauszug den neuen Betrag schon, fragt er nicht mehr. Nach „Nein“ fragt er zu diesem Betrag nicht noch einmal, bei einem fehlenden Dauerauftrag zu diesem Konto gar nicht mehr. Antwortest du nicht, fragt er nach einer Woche noch ein einziges Mal.
+**Nach „Ja, mache ich“** rechnet der Bot ab dem genannten Tag mit dem neuen Betrag. Bei deiner Bank ändert er nichts, das machst du selbst und tippst danach auf **Bei … erledigt**. Vergisst du das Tippen, fragt er höchstens zweimal nach. Nach „Nein“ fragt er zu diesem Betrag nicht noch einmal, bei einem fehlenden Dauerauftrag zu diesem Konto gar nicht mehr. Antwortest du nicht, fragt er nach einer Woche noch ein einziges Mal.
 
 Gefragt wird der Owner. Kommt das Geld vom Konto des Partners auf sein eigenes oder ein Haushaltskonto, fragt der Bot den Partner, wenn er selbst mit dem Bot schreibt. Kinder fragt der Bot nie. Zum selben Konto schickt er die Frage nie am selben Tag wie „Konto wird knapp“. Abschalten kannst du sie mit `/reminders`.
 

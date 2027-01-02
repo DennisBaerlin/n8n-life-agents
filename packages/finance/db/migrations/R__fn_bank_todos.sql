@@ -5,7 +5,6 @@
 --     setup+change und setup+stop bleiben setup; change+stop -> stop; stop+setup/change -> change, lief die eigene Kette nie -> setup;
 --     change ohne offenen Punkt und nie gelaufen -> setup. Gelaufen heisst gebucht oder laut Angabe bei der Bank (executed_by bank). Lief die Kette bei offenem setup schon, ist sie eingerichtet, auch ohne Tipp:
 --     setup ist erledigt, das neue Ereignis wird ein eigener Punkt (als setup bliebe es unsichtbar, fn_bank_todo_visible).
---     Ebenso ein offenes change, das ein Kontoauszug schon zeigte (fn_bank_change_seen_at), geschlossen mit dessen Zeit: kein Nachfolger.
 --   Ein schon gesendeter Punkt wird ersetzt statt geaendert (erledigt + neue Zeile in derselben Transaktion): Merker und Knopf haengen an
 --   der id, und der alte Knopf darf keinen Betrag oder Tag abhaken, den seine Nachricht nicht nannte. Nur ein stop, der die Art
 --   nicht aendert, behaelt die Zeile: Bei der Bank ist dann nichts Neues zu tun.
@@ -22,7 +21,6 @@ DECLARE
     v_hid  int := NULLIF(current_setting('finance.handoff_task_id', true), '')::int;
     v_head int;
     v_ran  boolean;
-    v_seen timestamptz;
     v_row  finance.bank_todos%ROWTYPE;
     v_res  text;
     v_id   int;
@@ -34,9 +32,8 @@ BEGIN
     v_ran := EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head)))
              OR finance.fn_transfer_executed_by(v_head) = 'bank';
     SELECT * INTO v_row FROM finance.bank_todos WHERE head_id = v_head AND status = 'open' FOR UPDATE;
-    v_seen := finance.fn_bank_change_seen_at(v_row.id);
-    IF v_row.event = 'setup' AND v_ran OR v_seen IS NOT NULL THEN
-        UPDATE finance.bank_todos SET status = 'done', closed_at = COALESCE(v_seen, now()) WHERE id = v_row.id;
+    IF v_row.event = 'setup' AND v_ran THEN
+        UPDATE finance.bank_todos SET status = 'done', closed_at = now() WHERE id = v_row.id;
         v_row := NULL;
     END IF;
     IF v_row.id IS NULL THEN
@@ -80,28 +77,6 @@ RETURNS timestamptz LANGUAGE sql STABLE AS $$
 $$;
 
 -- ============================================================
--- fn_bank_change_seen_at (READ) -- seit wann ein Kontoauszug zeigt, dass der neue Betrag dieses change-Punkts bei der Bank gilt
---   Beleg ist eine Ausfuehrung der Kette mit Faelligkeit ab „Gilt ab“ und genau dem neuen Betrag, die aus einem Auszug gebucht oder dort
---   abgehakt wurde; eine Buchung im Chat belegt nichts, sie uebernimmt den geplanten Betrag. Nur bei geaendertem Betrag: Ein neuer Tag oder
---   ein neues Ziel laesst sich am Betrag nicht erkennen. Massgeblich ist das Glied, das beim Ereignis (event_at) galt, nicht ein spaeteres.
---   Eingabe: p_id (bank_todos.id). Rueckgabe: bank_statements.created_at des ersten Belegs | NULL (auch setup, stop, kein Punkt).
---   Tests: tests/db/finance/test_fn_bank_change_seen.sql
--- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_bank_change_seen_at(p_id int)
-RETURNS timestamptz LANGUAGE sql STABLE AS $$
-    SELECT min(s.created_at)
-      FROM finance.bank_todos t
-      CROSS JOIN LATERAL (SELECT r.* FROM finance.recurring_payments r
-                           WHERE r.id IN (SELECT finance.fn_recurring_lineage(t.head_id)) AND r.created_at <= t.event_at
-                           ORDER BY r.valid_from DESC, r.id DESC LIMIT 1) g
-      JOIN finance.recurring_payments o ON o.id = g.predecessor_id AND o.amount <> g.amount
-      JOIN finance.transactions x ON x.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(t.head_id))
-                                 AND x.recurring_due_date >= g.valid_from AND abs(x.amount) = abs(g.amount)
-      JOIN finance.bank_statements s ON s.id = x.bank_statement_id OR x.id = ANY (s.checked_tx_ids)
-     WHERE t.id = p_id AND t.event = 'change';
-$$;
-
--- ============================================================
 -- fn_bank_note_on_list (READ HELPER) -- Karten-Notiz eines Bank-Punkts im Eintragen einer Vormerkung
 --   Mit Vormerkung (p_hid), sichtbarem Punkt (fn_bank_todo_visible) und eingeschalteter Liste (Schalter remind_bank_todo wie
 --   in fn_bank_todo_claim, plan_rollout wie in core.fn_plan_rollout_claim) die Kurz-Zeile finance.bank_note.on_list, sonst
@@ -122,8 +97,7 @@ END $$;
 -- fn_bank_todo_visible (READ) -- darf dieser offene Bank-Punkt angezeigt und gemahnt werden?
 --   Alles wird beim Lesen aus der Kette abgeleitet: eine gebuchte Zahlung laesst setup verschwinden, ein Void holt ihn
 --   zurueck. Alle: status open und fn_bank_setup_kind nicht NULL. setup: Kette aktiv, eigene Kette ohne Buchung, noch ein
---   Termin offen. change: Kette aktiv, und kein Kontoauszug zeigt
---   den neuen Betrag (fn_bank_change_seen_at). stop: nicht von fn_bank_end_due abgedeckt (Kette mit Ende und aktiv meldet dort)
+--   Termin offen. change: Kette aktiv. stop: nicht von fn_bank_end_due abgedeckt (Kette mit Ende und aktiv meldet dort)
 --   und event_at hoechstens 60 Tage alt. Eingabe: p_id. Rueckgabe boolean. plpgsql: spaetere R__.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_bank_todo_visible(p_id int)
@@ -143,7 +117,7 @@ BEGIN
            AND NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(t.head_id)))
            AND (v_last IS NULL OR v_last >= core.fn_today());
     ELSIF t.event = 'change' THEN
-        RETURN h.status = 'active' AND finance.fn_bank_change_seen_at(t.id) IS NULL;
+        RETURN h.status = 'active';
     END IF;
     RETURN NOT (h.status = 'active' AND h.valid_to IS NOT NULL) AND t.event_at >= now() - interval '60 days';
 END $$;

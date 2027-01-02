@@ -6,5 +6,5 @@
     {"fact": {"name": "Gilt ab", "value": "1. Februar"}},
     {"fact": {"name": "Wann", "value": "am 1. jedes Monats"}}
   ],
-  "hint": "Richte den Dauerauftrag bei der Bank selbst ein.",
+  "hint": "Richte den Dauerauftrag bei der Bank von „Girokonto“ selbst ein.",
   "stamp": "Stand 12.01.2027" }, "theme": "light" }

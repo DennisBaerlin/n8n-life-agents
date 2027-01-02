@@ -43,7 +43,7 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.card.when', 'de', 'Wann', 'finance'),
   ('finance.card.every_month_day', 'de', 'am {day}. jedes Monats', 'finance'),
   ('finance.balance_order.where_bank', 'de', 'bei {bank}', 'finance'),
-  ('finance.balance_order.where_unknown', 'de', 'bei der Bank', 'finance'),
+  ('finance.balance_order.where_unknown', 'de', 'bei der Bank von „{account}“', 'finance'),
   ('finance.balance_order.out_konto', 'de', 'Vom {account}', 'finance'),
   ('finance.balance_order.out_account', 'de', 'Vom Konto {account}', 'finance'),
   ('finance.balance_order.on_konto', 'de', 'Auf dem {account}', 'finance'),
@@ -56,8 +56,8 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.ask', 'de', '{reason} {ask}', 'finance'),
   ('finance.balance_order.reason_short', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: {out} gehen jeden Monat {outflow} ab, das sind {gap} mehr, als ankommen.', 'finance'),
   ('finance.balance_order.reason_tight', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: {on} bleiben jeden Monat nur {left} Puffer, geplant sind {buffer}.', 'finance'),
-  ('finance.balance_order.reason_short_soon', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: Mit {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
-  ('finance.balance_order.reason_tight_soon', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: Mit {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
+  ('finance.balance_order.reason_short_soon', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: Erhöht auf {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
+  ('finance.balance_order.reason_tight_soon', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: Erhöht auf {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
   ('finance.balance_order.reason_missing_soon', 'de', 'Zum Ausgleich fehlt ein Dauerauftrag: {amount} reichen auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
   ('finance.balance_order.title_calc_from', 'de', 'Zahlungen ab {day}', 'finance'),
   ('finance.balance_order.reason_high', 'de', 'Der Dauerauftrag zum Ausgleich ist zu hoch: {out} gehen jeden Monat {outflow} ab, es kommen {inflow} an.', 'finance'),
@@ -293,11 +293,11 @@ BEGIN
       PERFORM pg_temp.back();
     EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   END LOOP;
-  -- ohne Bank heisst es „bei der Bank“, auch am Knopf
+  -- ohne Bank nennt der Satz das Konto, der Knopf nur „Bei der Bank“
   BEGIN
     h := pg_temp.haus(); g := pg_temp.giro(2800, 'Girokonto', NULL); o := pg_temp.ord(g, h, 1400); PERFORM pg_temp.morning();
     r := pg_temp.tap('yes');
-    PERFORM pg_temp.eq(split_part(r->'edit'->>'append', '. Tippe ', 2) || ' ' || (r->'edit'->'buttons'->0->0->>'text'), 'hier, sobald der Dauerauftrag bei der Bank geändert ist. Bei der Bank erledigt', '3 ohne Bank');
+    PERFORM pg_temp.eq(split_part(r->'edit'->>'append', '. Tippe ', 2) || ' ' || (r->'edit'->'buttons'->0->0->>'text'), 'hier, sobald der Dauerauftrag bei der Bank von „Girokonto“ geändert ist. Bei der Bank erledigt', '3 ohne Bank');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 

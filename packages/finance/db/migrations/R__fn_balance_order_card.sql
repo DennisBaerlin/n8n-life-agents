@@ -30,7 +30,7 @@ BEGIN
         'onto',  core.fn_ui_tpl(CASE WHEN v_k THEN 'finance.balance_order.onto_konto' ELSE 'finance.balance_order.onto_account' END, v_to),
         'src',   core.fn_ui_tpl(CASE WHEN v_sk THEN 'finance.balance_order.out_konto' ELSE 'finance.balance_order.out_account' END, v_from),
         'where', CASE WHEN v_src ? 'detail' THEN core.fn_ui_tpl('finance.balance_order.where_bank', jsonb_build_object('bank', v_src->'detail'))
-                      ELSE core.fn_ui_tpl('finance.balance_order.where_unknown') END);
+                      ELSE core.fn_ui_tpl('finance.balance_order.where_unknown', v_from) END);
 END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_balance_order_words(jsonb) FROM public;

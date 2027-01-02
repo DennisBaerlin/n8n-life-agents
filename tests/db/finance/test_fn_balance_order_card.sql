@@ -37,7 +37,7 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.card.when', 'de', 'Wann', 'finance'),
   ('finance.card.every_month_day', 'de', 'am {day}. jedes Monats', 'finance'),
   ('finance.balance_order.where_bank', 'de', 'bei {bank}', 'finance'),
-  ('finance.balance_order.where_unknown', 'de', 'bei der Bank', 'finance'),
+  ('finance.balance_order.where_unknown', 'de', 'bei der Bank von „{account}“', 'finance'),
   ('finance.balance_order.out_konto', 'de', 'Vom {account}', 'finance'),
   ('finance.balance_order.out_account', 'de', 'Vom Konto {account}', 'finance'),
   ('finance.balance_order.on_konto', 'de', 'Auf dem {account}', 'finance'),
@@ -50,8 +50,8 @@ INSERT INTO core.ui_texts (key, lang, text, package) VALUES
   ('finance.balance_order.ask', 'de', '{reason} {ask}', 'finance'),
   ('finance.balance_order.reason_short', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: {out} gehen jeden Monat {outflow} ab, das sind {gap} mehr, als ankommen.', 'finance'),
   ('finance.balance_order.reason_tight', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: {on} bleiben jeden Monat nur {left} Puffer, geplant sind {buffer}.', 'finance'),
-  ('finance.balance_order.reason_short_soon', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: Mit {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
-  ('finance.balance_order.reason_tight_soon', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: Mit {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
+  ('finance.balance_order.reason_short_soon', 'de', 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: Erhöht auf {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
+  ('finance.balance_order.reason_tight_soon', 'de', 'Der Dauerauftrag zum Ausgleich ist knapp: Erhöht auf {amount} reicht er auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
   ('finance.balance_order.reason_missing_soon', 'de', 'Zum Ausgleich fehlt ein Dauerauftrag: {amount} reichen auf Dauer, nur am Anfang kann noch Geld fehlen.', 'finance'),
   ('finance.balance_order.title_calc_from', 'de', 'Zahlungen ab {day}', 'finance'),
   ('finance.balance_order.reason_high', 'de', 'Der Dauerauftrag zum Ausgleich ist zu hoch: {out} gehen jeden Monat {outflow} ab, es kommen {inflow} an.', 'finance'),
@@ -217,7 +217,7 @@ BEGIN
       r := pg_temp.render(jsonb_build_object('item', i));
       PERFORM pg_temp.eq(pg_temp.pic(r), CASE WHEN v_has THEN 'Dauerauftrag reicht nicht | ' || f_de || ' |  | Vorher 1.400,00 € > Nachher 1.550,00 €' ELSE 'Dauerauftrag fehlt | ' || f_de || ' |  | Betrag 1.550,00 €' END
         || '; Gilt ab ' || d || '; Wann am 1. jedes Monats | blau: ' || CASE WHEN v_has THEN 'Ändere den Dauerauftrag bei Lindenbank selbst.' ELSE 'Richte den Dauerauftrag bei Lindenbank selbst ein.' END, '1b Bild');
-      PERFORM pg_temp.eq(r->'picture'->>'caption', CASE WHEN v_has THEN 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: Mit 1.550,00 € reicht er' ELSE 'Zum Ausgleich fehlt ein Dauerauftrag: 1.550,00 € reichen' END
+      PERFORM pg_temp.eq(r->'picture'->>'caption', CASE WHEN v_has THEN 'Der Dauerauftrag zum Ausgleich reicht nicht mehr: Erhöht auf 1.550,00 € reicht er' ELSE 'Zum Ausgleich fehlt ein Dauerauftrag: 1.550,00 € reichen' END
         || ' auf Dauer, nur am Anfang kann noch Geld fehlen. '
         || CASE WHEN v_has THEN 'Änderst du den Dauerauftrag selbst bei Lindenbank?' ELSE 'Richtest du den Dauerauftrag selbst bei Lindenbank ein?' END, '1b Satz');
       PERFORM pg_temp.eq(split_part(pg_temp.lines(r), E'\n', 1), 'text: ' || (r->'picture'->>'caption'), '1b Text');
@@ -237,7 +237,7 @@ BEGIN
     h := pg_temp.haus(); o := pg_temp.ord(pg_temp.giro(), h, 1510); x := pg_temp.pay(h, 'Ratenkauf', -40);
     UPDATE finance.recurring_payments SET valid_to = (pg_temp.first() + interval '1 month')::date + 1 WHERE id = x;
     r := pg_temp.render(jsonb_build_object('item', pg_temp.item(h)));
-    PERFORM pg_temp.eq(split_part(pg_temp.pic(r), ' | ', 1) || ': ' || (r->'picture'->>'caption'), 'Dauerauftrag ist knapp: Der Dauerauftrag zum Ausgleich ist knapp: Mit 1.550,00 € reicht er auf Dauer, '
+    PERFORM pg_temp.eq(split_part(pg_temp.pic(r), ' | ', 1) || ': ' || (r->'picture'->>'caption'), 'Dauerauftrag ist knapp: Der Dauerauftrag zum Ausgleich ist knapp: Erhöht auf 1.550,00 € reicht er auf Dauer, '
       || 'nur am Anfang kann noch Geld fehlen. Änderst du den Dauerauftrag selbst bei Lindenbank?', '1b knapp');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
@@ -315,11 +315,11 @@ BEGIN
   BEGIN
     h := pg_temp.haus('Reisekasse'); PERFORM pg_temp.pay(h, 'Nebenjob', 1480, 27); g := pg_temp.giro(2800, 'Girokonto', NULL);
     i := pg_temp.item(h); r := pg_temp.render(jsonb_build_object('item', i));
-    PERFORM pg_temp.eq(pg_temp.pic(r), 'Dauerauftrag fehlt | von Girokonto, auf Reisekasse / Musterbank |  | Betrag 50,00 €; Gilt ab ' || d || '; Wann am 1. jedes Monats | blau: Richte den Dauerauftrag bei der Bank selbst ein.', '5 Bild');
-    PERFORM pg_temp.eq(r->'picture'->>'caption', 'Zum Ausgleich fehlt ein Dauerauftrag: Auf dem Konto Reisekasse bleiben jeden Monat nur 14,02 € Puffer, geplant sind 50,00 €. Richtest du ihn selbst bei der Bank ein?', '5 Satz');
+    PERFORM pg_temp.eq(pg_temp.pic(r), 'Dauerauftrag fehlt | von Girokonto, auf Reisekasse / Musterbank |  | Betrag 50,00 €; Gilt ab ' || d || '; Wann am 1. jedes Monats | blau: Richte den Dauerauftrag bei der Bank von „Girokonto“ selbst ein.', '5 Bild');
+    PERFORM pg_temp.eq(r->'picture'->>'caption', 'Zum Ausgleich fehlt ein Dauerauftrag: Auf dem Konto Reisekasse bleiben jeden Monat nur 14,02 € Puffer, geplant sind 50,00 €. Richtest du ihn selbst bei der Bank von „Girokonto“ ein?', '5 Satz');
     PERFORM pg_temp.eq(split_part(pg_temp.lines(r), E'\n', 2), 'row: Von: Girokonto', '5 Text ohne Bank');
     PERFORM pg_temp.eq(pg_temp.render(jsonb_build_object('item', i, 'view', 'calc'))->'picture'->>'caption',
-      'Es kommen schon 1.480,00 € an, davon bleiben aber nur 14,02 € statt 50,00 € Puffer: Aufgerundet reicht ein Dauerauftrag über 50,00 €. Richtest du den Dauerauftrag selbst bei der Bank ein?', '5 Rechnung, schon gedeckt');
+      'Es kommen schon 1.480,00 € an, davon bleiben aber nur 14,02 € statt 50,00 € Puffer: Aufgerundet reicht ein Dauerauftrag über 50,00 €. Richtest du den Dauerauftrag selbst bei der Bank von „Girokonto“ ein?', '5 Rechnung, schon gedeckt');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   BEGIN

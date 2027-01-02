@@ -291,10 +291,10 @@ BEGIN
   v_new := pg_temp.change(v_old, '2026-06-05', -1300);
   r := finance.fn_balance_order_findings('2027-01-12');
   IF r IS DISTINCT FROM jsonb_build_object('ok', true, 'items', jsonb_build_array(
-       jsonb_build_object('account_id', h, 'direction', 'up', 'currency', 'EUR', 'on_date', '2027-02-05', 'calc_on', '2027-02-05', 'day', 5, 'old_amount', 1300.00, 'new_amount', 1550, 'order_root_id', v_old, 'order_head_id', v_new,
+       jsonb_build_object('account_id', h, 'direction', 'up', 'currency', 'EUR', 'on_date', '2027-02-05', 'day', 5, 'old_amount', 1300.00, 'new_amount', 1550, 'order_root_id', v_old, 'order_head_id', v_new,
                           'source_account_id', g, 'source_short', NULL, 'sources', '[]'::jsonb, 'outflow', 1465.98, 'inflow', 1300.00, 'buffer_now', -165.98, 'cause', NULL),
        -- 350 + 50 = 400; die Quelle traegt den heutigen Auftrag: 2.800 - 600 - 1.300 - 400 - 400 = 100
-       jsonb_build_object('account_id', k, 'direction', 'new', 'currency', 'EUR', 'on_date', '2027-02-01', 'calc_on', '2027-02-01', 'day', 1, 'old_amount', NULL, 'new_amount', 400, 'order_root_id', NULL, 'order_head_id', NULL,
+       jsonb_build_object('account_id', k, 'direction', 'new', 'currency', 'EUR', 'on_date', '2027-02-01', 'day', 1, 'old_amount', NULL, 'new_amount', 400, 'order_root_id', NULL, 'order_head_id', NULL,
                           'source_account_id', g, 'source_short', NULL, 'sources', -- H steht nicht zur Wahl: Es wird selbst per Ausgleich versorgt
                             jsonb_build_array(jsonb_build_object('account_id', g, 'income', 2800.00, 'left', 100.00, 'short', NULL, 'enough', true)),
                           'outflow', 350.00, 'inflow', 0, 'buffer_now', -350.00, 'cause', NULL))) THEN

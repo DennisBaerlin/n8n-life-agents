@@ -1,6 +1,7 @@
 -- tests/db/finance/test_prop_balance_order_no_back_and_forth.sql
 -- Eigenschafts-Test: kein Hin und Her. Zahlungen und Eingaenge beginnen, enden, setzen aus, wechseln Betrag oder Tag, Ziel-Geld wird verbraucht, ein zweiter
---   Auftrag kommt dazu; jede Frage wird mit „Ja“ beantwortet, Tag fuer Tag weiter.
+--   Auftrag kommt dazu; jede Frage wird mit „Ja“ beantwortet, Tag fuer Tag weiter. Jedes dritte Ja kommt erst Tage oder einen Stichtag spaeter und gilt nur,
+--   wenn Richtung und Betrag dann noch stimmen (fn_balance_order_item).
 --   T1 Nach einem Ja kommt fuer diese und die zwei folgenden Ausfuehrungen nie die Gegenrichtung. Eine zweite Frage in dieselbe Richtung ist erlaubt.
 --   T2 Nur mit belegtem Geld gerechnet ist der Bedarf nie kleiner als mit dem geplanten.
 --   Gefragte Tage: um jeden Wechsel und um jeden Stichtag, dazwischen aendert sich nichts. Fester Zufalls-Samen, eine Abweichung nennt den Fall.
@@ -59,6 +60,7 @@ DO $$
 DECLARE
   h int; g int; v_ord int; v_id int; v_dom int; v_amt numeric; v_sign int; v_at date; d date; i jsonb; v_log text; v_kind text; v_marks date[]; v_last text; v_until date;
   v_a numeric; v_b numeric; v_ups int := 0; v_downs int := 0; v_again int := 0; v_days int := 0; v_kinds text[] := '{}';
+  v_open text; v_wait int; v_late int := 0;
 BEGIN
   FOR k IN 1..24 LOOP
     BEGIN
@@ -70,7 +72,7 @@ BEGIN
       v_dom := (ARRAY[1, 1, 5, 15, 28, -1, -2])[pg_temp.pick(1, 7)];
       v_amt := 1000 + 50 * pg_temp.pick(-4, 6);
       v_ord := pg_temp.pay(g, -v_amt, v_dom, '2020-01-01', NULL, h);
-      v_log := format('Fall %s: Auftrag %s am %s', k, v_amt, v_dom); v_marks := '{}'; v_last := NULL; v_until := NULL;
+      v_log := format('Fall %s: Auftrag %s am %s', k, v_amt, v_dom); v_marks := '{}'; v_last := NULL; v_until := NULL; v_open := NULL;
       FOR e IN 1..pg_temp.pick(1, 4) LOOP
         v_kind := (ARRAY['start', 'start', 'ende', 'pause', 'betrag', 'betrag', 'tag', 'ausfall', 'auftrag', 'ziel'])[pg_temp.pick(1, 10)];
         v_at := '2027-02-01'::date + pg_temp.pick(0, 120); v_amt := 10 * pg_temp.pick(3, 35); v_sign := (ARRAY[-1, 1])[pg_temp.pick(1, 2)];
@@ -105,8 +107,16 @@ BEGIN
           IF v_a IS NULL OR v_b IS NULL OR v_a > v_b THEN RAISE EXCEPTION 'FAIL [T2 am %] geplant %, belegt % (%)', d, v_a, v_b, v_log; END IF;
         END IF;
         SELECT x INTO i FROM jsonb_array_elements(finance.fn_balance_order_findings(d, h)->'items') x;
-        CONTINUE WHEN i IS NULL;
         IF i->>'direction' <> v_last AND (i->>'on_date')::date <= v_until THEN RAISE EXCEPTION 'FAIL [T1 am %] % nach % (bis %): % (%)', d, i->>'direction', v_last, v_until, i, v_log; END IF;
+        IF v_open IS NOT NULL THEN
+          v_wait := v_wait - 1;
+          CONTINUE WHEN v_wait > 0;
+          IF (i->>'direction') || (i->>'new_amount') IS DISTINCT FROM v_open THEN v_open := NULL; CONTINUE; END IF;
+          v_open := NULL; v_late := v_late + 1; v_log := v_log || '; spaetes Ja';
+        ELSIF i IS NOT NULL AND pg_temp.pick(1, 3) = 1 THEN
+          v_open := (i->>'direction') || (i->>'new_amount'); v_wait := pg_temp.pick(1, 4); CONTINUE;
+        END IF;
+        CONTINUE WHEN i IS NULL;
         v_again := v_again + (v_last IS NOT NULL)::int; v_ups := v_ups + (i->>'direction' = 'up')::int; v_downs := v_downs + (i->>'direction' = 'down')::int;
         v_last := i->>'direction';
         v_id := pg_temp.change((i->>'order_head_id')::int, (i->>'on_date')::date, -(i->>'new_amount')::numeric);
@@ -116,8 +126,8 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = 'RS001', MESSAGE = 'rollback';
     EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   END LOOP;
-  IF v_ups < 15 OR v_downs < 15 OR v_again < 10 OR NOT v_kinds @> '{start,ende,pause,betrag,tag,ausfall,auftrag,ziel}' THEN
-    RAISE EXCEPTION 'FAIL [Umfang]: % hoch, % runter, % Folgefragen, %', v_ups, v_downs, v_again, v_kinds; END IF;
-  RAISE NOTICE 'PASS [kein Hin und Her] % Tage, % hoch, % runter, % Folgefragen', v_days, v_ups, v_downs, v_again;
+  IF v_ups < 15 OR v_downs < 15 OR v_again < 10 OR v_late < 8 OR NOT v_kinds @> '{start,ende,pause,betrag,tag,ausfall,auftrag,ziel}' THEN
+    RAISE EXCEPTION 'FAIL [Umfang]: % hoch, % runter, % Folgefragen, % spaet, %', v_ups, v_downs, v_again, v_late, v_kinds; END IF;
+  RAISE NOTICE 'PASS [kein Hin und Her] % Tage, % hoch, % runter, % Folgefragen, % spaete Ja', v_days, v_ups, v_downs, v_again, v_late;
 END $$;
 ROLLBACK;

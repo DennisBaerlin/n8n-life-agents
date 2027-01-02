@@ -3,15 +3,17 @@
 --   Konten: aktives Geld-Konto mit eigenen Ausgaben (fn_account_has_expenses). Verglichen wird der groesste Ausgleichs-Auftrag (gleich gross: der aelteste), dessen
 --   naechster Termin, erledigt oder nicht, im Monat nach p_today + finance.balance_order_lead_days liegt; gibt es nur spaetere, kein Fund. Gilt ab (on_date) =
 --   sein naechster offener Termin ab dann, ohne Auftrag der naechste Monatserste. Betraege allein aus fn_balance_order_need, nichts haengt an current_date.
---   Neuer Betrag ueber die naechsten drei Ausfuehrungen, je Bedarf - uebrige Auftraege, auf volle finance.balance_order_step aufgerundet. Verglichen wird er mit dem
---   Auftrag, nicht das Soll des Kontos mit allen Eingaengen: so ist Vorher nie gleich Nachher.
---     up    der Auftrag deckt den Bedarf an keiner der drei, auch mit dem fest geplanten Geld nicht: der kleinste Betrag. Fehlt ihm nur das Aufrunden, ist genug
---           Puffer da. Was nur voruebergehend fehlt, meldet „Geld wird knapp“.
---     down  er liegt an allen dreien mindestens einen Schritt darueber, allein mit Geld, das schon einmal da war (p_proven = p_today): der groesste Betrag. Er muss
---           auch den geschaetzten Alltag decken. Nie bei unbekanntem Alltag, am Kinderkonto oder wenn der juengste Auszug (period_end) aelter ist als
+--   Neuer Betrag = Bedarf - uebrige Auftraege zur naechsten Ausfuehrung (on_date), auf volle finance.balance_order_step aufgerundet. Verglichen wird er mit dem
+--   Auftrag, nicht das Soll des Kontos mit allen Eingaengen: so ist Vorher nie gleich Nachher. Die zwei Ausfuehrungen danach muessen dazu passen:
+--     up    der Auftrag deckt den Bedarf an keiner der drei, auch mit dem fest geplanten Geld nicht, und danach sinkt der Betrag nicht. Fehlt ihm nur das
+--           Aufrunden, ist genug Puffer da. Was nur voruebergehend fehlt, meldet „Geld wird knapp“.
+--     down  er liegt an allen dreien mindestens einen Schritt darueber, allein mit Geld, das schon einmal da war (p_proven = p_today), und danach steigt der Betrag
+--           nicht. Er muss auch den geschaetzten Alltag decken. Nie bei unbekanntem Alltag, am Kinderkonto oder wenn der juengste Auszug (period_end) aelter ist als
 --           finance.statement_stale_days. Nicht last_reconciled_at wie fn_account_low_state: ein Kontostand aus dem Chat macht die Schaetzung nicht frischer.
 --     new   wie up, aber kein Auftrag und mindestens ein Auszug.
 --   Darum kein Hin und Her: Nach up brauchen die zwei folgenden Ausfuehrungen mindestens den neuen Betrag, nach down hoechstens, und belegtes Geld wird nur mehr.
+--   Das gilt auch fuer ein spaetes Ja, weil fn_balance_order_item dann dieselbe Rechnung ohne Nachlass wiederholt: Passt die nachgerueckte dritte Ausfuehrung nicht
+--   mehr, ist die Frage ueberholt.
 --   Kein Fund: neuer Betrag unter einem Schritt; ein Auftrag laesst sich nicht so aendern (fn_balance_order_orders.plain); ein befristeter, mindestens
 --   monatlicher Eingang kommt noch (Elterngeld); ein Kurs fehlt, am Konto oder an der Quelle.
 --   Kein „new“, weil sonst ein zweiter Dauerauftrag entstuende: Das Konto gleicht selbst ein anderes aus; ein Vorschlag fuer einen Uebertrag hierher ist offen; der
@@ -19,20 +21,20 @@
 --   ungeklaerten Eingang oder nicht buchbare eigene Uebertraege (fn_statement_lump_other). Eine einmalige Erstattung schweigt so mit, bis zum naechsten Auszug.
 --   Quelle bei new: nie ein Konto, auf das selbst ein Ausgleichs-Auftrag geht (das Geld liefe im Kreis). Von den reichenden (fn_balance_order_source.enough) die mit dem hoechsten Eingang, sonst NULL (der Nutzer waehlt). Keine erlaubte: kein Fund.
 --   Merker (finance.balance_order_notices) und Empfaenger prueft der Aufrufer.
---   Eingabe: p_today, p_account_id (nur dieses Konto; NULL = alle), p_asked (Betrag einer schon gestellten Frage, NULL = neue Frage: gilt weiter, solange er fuer die
---   naechste oder die naechsten zwei stimmt. Mit dem Stichtag rueckt am Ende eine neue Ausfuehrung dazu; sonst ginge das Ja am Tag danach ins Leere).
---   Rueckgabe {ok:true, items:[{account_id, direction, currency, on_date, calc_on (Ausfuehrung, aus der Betrag, outflow und inflow stammen; „So gerechnet“ liest sie),
+--   Eingabe: p_today, p_account_id (nur dieses Konto; NULL = alle).
+--   Rueckgabe {ok:true, items:[{account_id, direction, currency, on_date (Betrag, outflow und inflow gelten ab dort; „So gerechnet“ liest sie),
 --   day (Monatstag, -1 letzter, -2 vorletzter), old_amount|null, new_amount,
 --   order_root_id|null, order_head_id|null, source_account_id|null, source_short|null (fehlt dort danach im Monat; nur bei up), sources (nur bei new: alle
 --   erlaubten, das mit dem meisten Rest zuerst; fn_balance_order_source), outflow, inflow (alle Eingaenge samt Auftraegen), buffer_now = inflow - outflow,
---   cause|null {head_id, name, monthly, from}}]} nach account_id. cause nur bei down: genau eine Zahlung endet vor calc_on, und mit ihr waere der Auftrag nicht
+--   cause|null {head_id, name, monthly, from}}]} nach account_id. cause nur bei down: genau eine Zahlung endet vor on_date, und mit ihr waere der Auftrag nicht
 --   zu hoch.
 --   Familie: fn_balance_order_orders(account_id, p_from) (READ) = die Uebertraege auf das Konto ohne Besitzer und nicht einmalig, mit einem offenen Termin ab p_from, je Kette das
 --   Glied dieses Termins: (head_id, root_id, rp_id, due, next_on (naechster Termin, auch erledigt), day, amount, source_account_id, plain). plain = der Betrag laesst sich als
 --   Dauerauftrag aendern: aktiv, unbefristet, nicht von Hand, jeden Monat an einem Tag, gleiche Waehrung, keine Aenderung und kein Neustart danach. Pausierte stehen mit due
 --   NULL dabei.
---   Familie: fn_balance_order_amount(account_id, p_days, head_id, p_order, p_today, p_lower, p_asked) (READ) = der eine Betrag fuer die Ausfuehrungen p_days: {amount, day (fruehste
---   mit diesem Betrag), rest (was ohne den Auftrag head_id ankommt), need (fn_balance_order_need dort), bound (kleinster bzw. groesster Bedarf)} | NULL = keine Frage. p_lower = senken.
+--   Familie: fn_balance_order_amount(account_id, p_days, head_id, p_order, p_today, p_lower) (READ) = der neue Betrag zur ersten Ausfuehrung aus p_days, wenn die
+--   uebrigen dazu passen: {amount, rest (was ohne den Auftrag head_id ankommt), exact (Bedarf vor dem Aufrunden), need (fn_balance_order_need)} | NULL = keine Frage.
+--   p_lower = senken.
 --   Familie: fn_balance_order_source(source_id, p_days, p_amount, p_replaces, p_today) (READ) = reicht das Konto fuer einen Auftrag ueber p_amount (p_replaces = bisheriger
 --   Betrag von dort)? {account_id, income (alle Eingaenge), left = income - Abgaenge - geschaetzter Alltag - p_amount (beide zur ersten Ausfuehrung), enough (an allen
 --   dreien mit Puffer, auf volle Schritte; nie bei unbekanntem Alltag), short|null (was an der zweiten und der dritten fehlt, der kleinere Betrag: eine einzelne Luecke
@@ -112,7 +114,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION finance.fn_balance_order_source(int, date[], numeric, numeric, date) FROM public;
 
-CREATE OR REPLACE FUNCTION finance.fn_balance_order_amount(p_account_id int, p_days date[], p_head_id int, p_order numeric, p_today date, p_lower boolean, p_asked numeric DEFAULT NULL)
+CREATE OR REPLACE FUNCTION finance.fn_balance_order_amount(p_account_id int, p_days date[], p_head_id int, p_order numeric, p_today date, p_lower boolean)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
@@ -123,31 +125,28 @@ DECLARE
     v_rest   numeric;
     v_need   numeric;
     v_amount numeric;
-    v_bound  numeric;
-    v_best   jsonb;
-    v_hit    jsonb;
+    v_new    numeric;
+    v_fit    jsonb;
 BEGIN
     FOR k IN 1..cardinality(p_days) LOOP
         v_n := finance.fn_balance_order_need(p_account_id, p_days[k], p_today, CASE WHEN p_lower THEN p_today END);
         v_rest := (v_n->>'income')::numeric + COALESCE((SELECT sum((e->>'monthly')::numeric) FROM jsonb_array_elements(v_n->'orders') e WHERE (e->>'head_id')::int IS DISTINCT FROM p_head_id), 0);
         v_need := (v_n->>'outflow')::numeric + (v_n->>'buffer')::numeric - v_rest;
         v_amount := ceil(v_need / v_step) * v_step;
-        -- diese Ausfuehrung passt schon: mit ihr gibt es keinen Betrag, der an allen richtig waere
-        EXIT WHEN (v_n->>'fx_gap')::boolean OR CASE WHEN p_lower THEN p_order - v_amount < v_step ELSE v_need <= COALESCE(p_order, 0) END;
-        v_bound := CASE WHEN p_lower THEN GREATEST(v_bound, v_need) ELSE LEAST(v_bound, v_need) END;
-        IF v_best IS NULL OR (CASE WHEN p_lower THEN v_amount > (v_best->>'amount')::numeric ELSE v_amount < (v_best->>'amount')::numeric END) THEN
-            v_best := jsonb_build_object('amount', v_amount, 'day', p_days[k], 'rest', v_rest, 'need', v_n);
+        v_new := COALESCE(v_new, v_amount);
+        -- eine, die schon passt oder in die Gegenrichtung ginge, verhindert die Frage: sonst kaeme nach dem Ja die naechste zurueck
+        IF (v_n->>'fx_gap')::boolean OR v_new < v_step
+           OR (CASE WHEN p_lower THEN p_order - v_amount < v_step OR v_amount > v_new ELSE v_need <= COALESCE(p_order, 0) OR v_amount < v_new END) THEN
+            RETURN NULL;
         END IF;
-        IF (p_asked IS NULL AND k = cardinality(p_days)) OR (v_best->>'amount')::numeric = p_asked THEN
-            v_hit := v_best || jsonb_build_object('bound', v_bound);
-        END IF;
+        v_fit := COALESCE(v_fit, jsonb_build_object('amount', v_new, 'rest', v_rest, 'exact', v_need, 'need', v_n));
     END LOOP;
-    RETURN CASE WHEN (v_hit->>'amount')::numeric >= v_step THEN v_hit END;
+    RETURN v_fit;
 END;
 $$;
-REVOKE ALL ON FUNCTION finance.fn_balance_order_amount(int, date[], int, numeric, date, boolean, numeric) FROM public;
+REVOKE ALL ON FUNCTION finance.fn_balance_order_amount(int, date[], int, numeric, date, boolean) FROM public;
 
-CREATE OR REPLACE FUNCTION finance.fn_balance_order_findings(p_today date DEFAULT core.fn_today(), p_account_id int DEFAULT NULL, p_asked numeric DEFAULT NULL)
+CREATE OR REPLACE FUNCTION finance.fn_balance_order_findings(p_today date DEFAULT core.fn_today(), p_account_id int DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
@@ -195,10 +194,10 @@ BEGIN
           FROM finance.bank_statements s WHERE s.account_id = v_a.id ORDER BY s.period_end DESC, s.id DESC LIMIT 1;
 
         v_dir := CASE WHEN v_ord.head_id IS NULL THEN 'new' ELSE 'up' END;
-        v_fit := finance.fn_balance_order_amount(v_a.id, v_days, v_ord.head_id, v_ord.amount, p_today, false, p_asked);
+        v_fit := finance.fn_balance_order_amount(v_a.id, v_days, v_ord.head_id, v_ord.amount, p_today, false);
         IF v_fit IS NULL AND v_ord.head_id IS NOT NULL AND NOT v_a.is_kid AND v_stmt.period_end >= p_today - v_stale THEN
             v_dir := 'down';
-            v_fit := finance.fn_balance_order_amount(v_a.id, v_days, v_ord.head_id, v_ord.amount, p_today, true, p_asked);
+            v_fit := finance.fn_balance_order_amount(v_a.id, v_days, v_ord.head_id, v_ord.amount, p_today, true);
         END IF;
         CONTINUE WHEN v_fit IS NULL;
         v_n   := v_fit->'need';
@@ -208,9 +207,9 @@ BEGIN
         v_cause := NULL; v_source := v_ord.source_account_id; v_src := NULL; v_sources := '[]'::jsonb;
 
         IF v_dir = 'down' THEN
-            CONTINUE WHEN v_n->>'everyday_source' NOT IN ('account', 'estimate') OR v_new < (v_fit->>'bound')::numeric - (v_n->>'buffer')::numeric + (v_n->>'everyday_estimate')::numeric;
+            CONTINUE WHEN v_n->>'everyday_source' NOT IN ('account', 'estimate') OR v_new < (v_fit->>'exact')::numeric - (v_n->>'buffer')::numeric + (v_n->>'everyday_estimate')::numeric;
             SELECT e INTO v_cause FROM jsonb_array_elements(v_n->'ended') e
-             WHERE jsonb_array_length(v_n->'ended') = 1 AND ceil(((v_fit->>'bound')::numeric + (e->>'monthly')::numeric) / v_step) * v_step > v_ord.amount - v_step;
+             WHERE jsonb_array_length(v_n->'ended') = 1 AND ceil(((v_fit->>'exact')::numeric + (e->>'monthly')::numeric) / v_step) * v_step > v_ord.amount - v_step;
         ELSIF v_dir = 'up' THEN
             v_src := finance.fn_balance_order_source(v_source, v_days, v_new, v_ord.amount, p_today);
             CONTINUE WHEN v_src IS NULL;
@@ -241,11 +240,11 @@ BEGIN
         END IF;
 
         v_items := v_items || jsonb_build_object('account_id', v_a.id, 'direction', v_dir, 'currency', v_a.currency,
-            'on_date', v_days[1], 'calc_on', v_fit->'day', 'day', COALESCE(v_ord.day, 1), 'old_amount', v_ord.amount, 'new_amount', v_new,
+            'on_date', v_days[1], 'day', COALESCE(v_ord.day, 1), 'old_amount', v_ord.amount, 'new_amount', v_new,
             'order_root_id', v_ord.root_id, 'order_head_id', v_ord.head_id, 'source_account_id', v_source, 'source_short', v_src->'short', 'sources', v_sources,
             'outflow', v_out, 'inflow', v_in, 'buffer_now', v_in - v_out, 'cause', v_cause);
     END LOOP;
     RETURN jsonb_build_object('ok', true, 'items', v_items);
 END;
 $$;
-REVOKE ALL ON FUNCTION finance.fn_balance_order_findings(date, int, numeric) FROM public;
+REVOKE ALL ON FUNCTION finance.fn_balance_order_findings(date, int) FROM public;

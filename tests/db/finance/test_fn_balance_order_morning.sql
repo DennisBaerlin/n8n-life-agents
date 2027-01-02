@@ -170,13 +170,14 @@ BEGIN
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 
-  -- (5) Nein sperrt Richtung und Betrag, bei „fehlt“ das Konto; Ja nur als juengste Antwort
+  -- (5) Nein sperrt Richtung und Betrag, bei „fehlt“ das Konto; Ja nur denselben Auftrag und nur als juengste Antwort
   FOR c IN SELECT * FROM (VALUES ('up', 1550, 'kept', NULL), ('up', 1600, 'kept', 'Haushaltskonto up 1550 #1'), ('down', 1550, 'kept', 'Haushaltskonto up 1550 #1'),
-                                 ('up', 1550, 'taken', NULL), ('up', 1550, 'taken, danach 1600', 'Haushaltskonto up 1550 #1')) v(dir, amount, what, want) LOOP
+                                 ('up', 1550, 'taken', NULL), ('up', 1550, 'taken, danach 1600', 'Haushaltskonto up 1550 #1'),
+                                 ('up', 1550, 'taken, anderer Auftrag', 'Haushaltskonto up 1550 #1')) v(dir, amount, what, want) LOOP
     BEGIN
       h := pg_temp.haus(); g := pg_temp.giro(); o := pg_temp.ord(g, h, 1400);
-      INSERT INTO finance.balance_order_notices (account_id, direction, new_amount, source_account_id, person_id, status, answered_at)
-      VALUES (h, c.dir, c.amount, g, '__bo_o__', split_part(c.what, ',', 1), now() - interval '9 days');
+      INSERT INTO finance.balance_order_notices (account_id, direction, new_amount, source_account_id, order_root_id, person_id, status, answered_at)
+      VALUES (h, c.dir, c.amount, g, CASE WHEN c.what LIKE '%anderer%' THEN pg_temp.pay(g, 'Miete', -1) ELSE o END, '__bo_o__', split_part(c.what, ',', 1), now() - interval '9 days');
       IF c.what LIKE '%danach%' THEN
         INSERT INTO finance.balance_order_notices (account_id, direction, new_amount, source_account_id, person_id, status, answered_at) VALUES (h, 'up', 1600, g, '__bo_o__', 'taken', now() - interval '5 days');
       END IF;

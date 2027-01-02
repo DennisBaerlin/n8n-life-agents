@@ -103,7 +103,8 @@ BEGIN
         END IF;
         IF (v_res->>'ok')::boolean IS NOT TRUE OR v_start IS NULL THEN RAISE EXCEPTION '%', COALESCE(v_res->>'reason', 'no start date'); END IF;
         v_rp := (v_res->>'recurring_payment_id')::int;
-        UPDATE finance.balance_order_notices x SET status = 'taken', answered_at = now(), answered_by = v_pid, source_account_id = (i->>'source_account_id')::int WHERE x.id = n.id;
+        UPDATE finance.balance_order_notices x SET status = 'taken', answered_at = now(), answered_by = v_pid, source_account_id = (i->>'source_account_id')::int,
+               order_root_id = (i->>'order_root_id')::int WHERE x.id = n.id;
         v_told := finance.fn_bank_todo_told(v_rp, v_lang);
     EXCEPTION WHEN OTHERS THEN
         RETURN finance.fn_prompt_refusal('set_failed', 'core.toast.prompt_save_failed', v_lang);

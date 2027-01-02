@@ -213,17 +213,30 @@ BEGIN
     PERFORM pg_temp.eq(format('%s %s', r->'edit'->'buttons'->0->0->>'text', (SELECT string_agg(event, ',') FROM finance.bank_todos WHERE status = 'open')), 'Bei Lindenbank erledigt change', '1b Knopf');
     PERFORM pg_temp.back();
   EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
-  -- (1c) nach der Frage kommt ein Nebenjob dazu. Ab der dritten Ausfuehrung: neu gefragt wuerde nicht mehr (1.215,98), das Ja zu 1.550 gilt noch. Ab der naechsten: abgelehnt
-  FOR c IN SELECT * FROM (VALUES (3, '1400 ab frueher, 1550 ab ' || f), (1, '1400 ab frueher')) v(months, want) LOOP
+  -- (1c) nach der Frage kommt ein Nebenjob dazu, mit ihm reichen 1.250. Schon an der dritten Ausfuehrung (ihr Fenster reicht bis zum Ersten danach): Das Ja wird
+  --      abgelehnt, sonst kaeme bald die Gegenfrage. Erst dahinter: Es gilt
+  FOR c IN SELECT * FROM (VALUES (1, '1400 ab frueher'), (2, '1400 ab frueher'), (3, '1400 ab frueher'), (4, '1400 ab frueher, 1550 ab ' || f)) v(months, want) LOOP
     BEGIN
       h := pg_temp.haus(); g := pg_temp.giro(); o := pg_temp.ord(g, h, 1400); PERFORM pg_temp.morning(); x := pg_temp.pay(h, 'Nebenjob', 300);
       UPDATE finance.recurring_payments SET first_payment_date = (f + make_interval(months => c.months))::date, valid_from = (f + make_interval(months => c.months))::date WHERE id = x;
-      PERFORM pg_temp.eq(finance.fn_balance_order_findings()->>'items', '[]', '1c neu gefragt');
       r := pg_temp.tap('yes');
       PERFORM pg_temp.eq(pg_temp.plan(h), c.want, format('1c Ja, Nebenjob nach %s Monaten', c.months));
       PERFORM pg_temp.back();
     EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   END LOOP;
+
+  -- (1d) zwei Auftraege, zweimal derselbe neue Betrag: das Ja zum ersten sperrt die Frage zum zweiten nicht.
+  --      1.815,98 - 1.050 = 765,98 -> 1.200 auf 800; ohne den Kurs (250) 1.565,98 - 800 = 765,98 -> 1.050 auf 800
+  BEGIN
+    h := pg_temp.haus(); g := pg_temp.giro(6000); UPDATE finance.accounts SET everyday_monthly = 0 WHERE id = h;
+    PERFORM pg_temp.pay(h, 'Zusatz', -50); x := pg_temp.pay(h, 'Kurs', -250); o := pg_temp.ord(g, h, 1200); k := pg_temp.ord(g, h, 1050, 5);
+    PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto down 800 #1', '1d erste Frage'); PERFORM pg_temp.tap('yes');
+    DELETE FROM finance.recurring_payments WHERE id = x; PERFORM pg_temp.later(1);
+    PERFORM pg_temp.eq(finance.fn_balance_order_findings()->'items'->0->>'order_root_id', k::text, '1d der andere Auftrag');
+    PERFORM pg_temp.eq(pg_temp.morning(), 'Haushaltskonto down 800 #1', '1d zweite Frage'); PERFORM pg_temp.tap('yes');
+    PERFORM pg_temp.eq(pg_temp.notice(), 'down 800 taken, down 800 taken', '1d Merker');
+    PERFORM pg_temp.back();
+  EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
 
   -- (2) der naechste Termin ist zu nah (weniger als drei Tage), noch offen oder schon gebucht: er behaelt den alten Betrag, das Ja gilt ab dem danach
   v_near := (SELECT min(x1::date) FROM generate_series(CURRENT_DATE, CURRENT_DATE + 2, interval '1 day') x1 WHERE extract(day FROM x1) <= 28 OR extract(day FROM x1 + interval '1 day') = 1);

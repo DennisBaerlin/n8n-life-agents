@@ -1,14 +1,14 @@
 -- ============================================================
 -- fn_balance_order_changes (READ, STABLE) -- faellige Fragen "Passt der Dauerauftrag zum Ausgleich?"
 --   Funde aus finance.fn_balance_order_findings ohne die, zu denen der Merker finance.balance_order_notices schweigt: kept sperrt Richtung und Betrag fuer immer,
---   bei new das ganze Konto; taken nur, solange es die juengste Antwort zum Konto ist. asked kommt wie beim Preis nach spending_price_reask_days wieder,
+--   bei new das ganze Konto; taken nur denselben Auftrag und nur, solange es die juengste Antwort zum Konto ist. asked kommt wie beim Preis nach spending_price_reask_days wieder,
 --   hoechstens spending_price_max_asks Mal; ein Kontowechsel zaehlt nicht neu.
 --   Rueckgabe {ok:true, items:[Fund + recipient_person_id]} nach account_id.
 --   Familie: fn_balance_order_recipient(source_id, target_id) (READ) = Person, die gefragt wird: der Partner, dem das Quellkonto gehoert, wenn auch das Ziel seines
 --     oder ein Haushaltskonto ist („So gerechnet“ zeigt dessen Zahlungen), sonst der Owner.
 --   Familie: fn_balance_order_item(notice_id) (READ) = die Meldung, neu gerechnet: Fund + gewaehlte source_account_id und was dort fehlt (source_short). sources nur, was
---     die gefragte Person waehlen darf; faellt das gewaehlte Konto weg, ist die Quelle wieder offen. NULL: beantwortet, oder Richtung oder Betrag stimmen auch
---     fuer die naechste Ausfuehrung nicht mehr (fn_balance_order_findings.p_asked).
+--     die gefragte Person waehlen darf; faellt das gewaehlte Konto weg, ist die Quelle wieder offen. NULL: beantwortet, oder Richtung oder Betrag stimmen heute
+--     nicht mehr.
 --   Familie: fn_balance_order_wait(account_id) (READ) = heute nicht fragen, denn zum Konto ist eine andere Frage offen (Abbuchungstag, Kreditkarte; in jedem Chat,
 --     hoechstens balance_order_wait_days alt), „Geld wird knapp“ kam heute, oder heute kam ein Auszug (seine Antwort nennt den Engpass). Ob „Geld wird knapp“ noch
 --     kommen kann, prueft der Aufrufer (fn_account_short_pending, teuer). Liest agent.chat_prompts, darum nur unter der Host-Rolle.
@@ -40,7 +40,7 @@ DECLARE
 BEGIN
     SELECT * INTO n FROM finance.balance_order_notices x WHERE x.id = p_notice_id AND x.status = 'asked';
     IF NOT FOUND THEN RETURN NULL; END IF;
-    f := finance.fn_balance_order_findings(core.fn_today(), n.account_id, n.new_amount)->'items'->0;
+    f := finance.fn_balance_order_findings(core.fn_today(), n.account_id)->'items'->0;
     IF f->>'direction' IS DISTINCT FROM n.direction OR (f->>'new_amount')::numeric IS DISTINCT FROM n.new_amount THEN RETURN NULL; END IF;
     IF n.direction <> 'new' THEN RETURN f; END IF;
     v_all := EXISTS (SELECT 1 FROM core.fn_household_persons() hp WHERE hp.person_id = n.person_id AND hp.role = 'owner');
@@ -107,7 +107,8 @@ BEGIN
                             WHERE n.account_id = (f->>'account_id')::int AND n.direction = f->>'direction'
                               AND (n.new_amount = (f->>'new_amount')::numeric OR (n.direction = 'new' AND n.status = 'kept'))
                               AND CASE n.status WHEN 'kept' THEN true
-                                                WHEN 'taken' THEN NOT EXISTS (SELECT 1 FROM finance.balance_order_notices y WHERE y.account_id = n.account_id AND y.answered_at > n.answered_at)
+                                                WHEN 'taken' THEN n.order_root_id IS NOT DISTINCT FROM (f->>'order_root_id')::int
+                                                                  AND NOT EXISTS (SELECT 1 FROM finance.balance_order_notices y WHERE y.account_id = n.account_id AND y.answered_at > n.answered_at)
                                                 ELSE n.ask_count >= v_asks OR n.asked_at >= now() - make_interval(days => v_reask) END)), '[]'::jsonb));
 END;
 $$;

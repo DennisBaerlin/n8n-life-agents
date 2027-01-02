@@ -1822,6 +1822,7 @@ CREATE INDEX IF NOT EXISTS idx_debit_day_notices_person ON finance.debit_day_not
 -- Luecke doppelt; aendert sich Richtung oder Betrag, ersetzt eine neue Zeile die offene.
 -- source_account_id NULL = noch kein Konto gewaehlt. told_on = Tag der Meldung; der Merker (core.fn_notify_told) nennt kein Datum.
 -- status: asked (gefragt, offen) | taken (uebernommen) | kept (bleibt; new sperrt das ganze Konto, up/down nur diesen Betrag).
+-- order_root_id = Wurzel des Auftrags, den das Ja geaendert hat: taken sperrt nur ihn, ein zweiter Auftrag kann denselben neuen Betrag brauchen.
 -- ============================================================
 CREATE TABLE IF NOT EXISTS finance.balance_order_notices (
     id                serial PRIMARY KEY,
@@ -1829,6 +1830,7 @@ CREATE TABLE IF NOT EXISTS finance.balance_order_notices (
     direction         text          NOT NULL CHECK (direction IN ('up', 'down', 'new')),
     new_amount        numeric(12,2) NOT NULL CHECK (new_amount > 0),
     source_account_id int           REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    order_root_id     int           REFERENCES finance.recurring_payments(id) ON DELETE SET NULL,
     person_id         text          NOT NULL CHECK (btrim(person_id) <> ''),
     status            text          NOT NULL DEFAULT 'asked' CHECK (status IN ('asked', 'taken', 'kept')),
     asked_at          timestamptz   NOT NULL DEFAULT now(),

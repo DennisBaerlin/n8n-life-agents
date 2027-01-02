@@ -3,7 +3,8 @@
 --   einmal ohne Antwort und einmal mit „Ja“ auf jede Frage (asks = so viele Fragen sind dann richtig). Alle Abweichungen stehen zusammen im Fehler.
 --   Aufbau: {H} = Haushaltskonto mit 1.465,98 im Monat und geschaetztem Alltag 60 (Auszug bis 12 Tage vor heute), {G} = Girokonto mit 2.800 Gehalt am 27.,
 --   600 Zahlungen und 400 festem Alltag. Soll wie in test_fn_balance_order_findings.sql, NULL = keine Frage.
---   Regel: erhoehen auf den kleinsten Betrag der naechsten drei Ausfuehrungen, senken auf den groessten, dabei zaehlt Geld erst, wenn es einmal da war.
+--   Regel: gefragt wird nach dem Betrag der naechsten Ausfuehrung, und nur, wenn die zwei danach beim Erhoehen mindestens, beim Senken hoechstens so viel brauchen.
+--   Beim Senken zaehlt Geld erst, wenn es einmal da war.
 -- Werte erfunden.
 BEGIN;
 UPDATE finance.accounts SET status = 'closed';
@@ -103,8 +104,8 @@ CREATE FUNCTION pg_temp.txt(i jsonb) RETURNS text LANGUAGE sql AS $$
          || ' | ' || COALESCE(i->>'source_short', '-') || ' | ' || (i->>'buffer_now')
          || ' | ' || COALESCE((i->'cause'->>'name') || ' ' || (i->'cause'->>'monthly') || ' ab ' || (i->'cause'->>'from'), '-') $$;
 
--- Antworten je Tag in der Reihenfolge von p_days; p_yes = jede Frage wird uebernommen, die spaeteren Tage sehen den neuen Auftrag; p_asked = Betrag einer schon gestellten Frage
-CREATE FUNCTION pg_temp.walk(p_case text, p_setup text, p_days date[], p_yes boolean, p_asked numeric DEFAULT NULL) RETURNS text[] LANGUAGE plpgsql AS $$
+-- Antworten je Tag in der Reihenfolge von p_days; p_yes = jede Frage wird uebernommen, die spaeteren Tage sehen den neuen Auftrag
+CREATE FUNCTION pg_temp.walk(p_case text, p_setup text, p_days date[], p_yes boolean) RETURNS text[] LANGUAGE plpgsql AS $$
 DECLARE h int; g int; d date; r jsonb; i jsonb; v_out text[] := '{}'; v_est text;
 BEGIN
   BEGIN
@@ -119,7 +120,7 @@ BEGIN
       PERFORM pg_temp.est(h, d - 12), pg_temp.bought(h, d);
       v_est := finance.fn_balance_order_need(h, d, d)->>'everyday_estimate';
       IF v_est::numeric <> 60 THEN RAISE EXCEPTION 'FAIL [% Aufbau]: Alltag % am %', p_case, v_est, d; END IF;
-      r := finance.fn_balance_order_findings(d, NULL, p_asked);
+      r := finance.fn_balance_order_findings(d);
       SELECT e INTO i FROM jsonb_array_elements(r->'items') e WHERE (e->>'account_id')::int = h;
       IF jsonb_array_length(r->'items') <> (i IS NOT NULL)::int THEN RAISE EXCEPTION 'FAIL [% Anzahl am %]: %', p_case, d, r; END IF;
       v_out := v_out || pg_temp.txt(i);
@@ -166,9 +167,9 @@ INSERT INTO bot_case VALUES
   ('8 Ziel-Geld reicht fuer drei Kaeufe', 'SELECT pg_temp.ord({G},{H},1650), pg_temp.saved({H},300)', 0),
   -- 600 reichen bis zum 15.6.: senken geht, erhoeht wird erst zum 1.7.
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', 'SELECT pg_temp.ord({G},{H},1650), pg_temp.saved({H},600)', 2),
-  -- 1.2.: 1.645,98 + 50 -> 1.700, 1.3.: 1.605,98 -> 1.650, 1.4.: 1.515,98 -> 1.550. An allen dreien zu wenig: der kleinste Betrag
+  -- 1.2.: 1.645,98 + 50 -> 1.700, 1.3.: 1.605,98 -> 1.650, 1.4.: 1.515,98 -> 1.550: still, bis die Raten vorbei sind
   ('9 zwei Ratenkaeufe laufen aus', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.pay({H},''Ratenkauf 1'',-90,15,''2026-12-01'',''2027-02-16''), pg_temp.pay({H},''Ratenkauf 2'',-90,15,''2027-01-01'',''2027-03-16'')', 1),
-  -- 1.550, 1.600, 1.650: der groesste reicht immer
+  -- 1.2.: 1.550, 1.3. (Fenster bis 4.4.): 1.600, ab 1.4. (bis 4.5.): 1.615,98 -> 1.650: still, bis beide mitzaehlen
   ('9b zwei Zahlungen kommen dazu', 'SELECT pg_temp.ord({G},{H},2500), pg_temp.pay({H},''Kurs 1'',-50,1,''2027-04-01''), pg_temp.pay({H},''Kurs 2'',-50,1,''2027-05-01'')', 1),
   -- ab 1.4. 1.515,98 - 300 = 1.215,98, davor mit 600 nur 915,98
   ('10 Nebenjob sinkt ab 1.4.', 'SELECT pg_temp.ord({G},{H},1550), pg_temp.change(pg_temp.pay({H},''Nebenjob'',600),''2027-04-01'',300)', 1),
@@ -205,6 +206,9 @@ SELECT c, d::date, NULL FROM (VALUES
   ('7 Wochen-Eingang ab 29.3.',       '{2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-02-26,2027-02-27,2027-03-12,2027-03-28}'),
   ('8 Ziel-Geld reicht fuer drei Kaeufe', '{2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-02-27,2027-03-12,2027-03-16,2027-03-30,2027-04-12}'),
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', '{2027-03-30,2027-05-30}'),
+  ('9 zwei Ratenkaeufe laufen aus',   '{2027-01-12,2027-01-29,2027-01-30,2027-02-12}'),
+  ('9b zwei Zahlungen kommen dazu',   '{2027-01-12,2027-01-29,2027-01-30,2027-02-12}'),
+  ('10 Nebenjob sinkt ab 1.4.',       '{2027-01-12,2027-01-29,2027-01-30,2027-02-12}'),
   ('11 erster Termin uebersprungen',  '{2027-01-30,2027-02-27,2027-03-30,2027-04-01,2027-04-12,2027-04-30}'),
   ('a Kita ab 15.4. eingetragen',     '{2026-12-30,2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-02-27,2027-03-12,2027-04-12}'),
   ('b Ratenkauf nur noch bis 15.2.',  '{2026-12-12,2026-12-30,2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-03-12}'),
@@ -227,13 +231,9 @@ SELECT c, d::date, replace(want, '{S}', d2) FROM (VALUES
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', 'down 1650.00 > 1550 ab {S} | G | - | 184.02 | -', '{2027-01-12}', '2027-02-01'),
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', 'down 1650.00 > 1550 ab {S} | G | - | 184.02 | -', '{2027-01-30}', '2027-03-01'),
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', 'down 1650.00 > 1550 ab {S} | G | - | 184.02 | -', '{2027-02-27}', '2027-04-01'),
-  -- gezeigt wird die Ausfuehrung, aus der der Betrag stammt
-  ('9 zwei Ratenkaeufe laufen aus', 'up 1400.00 > 1550 ab {S} | G | - | -65.98 | -', '{2027-01-12,2027-01-29}', '2027-02-01'),
-  ('9 zwei Ratenkaeufe laufen aus', 'up 1400.00 > 1550 ab {S} | G | - | -65.98 | -', '{2027-01-30,2027-02-12}', '2027-03-01'),
-  ('9b zwei Zahlungen kommen dazu', 'down 2500.00 > 1650 ab {S} | G | - | 934.02 | -', '{2027-01-12,2027-01-29}', '2027-02-01'),
-  ('9b zwei Zahlungen kommen dazu', 'down 2500.00 > 1650 ab {S} | G | - | 934.02 | -', '{2027-01-30,2027-02-12}', '2027-03-01'),
-  ('10 Nebenjob sinkt ab 1.4.',    'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-01-12,2027-01-29}', '2027-02-01'),
-  ('10 Nebenjob sinkt ab 1.4.',    'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-01-30,2027-02-12}', '2027-03-01'),
+  ('9 zwei Ratenkaeufe laufen aus', 'up 1400.00 > 1550 ab {S} | G | - | -65.98 | -', '{2027-02-27,2027-03-12}', '2027-04-01'),
+  ('9b zwei Zahlungen kommen dazu', 'down 2500.00 > 1650 ab {S} | G | - | 934.02 | -', '{2027-02-27,2027-03-12}', '2027-04-01'),
+  ('10 Nebenjob sinkt ab 1.4.',    'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-02-27,2027-03-12}', '2027-04-01'),
   ('10 Nebenjob sinkt ab 1.4.',    'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-04-12}', '2027-05-01'),
   ('11 erster Termin uebersprungen', 'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-05-01,2027-05-12}', '2027-06-01'),
   ('c Nebenjob 300, ab 27.4. 500', 'down 1200.00 > 1050 ab {S} | G | - | 234.02 | -', '{2027-04-27,2027-04-28}', '2027-05-01'),
@@ -295,27 +295,5 @@ BEGIN
   END LOOP;
   IF v_n > 0 THEN RAISE EXCEPTION 'FAIL: % Abweichungen%', v_n, v_bad; END IF;
   RAISE NOTICE 'PASS [Uebergang]';
-END $$;
-
--- Eine schon gestellte Frage gilt weiter, solange ihr Betrag zu den naechsten Ausfuehrungen passt: Mit jedem Stichtag rueckt am Ende eine neue dazu, die
---   eine neue Frage verhindern darf, die alte aber nicht ungueltig macht. 1.6. liegt im Fenster ab 1.5. (bis 4.6.), der 14.5. im Fenster ab 1.5.
-DO $$
-DECLARE c record; v_got text[];
-BEGIN
-  FOR c IN SELECT * FROM (VALUES
-    ('Nebenjob ab 1.6., neu', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.pay({H},''Nebenjob'',300,1,''2027-06-01'')', NULL::numeric,
-      ARRAY['up 1400.00 > 1550 ab 2027-02-01 | G | - | -65.98 | -', NULL, NULL, NULL]),
-    ('Nebenjob ab 1.6., 1.550 gefragt', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.pay({H},''Nebenjob'',300,1,''2027-06-01'')', 1550,
-      ARRAY['up 1400.00 > 1550 ab 2027-02-01 | G | - | -65.98 | -', 'up 1400.00 > 1550 ab 2027-03-01 | G | - | -65.98 | -', 'up 1400.00 > 1550 ab 2027-04-01 | G | - | -65.98 | -', NULL]),
-    ('Nebenjob ab 1.6., 1.600 gefragt', 'SELECT pg_temp.ord({G},{H},1400), pg_temp.pay({H},''Nebenjob'',300,1,''2027-06-01'')', 1600, ARRAY[NULL, NULL, NULL, NULL]::text[]),
-    ('Kita ab 14.5., neu', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.pay({H},''Kita'',-150,14,''2027-05-14'')', NULL,
-      ARRAY['down 1700.00 > 1550 ab 2027-02-01 | G | - | 234.02 | -', NULL, NULL, NULL]),
-    ('Kita ab 14.5., 1.550 gefragt', 'SELECT pg_temp.ord({G},{H},1700), pg_temp.pay({H},''Kita'',-150,14,''2027-05-14'')', 1550,
-      ARRAY['down 1700.00 > 1550 ab 2027-02-01 | G | - | 234.02 | -', 'down 1700.00 > 1550 ab 2027-03-01 | G | - | 234.02 | -', 'down 1700.00 > 1550 ab 2027-04-01 | G | - | 234.02 | -', NULL])
-  ) x(n, setup, asked, want) LOOP
-    v_got := pg_temp.walk(c.n, c.setup, '{2027-01-29,2027-01-30,2027-02-27,2027-03-30}', false, c.asked);
-    IF v_got IS DISTINCT FROM c.want THEN RAISE EXCEPTION 'FAIL [%]: % statt %', c.n, v_got, c.want; END IF;
-  END LOOP;
-  RAISE NOTICE 'PASS [gestellte Frage]';
 END $$;
 ROLLBACK;

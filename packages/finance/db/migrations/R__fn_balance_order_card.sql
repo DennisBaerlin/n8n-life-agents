@@ -3,7 +3,7 @@
 --   Bild nach Vorlage notice; die Text-Fassung nennt dieselben Angaben, auch den gelben Streifen (Zeilenart warning). Abschalten nur an der Text-Fassung.
 --   Eingabe p_payload {item (finance.fn_balance_order_item), view?, not_source?}, p_footer (Katalog-Key der Fusszeile der Text-Fassung | NULL).
 --     view order (Vorgabe)  Vorher/Nachher bzw. Betrag, Gilt ab, Wann; blauer Streifen: Geaendert wird bei der Bank. Gelb: So viel fehlt danach auf der Quelle.
---     view calc             „So gerechnet“: die Zeilen aus fn_balance_order_need, aus denen der Betrag stammt (calc_on), darunter, was ohne diesen Auftrag schon ankommt.
+--     view calc             „So gerechnet“: die Zeilen aus fn_balance_order_need, aus denen der Betrag stammt (on_date), darunter, was ohne diesen Auftrag schon ankommt.
 --     view accounts         Kontowahl, auch immer, solange keine Quelle feststeht: hoechstens balance_order_max_accounts Konten ausser not_source, zwei je Reihe.
 --   Rueckgabe {card, options}; Schluessel yes, no, calc, other, src_<konto>.
 --   Familie: fn_balance_order_words(item) (READ) = Textbausteine {out „Vom Haushaltskonto“, on, onto, src „Vom Girokonto“, where „bei Lindenbank“}. Der deutsche
@@ -75,7 +75,7 @@ BEGIN
         jsonb_build_object('key', 'no', 'label_key', CASE WHEN v_new THEN 'finance.balance_order.btn_none' ELSE 'finance.balance_order.btn_keep' END, 'row', 1));
 
     IF v_view = 'calc' THEN
-        v_need := finance.fn_balance_order_need((i->>'account_id')::int, (i->>'calc_on')::date, core.fn_today(), CASE WHEN i->>'direction' = 'down' THEN core.fn_today() END);
+        v_need := finance.fn_balance_order_need((i->>'account_id')::int, (i->>'on_date')::date, core.fn_today(), CASE WHEN i->>'direction' = 'down' THEN core.fn_today() END);
         v_in := (SELECT COALESCE(jsonb_agg(e ORDER BY (e->>'monthly')::numeric DESC, o), '[]'::jsonb)
                    FROM jsonb_array_elements((v_need->'incomes') || (v_need->'orders')) WITH ORDINALITY x(e, o) WHERE e->'head_id' IS DISTINCT FROM i->'order_head_id');
         v_have := (SELECT COALESCE(sum((e->>'monthly')::numeric), 0) FROM jsonb_array_elements(v_in) e);

@@ -481,12 +481,13 @@ BEGIN
   PERFORM pg_temp.soll('F2 danach', pg_temp.rest('f2'), 5.5);
 
   -- [F3] pausierter Kredit, dessen Kette zu Ende war: 4.000 traegt 270, 1.000 traegt 258,81 -> 85.528,81. Er laeuft ab heute wieder, beide gehoeren zum ersten neuen
-  --      Termin und tragen seinen Zins einmal -> 85.270; gebucht und auf der Karte. Mit neuem Tag oder neuer Rate dasselbe
+  --      Termin und tragen seinen Zins einmal -> 85.270; gebucht und auf der Karte. Mit neuem Tag oder neuer Rate dasselbe. Alter und neuer Tag liegen nie
+  --      nach der ersten Zahlung, auch am Monatsende: Sonst laege der erste neue Termin mehr als einen Monat nach ihr, und sie truege eigenen Zins
   FOR m IN 1..3 LOOP
-    PERFORM pg_temp.kredit('f3' || m, 90000, 3.6, 800, (t - interval '4 months')::date); SELECT * INTO k FROM kr WHERE name = 'f3' || m;
+    PERFORM pg_temp.kredit('f3' || m, 90000, 3.6, 800, (t - 3 - interval '4 months')::date); SELECT * INTO k FROM kr WHERE name = 'f3' || m;
     UPDATE finance.recurring_payments SET valid_to = t - 75, status = 'paused' WHERE id = k.rp; UPDATE finance.loans SET status = 'paused' WHERE id = k.loan;
     x := pg_temp.gut('F3', pg_temp.zahl(k.name, 4000, t - 3)); y := pg_temp.gut('F3', pg_temp.zahl(k.name, 1000, t - 1)); PERFORM pg_temp.soll('F3 vorher', pg_temp.rest(k.name), 85528.81);
-    v := pg_temp.gut('F3', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'status', 'active') || CASE m WHEN 2 THEN jsonb_build_object('schedule_day_of_month', extract(day FROM t - 5)::int % 28 + 1)
+    v := pg_temp.gut('F3', finance.fn_set_loan(jsonb_build_object('loan_id', k.loan, 'status', 'active') || CASE m WHEN 2 THEN jsonb_build_object('schedule_day_of_month', LEAST(extract(day FROM t - 4)::int, 28))
                                                                                                                      WHEN 3 THEN '{"monthly_annuity": 700}' ELSE '{}' END));
     PERFORM pg_temp.wahr('F3 ' || m, pg_temp.zins(x) = 270 AND pg_temp.zins(y) = 0 AND pg_temp.rest(k.name) = 85270 AND pg_temp.stand(k.name) = 'active'
             AND (SELECT count(*) FROM jsonb_array_elements(v->'card_lines') l WHERE l->>'value' LIKE 'finance.note.loan\_resplit\_%') = 1

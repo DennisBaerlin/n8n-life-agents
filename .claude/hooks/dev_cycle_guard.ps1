@@ -68,7 +68,7 @@ foreach ($d in $stampDirs.Keys) {
 $isFileTool = $j -and ([string]$j.tool_name -in @('Edit', 'Write', 'NotebookEdit'))
 if ($stampProbe -match '(?i)(\S*[*?\[$+`]\S*\.local[\\/]|\.local[\\/]\S*[*?\[$+`~])' -or $stampProbe -match '(?i)Join-Path[^;|\n]*\.local[^;|\n]*[$(+]') {
   $writes = $true
-  if (-not $isFileTool) { try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $writes = (Test-ShellWrite $stampProbe) -or ($stampProbe -match '>') } catch { } }
+  if (-not $isFileTool) { try { . (Join-Path $PSScriptRoot 'lib\grant_window.ps1'); $writes = (Test-ShellWrite $stampProbe) -or ((Remove-HarmlessRedirect $stampProbe ([string]$j.tool_name)) -match '>') } catch { } }
   if ($writes) { & $stampDeny 'privacy_review_stamps' ' Meint der Befehl einen anderen Ordner unter .local: das Ziel ausschreiben (ohne Variable, Platzhalter oder Kurzname).' }
 }
 if (-not $j) { exit 0 }

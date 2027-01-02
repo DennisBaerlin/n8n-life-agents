@@ -61,7 +61,7 @@ DO $$
 DECLARE
   h int; g int; v_ord int; v_id int; v_dom int; v_amt numeric; v_sign int; v_at date; d date; i jsonb; v_log text; v_kind text; v_marks date[]; v_last text; v_until date;
   v_a numeric; v_b numeric; v_ups int := 0; v_downs int := 0; v_again int := 0; v_days int := 0; v_kinds text[] := '{}';
-  v_open text; v_wait int; v_late int := 0; v_temp boolean; v_temps int := 0;
+  v_open text; v_wait int; v_late int := 0; v_temp boolean; v_temps int := 0; v_later int := 0;
 BEGIN
   FOR k IN 1..32 LOOP
     BEGIN
@@ -80,11 +80,12 @@ BEGIN
         v_log := v_log || ', 20 bis 2029';
       END IF;
       FOR e IN 1..pg_temp.pick(1, 4) LOOP
-        v_kind := (ARRAY['start', 'start', 'ende', 'pause', 'betrag', 'betrag', 'tag', 'ausfall', 'auftrag', 'ziel', 'befristet', 'auftrag_bis'])[pg_temp.pick(1, 12)];
+        v_kind := (ARRAY['start', 'start', 'ende', 'pause', 'betrag', 'betrag', 'tag', 'ausfall', 'auftrag', 'ziel', 'befristet', 'auftrag_bis', 'rate', 'rate', 'rate'])[pg_temp.pick(1, 15)];
         v_at := '2027-02-01'::date + pg_temp.pick(0, 120); v_amt := 10 * CASE WHEN v_kind IN ('befristet', 'auftrag_bis') THEN pg_temp.pick(1, 9) ELSE pg_temp.pick(3, 35) END; v_sign := (ARRAY[-1, 1])[pg_temp.pick(1, 2)];
         CASE v_kind
           WHEN 'start' THEN PERFORM pg_temp.pay(h, v_sign * v_amt, LEAST(extract(day FROM v_at), 28)::int, v_at);
           WHEN 'ende' THEN PERFORM pg_temp.pay(h, v_sign * v_amt, pg_temp.pick(1, 28), '2020-01-01', v_at);
+          WHEN 'rate' THEN PERFORM pg_temp.pay(h, -v_amt, pg_temp.pick(1, 28), '2020-01-01', v_at);
           WHEN 'befristet' THEN PERFORM pg_temp.pay(h, v_amt, pg_temp.pick(1, 28), CASE WHEN v_sign > 0 THEN v_at ELSE '2020-01-01' END, '2029-01-01');
           WHEN 'auftrag_bis' THEN PERFORM pg_temp.pay(g, -v_amt, v_dom, CASE WHEN v_sign > 0 THEN v_at ELSE '2020-01-01' END, v_at + pg_temp.pick(35, 150), h);
           WHEN 'pause' THEN PERFORM pg_temp.change(pg_temp.pay(h, v_sign * v_amt, pg_temp.pick(1, 28)), v_at + 20, v_sign * v_amt, NULL, v_at - 25);
@@ -129,7 +130,7 @@ BEGIN
         END IF;
         CONTINUE WHEN i IS NULL;
         v_again := v_again + (v_last IS NOT NULL)::int; v_ups := v_ups + (i->>'direction' = 'up')::int; v_downs := v_downs + (i->>'direction' = 'down')::int;
-        v_last := i->>'direction'; v_temps := v_temps + v_temp::int;
+        v_last := i->>'direction'; v_temps := v_temps + v_temp::int; v_later := v_later + (i->>'calc_on' <> i->>'on_date')::int;
         v_id := pg_temp.change((i->>'order_head_id')::int, (i->>'on_date')::date, -(i->>'new_amount')::numeric);
         v_until := (SELECT max(o) FROM (SELECT o FROM finance.fn_recurring_link_dates(v_id, (i->>'on_date')::date) o ORDER BY o LIMIT 3) z);
         v_log := v_log || format('; am %s %s auf %s ab %s', d, v_last, i->>'new_amount', i->>'on_date');
@@ -137,8 +138,8 @@ BEGIN
       RAISE EXCEPTION USING ERRCODE = 'RS001', MESSAGE = 'rollback';
     EXCEPTION WHEN SQLSTATE 'RS001' THEN NULL; END;
   END LOOP;
-  IF v_ups < 15 OR v_downs < 15 OR v_again < 10 OR v_late < 8 OR v_temps < 5 OR NOT v_kinds @> '{start,ende,pause,betrag,tag,ausfall,auftrag,ziel,befristet,auftrag_bis}' THEN
-    RAISE EXCEPTION 'FAIL [Umfang]: % hoch, % runter, % Folgefragen, % spaet, % neben Befristetem, %', v_ups, v_downs, v_again, v_late, v_temps, v_kinds; END IF;
-  RAISE NOTICE 'PASS [kein Hin und Her] % Tage, % hoch, % runter, % Folgefragen, % spaete Ja, % neben Befristetem', v_days, v_ups, v_downs, v_again, v_late, v_temps;
+  IF v_ups < 15 OR v_downs < 15 OR v_again < 10 OR v_late < 8 OR v_temps < 5 OR v_later < 5 OR NOT v_kinds @> '{rate,start,ende,pause,betrag,tag,ausfall,auftrag,ziel,befristet,auftrag_bis}' THEN
+    RAISE EXCEPTION 'FAIL [Umfang]: % hoch, % runter, % Folgefragen, % spaet, % neben Befristetem, % erst spaeter genug, %', v_ups, v_downs, v_again, v_late, v_temps, v_later, v_kinds; END IF;
+  RAISE NOTICE 'PASS [kein Hin und Her] % Tage, % hoch, % runter, % Folgefragen, % spaete Ja, % neben Befristetem, % erst spaeter genug', v_days, v_ups, v_downs, v_again, v_late, v_temps, v_later;
 END $$;
 ROLLBACK;

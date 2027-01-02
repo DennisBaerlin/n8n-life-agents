@@ -6,5 +6,5 @@
     {"fact": {"name": "Gilt ab", "value": "31. März"}},
     {"fact": {"name": "Wann", "value": "am Monatsende"}}
   ],
-  "hint": "Dauerauftrag bei Lindenbank selbst ändern",
+  "hint": "Ändere den Dauerauftrag bei Lindenbank selbst.",
   "stamp": "Stand 10.03.2027" }, "theme": "light" }

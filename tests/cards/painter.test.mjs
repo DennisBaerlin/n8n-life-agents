@@ -115,7 +115,7 @@ test('notice: Texte stehen in der Reihenfolge Titel, Konto, Angaben, Stand', () 
   const flagged = notice('dauerauftrag-fehlt');
   Object.assign(flagged.body[1].fact, { flag: { text: 'ins Minus', tone: 'alert' } });
   flagged.body.push({ section: { label: 'DARIN', note: '2 Posten' } });
-  assert.deepEqual(words(flagged).slice(7), ['Betrag', '1.550,00 €', 'Gilt ab', '1. Februar', 'ins Minus', 'Wann', 'am 1. jedes Monats', 'DARIN', '2 Posten', 'Dauerauftrag bei Lindenbank selbst einrichten', 'Stand 12.01.2027']);
+  assert.deepEqual(words(flagged).slice(7), ['Betrag', '1.550,00 €', 'Gilt ab', '1. Februar', 'ins Minus', 'Wann', 'am 1. jedes Monats', 'DARIN', '2 Posten', 'Richte den Dauerauftrag bei Lindenbank selbst ein.', 'Stand 12.01.2027']);
 });
 
 test('notice: die Vorlage selbst enthaelt kein Wort', () => {

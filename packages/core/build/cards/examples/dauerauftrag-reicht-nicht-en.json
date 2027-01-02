@@ -6,5 +6,5 @@
     {"fact": {"name": "Effective from", "value": "1 February"}},
     {"fact": {"name": "When", "value": "on day 1 of each month"}}
   ],
-  "hint": "Change the standing order at Lindenbank yourself",
+  "hint": "Change the standing order at Lindenbank yourself.",
   "stamp": "as of 12/01/2027" }, "theme": "light" }

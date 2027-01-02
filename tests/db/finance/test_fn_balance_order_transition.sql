@@ -3,8 +3,8 @@
 --   einmal ohne Antwort und einmal mit „Ja“ auf jede Frage (asks = so viele Fragen sind dann richtig). Alle Abweichungen stehen zusammen im Fehler.
 --   Aufbau: {H} = Haushaltskonto mit 1.465,98 im Monat und geschaetztem Alltag 60 (Auszug bis 12 Tage vor heute), {G} = Girokonto mit 2.800 Gehalt am 27.,
 --   600 Zahlungen und 400 festem Alltag. Soll wie in test_fn_balance_order_findings.sql, NULL = keine Frage.
---   Regel: gefragt wird nach dem Betrag der naechsten Ausfuehrung, und nur, wenn die zwei danach beim Erhoehen mindestens, beim Senken hoechstens so viel brauchen.
---   Beim Senken zaehlt Geld erst, wenn es einmal da war.
+--   Regel: erhoeht wird auf den kleineren Betrag aus der ersten und der dritten Ausfuehrung, gesenkt auf den der ersten, und nur, wenn die zwei danach hoechstens so viel
+--   brauchen. Beim Senken zaehlt Geld erst, wenn es einmal da war.
 -- Werte erfunden.
 BEGIN;
 UPDATE finance.accounts SET status = 'closed';
@@ -102,7 +102,8 @@ CREATE FUNCTION pg_temp.txt(i jsonb) RETURNS text LANGUAGE sql AS $$
   SELECT (i->>'direction') || ' ' || COALESCE(i->>'old_amount', '-') || ' > ' || (i->>'new_amount') || ' ab ' || (i->>'on_date')
          || ' | ' || COALESCE((SELECT a.name FROM finance.accounts a WHERE a.id = (i->>'source_account_id')::int), '-')
          || ' | ' || COALESCE(i->>'source_short', '-') || ' | ' || (i->>'buffer_now')
-         || ' | ' || COALESCE((i->'cause'->>'name') || ' ' || (i->'cause'->>'monthly') || ' ab ' || (i->'cause'->>'from'), '-') $$;
+         || ' | ' || COALESCE((i->'cause'->>'name') || ' ' || (i->'cause'->>'monthly') || ' ab ' || (i->'cause'->>'from'), '-')
+         || CASE WHEN i->>'calc_on' <> i->>'on_date' THEN ' | ' || (i->>'calc_on') ELSE '' END $$;
 
 -- Antworten je Tag in der Reihenfolge von p_days; p_yes = jede Frage wird uebernommen, die spaeteren Tage sehen den neuen Auftrag
 CREATE FUNCTION pg_temp.walk(p_case text, p_setup text, p_days date[], p_yes boolean) RETURNS text[] LANGUAGE plpgsql AS $$
@@ -214,7 +215,6 @@ SELECT c, d::date, NULL FROM (VALUES
   ('7 Wochen-Eingang ab 29.3.',       '{2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-02-26,2027-02-27,2027-03-12,2027-03-28}'),
   ('8 Ziel-Geld reicht fuer drei Kaeufe', '{2027-01-12,2027-01-29,2027-01-30,2027-02-12,2027-02-27,2027-03-12,2027-03-16,2027-03-30,2027-04-12}'),
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', '{2027-03-30,2027-05-30}'),
-  ('9 zwei Ratenkaeufe laufen aus',   '{2027-01-12,2027-01-29,2027-01-30,2027-02-12}'),
   ('9b zwei Zahlungen kommen dazu',   '{2027-01-12,2027-01-29,2027-01-30,2027-02-12}'),
   ('10 Nebenjob sinkt ab 1.4.',       '{2027-01-12,2027-01-29,2027-01-30,2027-02-12}'),
   ('11 erster Termin uebersprungen',  '{2027-01-30,2027-02-27,2027-03-30,2027-04-01,2027-04-12,2027-04-30}'),
@@ -242,6 +242,9 @@ SELECT c, d::date, replace(want, '{S}', d2) FROM (VALUES
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', 'down 1650.00 > 1550 ab {S} | G | - | 184.02 | -', '{2027-01-12}', '2027-02-01'),
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', 'down 1650.00 > 1550 ab {S} | G | - | 184.02 | -', '{2027-01-30}', '2027-03-01'),
   ('8b Ziel-Geld reicht fuer sechs Kaeufe', 'down 1650.00 > 1550 ab {S} | G | - | 184.02 | -', '{2027-02-27}', '2027-04-01'),
+  -- 1.645,98 und 1.555,98 statt 1.465,98: 1.700, 1.650, 1.550
+  ('9 zwei Ratenkaeufe laufen aus', 'up 1400.00 > 1550 ab {S} | G | - | -245.98 | - | 2027-04-01', '{2027-01-12,2027-01-29}', '2027-02-01'),
+  ('9 zwei Ratenkaeufe laufen aus', 'up 1400.00 > 1550 ab {S} | G | - | -155.98 | - | 2027-05-01', '{2027-01-30,2027-02-12}', '2027-03-01'),
   ('9 zwei Ratenkaeufe laufen aus', 'up 1400.00 > 1550 ab {S} | G | - | -65.98 | -', '{2027-02-27,2027-03-12}', '2027-04-01'),
   ('9b zwei Zahlungen kommen dazu', 'down 2500.00 > 1650 ab {S} | G | - | 934.02 | -', '{2027-02-27,2027-03-12}', '2027-04-01'),
   ('10 Nebenjob sinkt ab 1.4.',    'down 1550.00 > 1250 ab {S} | G | - | 384.02 | -', '{2027-02-27,2027-03-12}', '2027-04-01'),

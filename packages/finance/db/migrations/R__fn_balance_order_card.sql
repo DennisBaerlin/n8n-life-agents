@@ -3,8 +3,10 @@
 --   Bild nach Vorlage notice; die Text-Fassung nennt dieselben Angaben, auch den gelben Streifen (Zeilenart warning). Abschalten nur an der Text-Fassung.
 --   Eingabe p_payload {item (finance.fn_balance_order_item), view?, not_source?}, p_footer (Katalog-Key der Fusszeile der Text-Fassung | NULL).
 --     view order (Vorgabe)  Vorher/Nachher bzw. Betrag, Gilt ab, Wann; blauer Streifen: Geaendert wird bei der Bank. Gelb: So viel fehlt danach auf der Quelle.
---     view calc             „So gerechnet“: die Zeilen aus fn_balance_order_need, aus denen der Betrag stammt (on_date), darunter, was ohne diesen Auftrag schon ankommt.
+--     view calc             „So gerechnet“: die Zeilen aus fn_balance_order_need, aus denen der Betrag stammt (calc_on), darunter, was ohne diesen Auftrag schon ankommt.
 --     view accounts         Kontowahl, auch immer, solange keine Quelle feststeht: hoechstens balance_order_max_accounts Konten ausser not_source, zwei je Reihe.
+--   Liegt calc_on nach on_date, nennt der Satz weder Summe noch Datum fuer die Zeit bis dahin: Jahreszahlungen zaehlen anteilig und der geschaetzte Alltag gar nicht, beides waere
+--   oft falsch. Wie viel wann fehlt, rechnet „Geld wird knapp“.
 --   Rueckgabe {card, options}; Schluessel yes, no, calc, other, src_<konto>.
 --   Familie: fn_balance_order_words(item) (READ) = Textbausteine {out „Vom Haushaltskonto“, on, onto, src „Vom Girokonto“, where „bei Lindenbank“}. Der deutsche
 --   Artikel geht nur bei Namen auf „konto“, sonst steht „Konto“ davor; Banken stehen ohne Artikel.
@@ -52,6 +54,7 @@ DECLARE
     v_buffer jsonb   := core.fn_ui_money(core.fn_config_require('finance', 'finance', 'balance_order_buffer')::numeric, v_cur);
     v_start  jsonb   := core.fn_ui_day((p_payload->'item'->>'on_date')::date);
     v_when   jsonb   := finance.fn_card_month_day((p_payload->'item'->>'day')::int);
+    v_soon   boolean := p_payload->'item'->>'calc_on' <> p_payload->'item'->>'on_date';   -- der Bedarf sinkt gleich wieder
     v_need   jsonb;
     v_have   numeric;
     v_in     jsonb;
@@ -73,29 +76,32 @@ BEGIN
         jsonb_build_object('key', 'no', 'label_key', CASE WHEN v_new THEN 'finance.balance_order.btn_none' ELSE 'finance.balance_order.btn_keep' END, 'row', 1));
 
     IF v_view = 'calc' THEN
-        v_need := finance.fn_balance_order_need((i->>'account_id')::int, (i->>'on_date')::date, core.fn_today(), CASE WHEN i->>'direction' = 'down' THEN core.fn_today() END);
+        v_need := finance.fn_balance_order_need((i->>'account_id')::int, (i->>'calc_on')::date, core.fn_today(), CASE WHEN i->>'direction' = 'down' THEN core.fn_today() END);
         v_in := (SELECT COALESCE(jsonb_agg(e ORDER BY (e->>'monthly')::numeric DESC, o), '[]'::jsonb)
                    FROM jsonb_array_elements((v_need->'incomes') || (v_need->'orders')) WITH ORDINALITY x(e, o) WHERE e->'head_id' IS DISTINCT FROM i->'order_head_id');
         v_have := (SELECT COALESCE(sum((e->>'monthly')::numeric), 0) FROM jsonb_array_elements(v_in) e);
-        v_title := 'finance.balance_order.title_calc';
+        v_title := CASE WHEN v_soon THEN 'finance.balance_order.title_calc_from' ELSE 'finance.balance_order.title_calc' END;
         v_reason := CASE WHEN v_have >= (v_need->>'outflow')::numeric THEN 'finance.balance_order.calc_covered'
                          WHEN v_have > 0 THEN 'finance.balance_order.calc_rest' ELSE 'finance.balance_order.calc_all' END;
         v_ask := CASE WHEN v_new THEN 'finance.balance_order.calc_ask_setup' ELSE 'finance.balance_order.calc_ask_change' END;
-        v_vals := v_vals || jsonb_build_object('have', core.fn_ui_money(v_have, v_cur), 'left', core.fn_ui_money(v_have - (v_need->>'outflow')::numeric, v_cur),
+        v_vals := v_vals || jsonb_build_object('outflow', core.fn_ui_money((v_need->>'outflow')::numeric, v_cur), 'have', core.fn_ui_money(v_have, v_cur), 'left', core.fn_ui_money(v_have - (v_need->>'outflow')::numeric, v_cur),
             'step', core.fn_ui_money(core.fn_config_require('finance', 'finance', 'balance_order_step')::numeric, v_cur) || '{"trim": true}'::jsonb);
     ELSE
         v_title := CASE i->>'direction' WHEN 'new' THEN 'finance.balance_order.title_missing' WHEN 'down' THEN 'finance.balance_order.title_high'
                         ELSE CASE WHEN v_left < 0 THEN 'finance.balance_order.title_short' ELSE 'finance.balance_order.title_tight' END END;
         v_reason := CASE i->>'direction'
-            WHEN 'new'  THEN CASE WHEN v_left < 0 THEN 'finance.balance_order.reason_missing' ELSE 'finance.balance_order.reason_missing_tight' END
+            WHEN 'new'  THEN CASE WHEN v_soon THEN 'finance.balance_order.reason_missing_soon' WHEN v_left < 0 THEN 'finance.balance_order.reason_missing' ELSE 'finance.balance_order.reason_missing_tight' END
             WHEN 'down' THEN CASE WHEN jsonb_typeof(i->'cause') = 'object' THEN 'finance.balance_order.reason_high_cause' ELSE 'finance.balance_order.reason_high' END
-            ELSE CASE WHEN v_left < 0 THEN 'finance.balance_order.reason_short' ELSE 'finance.balance_order.reason_tight' END END;
+            ELSE CASE WHEN v_soon THEN CASE WHEN v_left < 0 THEN 'finance.balance_order.reason_short_soon' ELSE 'finance.balance_order.reason_tight_soon' END
+                      WHEN v_left < 0 THEN 'finance.balance_order.reason_short' ELSE 'finance.balance_order.reason_tight' END END;
         IF jsonb_typeof(i->'cause') = 'object' THEN
             v_vals := v_vals || jsonb_build_object('name', i->'cause'->'name', 'amount', core.fn_ui_money((i->'cause'->>'monthly')::numeric, v_cur),
                 'month', core.fn_ui_tpl((ARRAY['core.fmt.month_1', 'core.fmt.month_2', 'core.fmt.month_3', 'core.fmt.month_4', 'core.fmt.month_5', 'core.fmt.month_6',
                     'core.fmt.month_7', 'core.fmt.month_8', 'core.fmt.month_9', 'core.fmt.month_10', 'core.fmt.month_11', 'core.fmt.month_12'])[extract(month FROM (i->'cause'->>'from')::date)::int]));
         END IF;
-        v_ask := CASE WHEN v_view = 'accounts' THEN 'finance.balance_order.ask_account' WHEN v_new THEN 'finance.balance_order.ask_setup' ELSE 'finance.balance_order.ask_change' END;
+        v_ask := CASE WHEN v_view = 'accounts' THEN 'finance.balance_order.ask_account'
+                      WHEN v_soon THEN CASE WHEN v_new THEN 'finance.balance_order.calc_ask_setup' ELSE 'finance.balance_order.calc_ask_change' END
+                      WHEN v_new THEN 'finance.balance_order.ask_setup' ELSE 'finance.balance_order.ask_change' END;
     END IF;
     v_say := jsonb_build_object('key', 'finance.balance_order.ask', 'params', jsonb_build_object('reason', core.fn_ui_tpl(v_reason, v_vals), 'ask', core.fn_ui_tpl(v_ask, w)));
 
@@ -168,7 +174,7 @@ BEGIN
             'lines', v_lines || CASE WHEN NULLIF(p_footer, '') IS NOT NULL THEN jsonb_build_array(jsonb_build_object('kind', 'hint', 'key', p_footer)) ELSE '[]'::jsonb END,
             'extra_buttons', jsonb_build_array(jsonb_build_object('label_key', 'core.reminders.btn_off', 'data', 'cron_off:remind_balance_order', 'text_only', true)),
             'picture', jsonb_build_object('template', 'notice', 'caption', v_say,
-                'data', v_data || jsonb_build_object('title', core.fn_ui_tpl(v_title),
+                'data', v_data || jsonb_build_object('title', core.fn_ui_tpl(v_title, jsonb_build_object('day', core.fn_ui_day((i->>'calc_on')::date))),
                     'stamp', core.fn_ui_tpl('core.list.stamp', jsonb_build_object('date', core.fn_ui_date(core.fn_today())))))));
 END;
 $$;

@@ -70,7 +70,8 @@ CREATE FUNCTION pg_temp.txt(i jsonb) RETURNS text LANGUAGE sql AS $$
   SELECT (i->>'direction') || ' ' || COALESCE(i->>'old_amount', '-') || ' > ' || (i->>'new_amount') || ' ab ' || (i->>'on_date')
          || ' | ' || COALESCE((SELECT a.name FROM finance.accounts a WHERE a.id = (i->>'source_account_id')::int), '-')
          || ' | ' || COALESCE(i->>'source_short', '-') || ' | ' || (i->>'buffer_now')
-         || ' | ' || COALESCE((i->'cause'->>'name') || ' ' || (i->'cause'->>'monthly') || ' ab ' || (i->'cause'->>'from'), '-') $$;
+         || ' | ' || COALESCE((i->'cause'->>'name') || ' ' || (i->'cause'->>'monthly') || ' ab ' || (i->'cause'->>'from'), '-')
+         || CASE WHEN i->>'calc_on' <> i->>'on_date' THEN ' | ' || (i->>'calc_on') ELSE '' END $$;
 -- 'Konto Rest fehlt reicht, ...' in der Reihenfolge der Auswahl
 CREATE FUNCTION pg_temp.src(i jsonb) RETURNS text LANGUAGE sql AS $$
   SELECT string_agg(a.name || ' ' || (e->>'left') || ' ' || COALESCE(e->>'short', '-') || ' ' || (e->>'enough'), ', ' ORDER BY o)
@@ -253,6 +254,36 @@ BEGIN
   RAISE NOTICE 'PASS [Befristetes]';
 END $$;
 
+-- Der Bedarf aendert sich gleich wieder (heute 12.1., Ausfuehrungen 1.2., 1.3., 1.4.): der kleinere Betrag aus der ersten und der dritten. Am Ende steht, von wann
+--   die Rechnung ist, wenn er erst dann genug ist. In Klammern der gerundete Bedarf der drei
+DO $$
+DECLARE c record;
+BEGIN
+  FOR c IN SELECT * FROM (VALUES
+    ('kleine Rate endet (1.850, 1.850, 1.800)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1750), pg_temp.pay({H},''Rate'',-50,1,''2026-01-01'',''2027-03-02'')', 'up 1300.00 > 1800 ab 2027-02-01 | G | - | -500.00 | - | 2027-04-01'),
+    ('grosse Rate endet (1.850, 1.850, 1.550)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1500), pg_temp.pay({H},''Rate'',-300,1,''2026-01-01'',''2027-03-02'')', 'up 1300.00 > 1550 ab 2027-02-01 | G | - | -500.00 | - | 2027-04-01'),
+    ('letzte Rate im Februar (1.850, 1.550, 1.550)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1500), pg_temp.pay({H},''Rate'',-300,1,''2026-01-01'',''2027-02-02'')', 'up 1300.00 > 1550 ab 2027-02-01 | G | - | -500.00 | - | 2027-04-01'),
+    ('zwei Raten enden (1.850, 1.650, 1.550)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1500), pg_temp.pay({H},''Rate 1'',-200,1,''2026-01-01'',''2027-02-02''), pg_temp.pay({H},''Rate 2'',-100,1,''2026-01-01'',''2027-03-02'')',
+      'up 1300.00 > 1550 ab 2027-02-01 | G | - | -500.00 | - | 2027-04-01'),
+    ('zwei setzen im Maerz aus (1.850, 1.350, 1.550)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1300), pg_temp.pay({H},''Rate'',-300,1,''2026-01-01'',''2027-02-02''), pg_temp.change(pg_temp.pay({H},''Kita'',-200,10),''2027-04-01'',-200,''2027-02-15'')', 'up 1300.00 > 1550 ab 2027-02-01 | G | - | -500.00 | - | 2027-04-01'),
+    ('neues Geld ab 1.4. (1.850, 1.550, 1.550)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1800), pg_temp.pay({H},''Nebenjob'',300,1,''2027-04-01'')', 'up 1300.00 > 1550 ab 2027-02-01 | G | - | -500.00 | - | 2027-04-01'),
+    ('neues Geld ab 10.4. (1.850, 1.850, 1.550)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1800), pg_temp.pay({H},''Nebenjob'',300,10,''2027-04-10'')', 'up 1300.00 > 1550 ab 2027-02-01 | G | - | -500.00 | - | 2027-04-01'),
+    -- Quelle: 2.800 - 600 - 400 - 1.850 = -50
+    ('setzt im Maerz aus (1.850, 1.550, 1.850)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1500), pg_temp.change(pg_temp.pay({H},''Kita'',-300,10),''2027-04-01'',-300,''2027-02-15'')', 'up 1300.00 > 1850 ab 2027-02-01 | G | 50.00 | -500.00 | -'),
+    ('neue Zahlung ab 10.3. (1.500, 1.550, 1.550)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1450), pg_temp.pay({H},''Kurs'',-50,10,''2027-03-10'')', 'up 1300.00 > 1500 ab 2027-02-01 | G | - | -150.00 | -'),
+    ('im April reicht es wieder (1.850, 1.850, 1.300)', 'SELECT pg_temp.ord({G},{H},1300), pg_temp.flat({H},1250), pg_temp.pay({H},''Rate'',-550,1,''2026-01-01'',''2027-03-02'')', NULL),
+    -- 1.290 + 15 + 50 = 1.355, ohne die Rate 1.340: der Auftrag deckt alles bis auf den Puffer
+    ('nur knapp (1.400, 1.400, 1.350)', 'SELECT pg_temp.ord({G},{H},1310), pg_temp.flat({H},1290), pg_temp.pay({H},''Rate'',-15,1,''2026-01-01'',''2027-03-02'')', 'up 1310.00 > 1350 ab 2027-02-01 | G | - | 5.00 | - | 2027-04-01'),
+    ('kein Auftrag, kleine Rate endet', 'SELECT pg_temp.flat({H},1450), pg_temp.pay({H},''Rate'',-50,1,''2026-01-01'',''2027-03-02'')', 'new - > 1500 ab 2027-02-01 | G | - | -1500.00 | - | 2027-04-01'),
+    ('kein Auftrag, grosse Rate endet', 'SELECT pg_temp.flat({H},1500), pg_temp.pay({H},''Rate'',-300,1,''2026-01-01'',''2027-03-02'')', 'new - > 1550 ab 2027-02-01 | G | - | -1800.00 | - | 2027-04-01'),
+    -- senken bleibt, wie es war: erst, wenn alle drei zu hoch sind und der Betrag danach nicht steigt
+    ('zu hoch, Rate endet', 'SELECT pg_temp.ord({G},{H},2000), pg_temp.est({H},0,''2026-12-31''), pg_temp.flat({H},1500), pg_temp.pay({H},''Rate'',-300,1,''2026-01-01'',''2027-03-02'')', 'down 2000.00 > 1850 ab 2027-02-01 | G | - | 200.00 | -')
+  ) x(c, setup, want) LOOP
+    PERFORM pg_temp.run(c.c, '2027-01-12', c.setup, c.want);
+  END LOOP;
+  RAISE NOTICE 'PASS [Bedarf aendert sich gleich wieder]';
+END $$;
+
 -- Fehlt (heute 12.1.): neuer Auftrag, Quelle, vorhandenes Geld
 DO $$
 DECLARE c record; v_new text := 'new - > 1550 ab 2027-02-01 | G | - | -1465.98 | -'; v_ask text := 'new - > 1550 ab 2027-02-01 | - | - | -1465.98 | -';
@@ -328,12 +359,12 @@ BEGIN
   r := finance.fn_balance_order_findings('2027-01-12');
   IF r IS DISTINCT FROM jsonb_build_object('ok', true, 'items', jsonb_build_array(
        jsonb_build_object('account_id', h, 'direction', 'up', 'currency', 'EUR', 'on_date', '2027-02-05', 'day', 5, 'old_amount', 1300.00, 'new_amount', 1550, 'order_root_id', v_old, 'order_head_id', v_new,
-                          'source_account_id', g, 'source_short', NULL, 'sources', '[]'::jsonb, 'outflow', 1465.98, 'inflow', 1300.00, 'buffer_now', -165.98, 'cause', NULL),
+                          'source_account_id', g, 'source_short', NULL, 'sources', '[]'::jsonb, 'outflow', 1465.98, 'inflow', 1300.00, 'buffer_now', -165.98, 'cause', NULL, 'calc_on', '2027-02-05'),
        -- 350 + 50 = 400; die Quelle traegt den heutigen Auftrag: 2.800 - 600 - 1.300 - 400 - 400 = 100
        jsonb_build_object('account_id', k, 'direction', 'new', 'currency', 'EUR', 'on_date', '2027-02-01', 'day', 1, 'old_amount', NULL, 'new_amount', 400, 'order_root_id', NULL, 'order_head_id', NULL,
                           'source_account_id', g, 'source_short', NULL, 'sources', -- H steht nicht zur Wahl: Es wird selbst per Ausgleich versorgt
                             jsonb_build_array(jsonb_build_object('account_id', g, 'income', 2800.00, 'left', 100.00, 'short', NULL, 'enough', true)),
-                          'outflow', 350.00, 'inflow', 0, 'buffer_now', -350.00, 'cause', NULL))) THEN
+                          'outflow', 350.00, 'inflow', 0, 'buffer_now', -350.00, 'cause', NULL, 'calc_on', '2027-02-01'))) THEN
     RAISE EXCEPTION 'FAIL [Felder]: %', r; END IF;
   -- nur ein Konto: derselbe Fund, sonst nichts
   IF finance.fn_balance_order_findings('2027-01-12', k) IS DISTINCT FROM jsonb_build_object('ok', true, 'items', jsonb_build_array(r->'items'->1)) THEN

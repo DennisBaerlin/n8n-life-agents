@@ -6,6 +6,6 @@
     {"fact": {"name": "Gilt ab", "value": "1. Februar"}},
     {"fact": {"name": "Wann", "value": "am 1. jedes Monats"}}
   ],
-  "hint": "Dauerauftrag bei Lindenbank selbst einrichten",
+  "hint": "Richte den Dauerauftrag bei Lindenbank selbst ein.",
   "warn": "Vom Girokonto gehen dann jeden Monat 50,00 € mehr ab, als regelmäßig ankommen.",
   "stamp": "Stand 12.01.2027" }, "theme": "light" }

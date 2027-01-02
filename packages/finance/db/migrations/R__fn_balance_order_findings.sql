@@ -3,24 +3,24 @@
 --   Konten: aktives Geld-Konto mit eigenen Ausgaben (fn_account_has_expenses). Verglichen wird der groesste Ausgleichs-Auftrag (gleich gross: der aelteste), dessen
 --   naechster Termin, erledigt oder nicht, im Monat nach p_today + finance.balance_order_lead_days liegt; gibt es nur spaetere, kein Fund. Gilt ab (on_date) =
 --   sein naechster offener Termin ab dann, ohne Auftrag der naechste Monatserste. Betraege allein aus fn_balance_order_need, nichts haengt an current_date.
---   Neuer Betrag = Bedarf - uebrige Auftraege zur naechsten Ausfuehrung (on_date), auf volle finance.balance_order_step aufgerundet. Verglichen wird er mit dem
---   Auftrag, nicht das Soll des Kontos mit allen Eingaengen: so ist Vorher nie gleich Nachher. Die zwei Ausfuehrungen danach muessen dazu passen:
---     up    der Auftrag deckt den Bedarf an keiner der drei, auch mit dem fest geplanten Geld nicht, und danach sinkt der Betrag nicht. Fehlt ihm nur das
---           Aufrunden, ist genug Puffer da. Was nur voruebergehend fehlt, meldet „Geld wird knapp“ (fn_account_short_due).
---     down  er liegt an allen dreien mindestens einen Schritt darueber, allein mit Geld, das schon einmal da war (p_proven = p_today), und danach steigt der Betrag
---           nicht. Er muss auch den geschaetzten Alltag decken. Nie bei unbekanntem Alltag, am Kinderkonto oder wenn der juengste Auszug (period_end) aelter ist als
+--   Bedarf einer Ausfuehrung = Abgaenge + Puffer - Eingaenge - uebrige Auftraege, auf volle finance.balance_order_step aufgerundet. Verglichen wird er mit dem Auftrag, nicht
+--   das Soll des Kontos mit allen Eingaengen: so ist Vorher nie gleich Nachher. Es zaehlen die naechste (on_date) und die zwei Ausfuehrungen danach:
+--     up    der Auftrag deckt den Bedarf an der naechsten und an der dritten nicht, auch mit dem fest geplanten Geld nicht. Neuer Betrag = der kleinere der beiden,
+--           calc_on = seine Ausfuehrung. Fehlt nur das Aufrunden, ist genug Puffer da. Was nur voruebergehend fehlt, meldet „Geld wird knapp“ (fn_account_short_due).
+--     down  er liegt an allen dreien mindestens einen Schritt darueber, allein mit Geld, das schon einmal da war (p_proven = p_today). Es gilt der Betrag der naechsten,
+--           wenn er danach nicht steigt. Er muss auch den geschaetzten Alltag decken. Nie bei unbekanntem Alltag, am Kinderkonto oder wenn der juengste Auszug (period_end) aelter ist als
 --           finance.statement_stale_days. Nicht last_reconciled_at wie fn_account_low_state: ein Kontostand aus dem Chat macht die Schaetzung nicht frischer.
 --           Auch nicht, solange ein mindestens monatlicher Eingang mit Ende (Elterngeld) oder ein uebriger Auftrag laeuft, der nicht plain ist. Bei up und new
 --           zaehlt beides einfach als Geld, bis es endet: sonst schwiege der Bot wegen eines kleinen befristeten Eingangs jahrelang.
 --     new   wie up, aber kein Auftrag und mindestens ein Auszug.
---   Darum kein Hin und Her: Nach up brauchen die zwei folgenden Ausfuehrungen mindestens den neuen Betrag, nach down hoechstens, und belegtes Geld wird nur mehr.
---   Das gilt auch fuer ein spaetes Ja, weil fn_balance_order_item dann dieselbe Rechnung ohne Nachlass wiederholt: Passt die nachgerueckte dritte Ausfuehrung nicht
---   mehr, ist die Frage ueberholt.
+--   Darum kein Hin und Her: Senken verlangt drei Ausfuehrungen hintereinander zu hoch. Jede Dreiergruppe ab einer der drei enthaelt die dritte, und dort wird nach up
+--   mindestens der neue Betrag gebraucht; belegtes Geld ist nie mehr als geplantes. Nach down reicht er an allen dreien, up verlangt aber, dass er schon an der
+--   naechsten nicht reicht. Das gilt auch fuer ein spaetes Ja, weil fn_balance_order_item dann dieselbe Rechnung ohne Nachlass wiederholt.
+--   Nur den hoechsten Betrag der drei zu nehmen hiesse, ihn gleich wieder zu senken; zu warten, bis er feststeht, liesse monatelang mehr fehlen als noetig.
 --   Kein Fund: neuer Betrag unter einem Schritt; der verglichene Auftrag laesst sich nicht so aendern (fn_balance_order_orders.plain); irgendeiner ist pausiert;
 --   ein Kurs fehlt, am Konto oder an der Quelle.
---   Bewusste Grenzen, still, auch wenn Geld fehlt: Der gerundete Betrag sinkt an einer der zwei folgenden Ausfuehrungen, und sei es um einen Schritt, weil eine kleine
---   Zahlung auslaeuft (die Frage kommt erst, wenn sie aus den drei Ausfuehrungen faellt, bis dahin fehlt womoeglich jeden Monat viel mehr); eine Zahlung setzt planmaessig
---   in jedem dritten Monat aus; der einzige Auftrag beginnt erst spaeter; der verglichene traegt schon eine geplante Aenderung. Gehalt je Quartal ist kein regelmaessiges Geld.
+--   Bewusste Grenzen, still, auch wenn Geld fehlt: Der Auftrag reicht an der dritten Ausfuehrung wieder; der einzige Auftrag beginnt erst spaeter; der verglichene traegt
+--   schon eine geplante Aenderung. Gehalt je Quartal ist kein regelmaessiges Geld.
 --   „Geld wird knapp“ faengt das nicht immer auf: Seine Vorschau endet am naechsten groessten Eingang, oft dem Auftrag selbst (was kurz danach abgeht, sieht sie erst
 --   an dem Tag), und bei einem Auszug aelter als finance.statement_stale_days kommt nur der Hinweis auf den alten Auszug.
 --   Kein „new“, weil sonst ein zweiter Dauerauftrag entstuende: Das Konto gleicht selbst ein anderes aus; ein Vorschlag fuer einen Uebertrag hierher ist offen; der
@@ -29,7 +29,8 @@
 --   Quelle bei new: nie ein Konto, auf das selbst ein Ausgleichs-Auftrag geht (das Geld liefe im Kreis). Von den reichenden (fn_balance_order_source.enough) die mit dem hoechsten Eingang, sonst NULL (der Nutzer waehlt). Keine erlaubte: kein Fund.
 --   Merker (finance.balance_order_notices) und Empfaenger prueft der Aufrufer.
 --   Eingabe: p_today, p_account_id (nur dieses Konto; NULL = alle).
---   Rueckgabe {ok:true, items:[{account_id, direction, currency, on_date (Betrag, outflow und inflow gelten ab dort; „So gerechnet“ liest sie),
+--   Rueckgabe {ok:true, items:[{account_id, direction, currency, on_date (Gilt ab; outflow, inflow und buffer_now sind die Zahlen dort),
+--   calc_on (Ausfuehrung, aus der new_amount stammt, „So gerechnet“ liest sie; nach on_date = der Bedarf sinkt bis dahin),
 --   day (Monatstag, -1 letzter, -2 vorletzter), old_amount|null, new_amount,
 --   order_root_id|null, order_head_id|null, source_account_id|null, source_short|null (fehlt dort danach im Monat; nur bei up), sources (nur bei new: alle
 --   erlaubten, das mit dem meisten Rest zuerst; fn_balance_order_source), outflow, inflow (alle Eingaenge samt Auftraegen), buffer_now = inflow - outflow,
@@ -39,9 +40,8 @@
 --   Glied dieses Termins: (head_id, root_id, rp_id, due, next_on (naechster Termin, auch erledigt), day, amount, source_account_id, plain). plain = der Betrag laesst sich als
 --   Dauerauftrag aendern: aktiv, unbefristet, nicht von Hand, jeden Monat an einem Tag, gleiche Waehrung, keine Aenderung und kein Neustart danach. Pausierte stehen mit due
 --   NULL dabei.
---   Familie: fn_balance_order_amount(account_id, p_days, head_id, p_order, p_today, p_lower) (READ) = der neue Betrag zur ersten Ausfuehrung aus p_days, wenn die
---   uebrigen dazu passen: {amount, rest (was ohne den Auftrag head_id ankommt), exact (Bedarf vor dem Aufrunden), need (fn_balance_order_need)} | NULL = keine Frage.
---   p_lower = senken.
+--   Familie: fn_balance_order_amount(account_id, p_days, head_id, p_order, p_today, p_lower) (READ) = der neue Betrag aus den drei Ausfuehrungen p_days: {amount, calc_on
+--   und zur ersten rest (was ohne den Auftrag head_id ankommt), exact (Bedarf vor dem Aufrunden), need (fn_balance_order_need)} | NULL = keine Frage. p_lower = senken.
 --   Familie: fn_balance_order_source(source_id, p_days, p_amount, p_replaces, p_today) (READ) = reicht das Konto fuer einen Auftrag ueber p_amount (p_replaces = bisheriger
 --   Betrag von dort)? {account_id, income (alle Eingaenge), left = income - Abgaenge - geschaetzter Alltag - p_amount (beide zur ersten Ausfuehrung), enough (an allen
 --   dreien mit Puffer, auf volle Schritte; nie bei unbekanntem Alltag), short|null (was an der zweiten und der dritten fehlt, der kleinere Betrag: eine einzelne Luecke
@@ -134,19 +134,19 @@ DECLARE
     v_amount numeric;
     v_new    numeric;
     v_fit    jsonb;
+    k        int;
 BEGIN
-    FOR k IN 1..cardinality(p_days) LOOP
+    FOREACH k IN ARRAY CASE WHEN p_lower THEN '{1,2,3}'::int[] ELSE '{1,3}' END LOOP
         v_n := finance.fn_balance_order_need(p_account_id, p_days[k], p_today, CASE WHEN p_lower THEN p_today END);
         v_rest := (v_n->>'income')::numeric + COALESCE((SELECT sum((e->>'monthly')::numeric) FROM jsonb_array_elements(v_n->'orders') e WHERE (e->>'head_id')::int IS DISTINCT FROM p_head_id), 0);
         v_need := (v_n->>'outflow')::numeric + (v_n->>'buffer')::numeric - v_rest;
         v_amount := ceil(v_need / v_step) * v_step;
         v_new := COALESCE(v_new, v_amount);
-        -- eine, die schon passt oder in die Gegenrichtung ginge, verhindert die Frage: sonst kaeme nach dem Ja die naechste zurueck
         IF (v_n->>'fx_gap')::boolean OR v_new < v_step
-           OR (CASE WHEN p_lower THEN p_order - v_amount < v_step OR v_amount > v_new ELSE v_need <= COALESCE(p_order, 0) OR v_amount < v_new END) THEN
+           OR (CASE WHEN p_lower THEN p_order - v_amount < v_step OR v_amount > v_new ELSE v_need <= COALESCE(p_order, 0) END) THEN
             RETURN NULL;
         END IF;
-        v_fit := COALESCE(v_fit, jsonb_build_object('amount', v_new, 'rest', v_rest, 'exact', v_need, 'need', v_n));
+        v_fit := COALESCE(v_fit, jsonb_build_object('rest', v_rest, 'exact', v_need, 'need', v_n)) || CASE WHEN v_fit IS NULL OR (NOT p_lower AND v_amount < v_new) THEN jsonb_build_object('amount', v_amount, 'calc_on', p_days[k]) ELSE '{}' END;
     END LOOP;
     RETURN v_fit;
 END;
@@ -251,7 +251,7 @@ BEGIN
         v_items := v_items || jsonb_build_object('account_id', v_a.id, 'direction', v_dir, 'currency', v_a.currency,
             'on_date', v_days[1], 'day', COALESCE(v_ord.day, 1), 'old_amount', v_ord.amount, 'new_amount', v_new,
             'order_root_id', v_ord.root_id, 'order_head_id', v_ord.head_id, 'source_account_id', v_source, 'source_short', v_src->'short', 'sources', v_sources,
-            'outflow', v_out, 'inflow', v_in, 'buffer_now', v_in - v_out, 'cause', v_cause);
+            'outflow', v_out, 'inflow', v_in, 'buffer_now', v_in - v_out, 'cause', v_cause, 'calc_on', v_fit->'calc_on');
     END LOOP;
     RETURN jsonb_build_object('ok', true, 'items', v_items);
 END;

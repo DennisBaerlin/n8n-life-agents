@@ -9,15 +9,18 @@
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_recurring_owner(p_rp_id int)
 RETURNS text
-LANGUAGE sql
-STABLE
+LANGUAGE plpgsql STABLE
+SET plan_cache_mode = force_generic_plan
 AS $$
-    WITH h AS (SELECT finance.fn_recurring_lineage_head(p_rp_id) AS id)
-    SELECT CASE
-        WHEN EXISTS (SELECT 1 FROM finance.insurances    WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'insurance'
-        WHEN EXISTS (SELECT 1 FROM finance.loans         WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'loan'
-        WHEN EXISTS (SELECT 1 FROM finance.pension       WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'pension'
-        WHEN EXISTS (SELECT 1 FROM finance.savings_goals WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'savings_goal'
-        WHEN EXISTS (SELECT 1 FROM finance.savings_plans WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'savings_plan'
+DECLARE
+    v_head int := finance.fn_recurring_lineage_head(p_rp_id);
+BEGIN
+    RETURN CASE
+        WHEN EXISTS (SELECT 1 FROM finance.insurances    WHERE recurring_payment_id = v_head) THEN 'insurance'
+        WHEN EXISTS (SELECT 1 FROM finance.loans         WHERE recurring_payment_id = v_head) THEN 'loan'
+        WHEN EXISTS (SELECT 1 FROM finance.pension       WHERE recurring_payment_id = v_head) THEN 'pension'
+        WHEN EXISTS (SELECT 1 FROM finance.savings_goals WHERE recurring_payment_id = v_head) THEN 'savings_goal'
+        WHEN EXISTS (SELECT 1 FROM finance.savings_plans WHERE recurring_payment_id = v_head) THEN 'savings_plan'
         ELSE NULL END;
+END;
 $$;
